@@ -1,4 +1,5 @@
 import { Role, AnnouncementStatus } from "@prisma/client";
+import { isIsoDate } from "@/lib/academics/rules";
 
 export { Role, AnnouncementStatus };
 
@@ -17,9 +18,15 @@ export interface AnnouncementLike {
 export interface ViewerProfile {
   userId: string;
   role: Role;
+  /// The campus of their membership: the one a campus administrator manages, and one whose notices reach any member.
   campusId?: string | null;
-  classArmId?: string | null;
+  /// The other campuses and the class arms whose notices reach them, worked out on the server (`noticeViewer` in ./audience.ts).
+  campusIds?: readonly string[];
+  classArmIds?: readonly string[];
 }
+
+/// The last moment of an expiry: a day (`YYYY-MM-DD`) counts whole, to its end in UTC, as the app's days are; a full datetime is itself.
+export const expiryInstant = (value: string): Date => new Date(isIsoDate(value) ? `${value}T23:59:59.999Z` : value);
 
 /**
  * Checks whether an announcement is currently within its active publication window.
@@ -50,8 +57,8 @@ export function isAnnouncementActive(
 /**
  * Checks whether an announcement's audience targets match the viewer's profile.
  * - Empty targetRoles means school-wide broadcast (matches all roles).
- * - Null campusId means all campuses.
- * - Null classArmId means all class arms.
+ * - Null campusId means all campuses; a set one must be the campus of the viewer's membership or one of `campusIds`.
+ * - Null classArmId means all class arms; a set one must be one of the viewer's `classArmIds`.
  */
 export function matchesAudience(
   announcement: Pick<AnnouncementLike, "targetRoles" | "campusId" | "classArmId">,
@@ -66,14 +73,14 @@ export function matchesAudience(
 
   // 2. Campus match
   if (announcement.campusId) {
-    if (!viewer.campusId || announcement.campusId !== viewer.campusId) {
+    if (announcement.campusId !== viewer.campusId && !viewer.campusIds?.includes(announcement.campusId)) {
       return false;
     }
   }
 
   // 3. Class arm match
   if (announcement.classArmId) {
-    if (!viewer.classArmId || announcement.classArmId !== viewer.classArmId) {
+    if (!viewer.classArmIds?.includes(announcement.classArmId)) {
       return false;
     }
   }

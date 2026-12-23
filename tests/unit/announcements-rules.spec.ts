@@ -10,7 +10,9 @@ import {
   AnnouncementStatus,
   type AnnouncementLike,
   type ViewerProfile,
+  expiryInstant,
 } from "@/lib/announcements/rules";
+import { createAnnouncementSchema, updateAnnouncementSchema } from "@/lib/announcements/http";
 
 test.describe("Announcements Pure Rules", () => {
   const fixedNow = new Date("2026-10-15T10:00:00Z");
@@ -123,7 +125,7 @@ test.describe("Announcements Pure Rules", () => {
           userId: "u1",
           role: Role.STUDENT,
           campusId: "campus-main",
-          classArmId: "arm-ss1-a",
+          classArmIds: ["arm-ss1-a"],
         }),
       ).toBe(true);
 
@@ -132,7 +134,7 @@ test.describe("Announcements Pure Rules", () => {
           userId: "u2",
           role: Role.STUDENT,
           campusId: "campus-main",
-          classArmId: "arm-ss1-b",
+          classArmIds: ["arm-ss1-b"],
         }),
       ).toBe(false);
     });
@@ -193,5 +195,62 @@ test.describe("Announcements Pure Rules", () => {
       expect(canManageAnnouncement(sampleItem, { userId: "author-1", role: Role.TEACHING_STAFF })).toBe(true);
       expect(canManageAnnouncement(sampleItem, { userId: "other-user", role: Role.TEACHING_STAFF })).toBe(false);
     });
+  });
+});
+
+test.describe("who a notice reaches, and until when (task 0092)", () => {
+  const viewer = (over: Partial<ViewerProfile>): ViewerProfile => ({ userId: "u", role: Role.STUDENT, ...over });
+  const notice = (campusId: string | null, classArmId: string | null) => ({ targetRoles: [], campusId, classArmId });
+
+  test("a class arm notice reaches a reader who has that arm among theirs", () => {
+    expect(matchesAudience(notice(null, "a2"), viewer({ classArmIds: ["a1", "a2"] }))).toBe(true);
+    expect(matchesAudience(notice(null, "a2"), viewer({ classArmIds: ["a1"] }))).toBe(false);
+    expect(matchesAudience(notice(null, "a2"), viewer({}))).toBe(false);
+  });
+
+  test("a campus notice reaches a reader of that campus, by membership or by what they have there", () => {
+    expect(matchesAudience(notice("c1", null), viewer({ campusId: "c1" }))).toBe(true);
+    expect(matchesAudience(notice("c1", null), viewer({ campusId: null, campusIds: ["c1"] }))).toBe(true);
+    expect(matchesAudience(notice("c1", null), viewer({ campusId: "c2", campusIds: ["c3"] }))).toBe(false);
+    expect(matchesAudience(notice("c1", null), viewer({}))).toBe(false);
+  });
+
+  test("a notice for a campus and an arm needs both, and the role still counts", () => {
+    expect(matchesAudience(notice("c1", "a1"), viewer({ campusIds: ["c1"], classArmIds: ["a1"] }))).toBe(true);
+    expect(matchesAudience(notice("c1", "a1"), viewer({ classArmIds: ["a1"] }))).toBe(false);
+    expect(matchesAudience({ targetRoles: [Role.PARENT], campusId: null, classArmId: "a1" }, viewer({ classArmIds: ["a1"] }))).toBe(false);
+  });
+
+  test("an expiry day counts to its end, and a full datetime is kept as given", () => {
+    expect(expiryInstant("2026-10-20").toISOString()).toBe("2026-10-20T23:59:59.999Z");
+    expect(expiryInstant("2026-10-20T10:00:00+01:00").toISOString()).toBe("2026-10-20T09:00:00.000Z");
+    const notice_ = { status: AnnouncementStatus.PUBLISHED, publishedAt: new Date("2026-10-01"), expiresAt: expiryInstant("2026-10-20") };
+    expect(isAnnouncementActive(notice_, new Date("2026-10-20T18:00:00Z"))).toBe(true);
+    expect(isAnnouncementActive(notice_, new Date("2026-10-21T00:00:00Z"))).toBe(false);
+  });
+
+  test("a date is a real day, or a datetime with its offset", () => {
+    for (const schema of [createAnnouncementSchema, updateAnnouncementSchema]) {
+      const base = schema === createAnnouncementSchema ? { title: "T", body: "B" } : {};
+      for (const value of ["2026-02-28", "2028-02-29", "2026-02-28T10:00:00.000Z", "2026-02-28T10:00:00+01:00"]) {
+        expect(schema.safeParse({ ...base, expiresAt: value }).success, value).toBe(true);
+        expect(schema.safeParse({ ...base, publishedAt: value }).success, value).toBe(true);
+      }
+      for (const value of [
+        "2026-02-30",
+        "2026-02-29",
+        "2026-02-28junk",
+        "2026-02-30T00:00:00Z",
+        "2026-02-28T10:00:00",
+        "0000-01-01T00:00:00Z",
+        "",
+      ]) {
+        const parsed = schema.safeParse({ ...base, expiresAt: value });
+        expect(parsed.success, value).toBe(false);
+        expect(parsed.error?.issues[0].message, value).toBe("Use a real date, written YYYY-MM-DD.");
+      }
+      expect(schema.safeParse({ ...base, expiresAt: null }).success).toBe(true);
+      expect(schema.safeParse({ ...base, publishedAt: null }).success).toBe(false);
+    }
   });
 });
