@@ -69,7 +69,7 @@ export async function singleCardPdf(
   };
 }
 
-/// Every pupil on the roll of an arm for a term, one card each, in one file. Who may read the arm is `classRoster`'s rule; a card of a pupil the caller may not read is never built.
+/// Every pupil on the roll of an arm for a term, one card each, in one file. Who may read the arm, and which of its pupils are named, is `classRoster`'s rule: no card is built for anyone else.
 export async function classCardsPdf(
   tx: Tx,
   tenantId: string,
@@ -91,7 +91,7 @@ export async function classCardsPdf(
   const cards: PdfCard[] = [];
   for (const row of rows) {
     const res = await getStudentReportCard(tx, tenantId, row.studentId, query.periodId, caller.role, caller.userId);
-    // The roster names only pupils this caller may read; a card that still cannot be built is a fault, not a pupil to skip silently.
+    // The roster has decided whose cards are in the file; a card that still cannot be built is a fault, not a pupil to skip silently.
     if (!hasData(res)) return { ok: false, failure: res.failure, message: "message" in res ? res.message : undefined };
     cards.push(toPdfCard(res.data));
   }

@@ -1,6 +1,7 @@
 import { NotificationChannel } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { enqueueNotificationDispatch } from "@/lib/queue/dispatch-service";
+import { asDate, studentsSuspendedOn } from "@/lib/standing/common";
 import { SYSTEM_TEMPLATE_CODES, interpolateTokens, DEFAULT_SYSTEM_TEMPLATES } from "./templates";
 import { createGuardianLinkToken, GUARDIAN_LINK_ACTIONS } from "./guardian-link";
 
@@ -27,16 +28,30 @@ export interface InvoiceIssuedTriggerParams {
 /// The campus a message about this pupil belongs to (task 0068): a campus administrator's delivery log shows only the messages that carry their campus. A pupil of the whole school has none.
 const campusIdsOf = (student: { campusId: string | null }): string[] => (student.campusId ? [student.campusId] : []);
 
+/// The pupils a message about an absence on this day was already made for, whatever became of it (one that failed is retried from the delivery log). An absence message is the only one that
+/// carries a class arm and a day. Nobody is marked for a day to come, so a message about a day was made on that day or later, which keeps the search to the recent rows.
+async function toldAboutAbsence(tx: Tx, tenantId: string, dateStr: string): Promise<Set<string>> {
+  const rows = await tx.notificationDispatch.findMany({
+    where: { tenantId, createdAt: { gte: asDate(dateStr) }, metadata: { path: ["date"], equals: dateStr } },
+    select: { metadata: true },
+  });
+  const about = rows.map((row) => row.metadata as { studentId?: string; classArmId?: string } | null);
+  return new Set(about.flatMap((data) => (data?.classArmId && data.studentId ? [data.studentId] : [])));
+}
+
 /**
- * Dispatches attendance absence notifications to primary guardians for absent students.
+ * Dispatches attendance absence notifications to primary guardians for absent students: at most one per student and day (an SMS and an email are one notification), and none
+ * for a student who was suspended on that day. The caller names only the students whose mark became ABSENT.
  */
 export async function triggerAttendanceAbsenceAlerts(tx: Tx, params: AttendanceAbsenceTriggerParams): Promise<{ dispatched: number }> {
   const { tenantId, classArmId, dateStr, absentStudentIds, actorUserId } = params;
   if (absentStudentIds.length === 0) return { dispatched: 0 };
 
-  const [tenant, classArm] = await Promise.all([
+  const [tenant, classArm, told, suspended] = await Promise.all([
     tx.tenant.findUnique({ where: { id: tenantId } }),
     tx.classArm.findUnique({ where: { id: classArmId } }),
+    toldAboutAbsence(tx, tenantId, dateStr),
+    studentsSuspendedOn(tx, tenantId, dateStr, absentStudentIds),
   ]);
 
   const schoolName = tenant?.name || "School";
@@ -44,6 +59,8 @@ export async function triggerAttendanceAbsenceAlerts(tx: Tx, params: AttendanceA
   let dispatched = 0;
 
   for (const studentId of absentStudentIds) {
+    if (told.has(studentId) || suspended.has(studentId)) continue;
+
     const student = await tx.studentRecord.findUnique({
       where: { id: studentId },
       include: {

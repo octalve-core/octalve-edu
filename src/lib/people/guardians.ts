@@ -241,8 +241,8 @@ const isRelationship = (value: unknown): value is Relationship =>
 
 export type AddGuardianInput = ContactInput & { guardianId?: string; relationship: unknown; isPrimary?: boolean };
 
-/// Links a guardian to a student: an EXISTING guardian of the school (`guardianId`, e.g. a sibling's parent) or a NEW one (name and contact). The first live
-/// guardian of a student becomes the primary contact; asking for `isPrimary` demotes the current one in the same transaction.
+/// Links a guardian to a student: an EXISTING guardian the caller may see (`guardiansVisibleTo`; `guardianId`, e.g. a sibling's parent) or a NEW one (name and
+/// contact). The first live guardian of a student becomes the primary contact; asking for `isPrimary` demotes the current one in the same transaction.
 export async function addGuardian(
   tenant: TenantCtx,
   actorUserId: string,
@@ -285,7 +285,12 @@ export async function addGuardianWithin(
   let guardianId: string;
   let createdGuardian = false;
   if (existingId !== undefined) {
-    const guardian = await tx.guardianRecord.findFirst({ where: { id: existingId, tenantId, archivedAt: null }, select: { id: true } });
+    // Linking shows the guardian's contact details and makes them this campus's to edit, so only a guardian the caller already sees can be linked; any other id
+    // gets the answer an unknown one gets.
+    const guardian = await tx.guardianRecord.findFirst({
+      where: { id: existingId, tenantId, archivedAt: null, ...guardiansVisibleTo(tenant) },
+      select: { id: true },
+    });
     if (!guardian) return refuse("INVALID_GUARDIAN");
     guardianId = guardian.id;
   } else {

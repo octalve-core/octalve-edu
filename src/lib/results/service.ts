@@ -5,6 +5,7 @@ import { gradeFor } from "@/lib/academics/scoring";
 import { lockScheme, shareSchemeLock } from "@/lib/academics/assessment";
 import { lockScale, shareScaleLock } from "@/lib/academics/grading";
 import { auditAcademic } from "@/lib/academics/sessions";
+import { currentPlaces, openSessions } from "@/lib/academics/current-session";
 import { assignedArmIds } from "@/lib/attendance/access";
 import { approverScope, inScopeResultIds, NO_SCOPE } from "./approver-scope";
 import { entryProblem, schemesForStudents } from "./scheme";
@@ -427,12 +428,11 @@ export async function queryResults(
       ? await approverScope(tx, tenantId, caller.userId)
       : NO_SCOPE;
   if (caller.role === "TEACHING_STAFF" && !scope.general) {
-    // On the roll, in the active session, of such an arm; a teacher with none (or a school with no active session) sees none.
+    // Whose place now (the current session of the pupil's campus) is in such an arm; a teacher with none, or a school with no session running, sees none.
     const arms = new Set([...(await assignedArmIds(tx, tenantId, caller.userId)), ...scope.armIds]);
-    const active = await tx.academicSession.findFirst({ where: { tenantId, status: "ACTIVE", archivedAt: null }, select: { id: true } });
     const mine = filter.classArmId ? [...arms].filter((id) => id === filter.classArmId) : [...arms];
-    if (!active || mine.length === 0) return [];
-    enrolled = { sessionId: active.id, status: "ACTIVE", classArmId: { in: mine } };
+    if (mine.length === 0) return [];
+    enrolled = { classArmId: { in: mine }, ...currentPlaces(await openSessions(tx, tenantId)) };
   }
   const student: Prisma.StudentRecordWhereInput = {
     ...campusOf(caller.role, caller.campusId),

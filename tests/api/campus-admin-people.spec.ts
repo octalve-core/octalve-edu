@@ -131,11 +131,29 @@ test.describe("students", () => {
   test("guardian links and enrolments follow the student's campus", async () => {
     const [mine, theirs] = [await student(north), await student(south)];
     const g = await guardian();
+    await link((await student(north)).id, g.id); // a guardian the campus can see: one of its pupils is linked to them
     const linkRes = await api(
       `${people()}/students/${mine.id}/guardians`,
       as("campusAdmin", { method: "POST", body: { guardianId: g.id, relationship: "GUARDIAN" } }),
     );
     expect(linkRes.status).toBe(201);
+    // one linked to nobody, or only to another campus's pupil, is not theirs to link: the same answer as an unknown id
+    const [unlinked, southern] = [await guardian(), await guardian()];
+    await link(theirs.id, southern.id);
+    const unknown = await api(
+      `${people()}/students/${mine.id}/guardians`,
+      as("campusAdmin", { method: "POST", body: { guardianId: "no-such-guardian", relationship: "GUARDIAN" } }),
+    );
+    for (const other of [unlinked, southern]) {
+      const res = await api(
+        `${people()}/students/${mine.id}/guardians`,
+        as("campusAdmin", { method: "POST", body: { guardianId: other.id, relationship: "GUARDIAN" } }),
+      );
+      expect([res.status, res.json.error.code]).toEqual([unknown.status, unknown.json.error.code]);
+      expect(await db.guardianLink.count({ where: { studentId: mine.id, guardianId: other.id } })).toBe(0);
+    }
+    expect(unknown.status).toBeGreaterThanOrEqual(400);
+    expect(unknown.status).toBeLessThan(500);
     expect(
       (
         await api(

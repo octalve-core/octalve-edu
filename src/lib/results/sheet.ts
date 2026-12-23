@@ -1,6 +1,6 @@
 import { EnrollmentStatus, ResultStatus, SessionStatus } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
-import { assignedArmIds } from "@/lib/attendance/access";
+import { assignedArmIds, rollPupilsOf } from "@/lib/attendance/access";
 import { approverScope, NO_SCOPE } from "./approver-scope";
 import { OUTSIDE_CAMPUS, isCampusAdmin, mayChangeClass, ownsNothing } from "./campus-admin";
 import { schemeForClassGroup } from "./scheme";
@@ -272,7 +272,8 @@ export interface RosterRow {
 
 /**
  * The pupils of an arm for a period, with how many of their results are published, for the report-cards tab. An administrator reads every arm; a teacher the arms they are assigned (a subject
- * assignment or a timetable slot, as for a roll call) and the arms of their approver scope; other staff the campus rule only. Another campus's arm is NOT_FOUND.
+ * assignment or a timetable slot, as for a roll call) and the arms of their approver scope; other staff the campus rule only. Another campus's arm is NOT_FOUND. The pupils named are
+ * those `rollPupilsOf` gives the reader: on a school-wide class a campus administrator, and other staff bound to a campus, see their own campus's pupils and those of none.
  */
 export async function classRoster(
   tx: Tx,
@@ -311,7 +312,7 @@ export async function classRoster(
       sessionId: period.sessionId,
       classArmId: arm.id,
       status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.PROMOTED, EnrollmentStatus.REPEATED, EnrollmentStatus.ALUMNI] },
-      student: { archivedAt: null },
+      student: { archivedAt: null, ...rollPupilsOf(caller.role, caller.campusId) },
     },
     select: { student: { select: { id: true, admissionNo: true, firstName: true, lastName: true } } },
     orderBy: [{ student: { lastName: "asc" } }, { student: { firstName: "asc" } }, { studentId: "asc" }],

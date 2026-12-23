@@ -1,6 +1,7 @@
 import { NotificationChannel, NotificationDispatchStatus, Prisma } from "@prisma/client";
 import { forTenant } from "../tenant/for-tenant";
 import { trustedTenantId } from "../tenant/verified-tenant";
+import { currentPlaces, openSessions } from "../academics/current-session";
 import { getNotificationDispatchQueue, type NotificationDispatchJobData } from "../queue/definitions";
 import { enqueueBulkNotificationDispatches, type EnqueueDispatchParams } from "../queue/dispatch-service";
 import { readSchoolTimeZone } from "../school-settings/read";
@@ -352,11 +353,12 @@ export async function createBroadcast(
         });
       }
 
-      // each guardian's children: approved links to pupils who are not archived, with the class each has in the ACTIVE session
+      // each guardian's children: approved links to pupils who are not archived, with the class each has now (the current session of the pupil's campus)
       const childrenOf = new Map<string, Array<{ name: string; classArm: string | null }>>();
       const campusesOf = new Map<string, Set<string>>();
       const guardianIds = guardianRecords.map((g) => g.id);
       if (guardianIds.length > 0) {
+        const placesNow = currentPlaces(await openSessions(tx, tenantId));
         const childLinks = await tx.guardianLink.findMany({
           where: {
             tenantId,
@@ -375,7 +377,7 @@ export async function createBroadcast(
                 lastName: true,
                 campusId: true,
                 enrollments: {
-                  where: { status: "ACTIVE", session: { status: "ACTIVE" } },
+                  where: placesNow,
                   select: { classArm: { select: { name: true, classGroup: { select: { name: true } } } } },
                   take: 1,
                 },
