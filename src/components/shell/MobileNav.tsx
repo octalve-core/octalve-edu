@@ -23,10 +23,10 @@ const SHEET_ROW =
 /// the platform rather than hand-rolled code.
 export function MobileNav({ name, email }: { name: string | null; email: string | null }) {
   const pathname = usePathname();
-  const { schools, school, home, platform } = useShell();
+  const { userId, schools, school, home, platform } = useShell();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const { signOut, pending, error } = useSignOut();
+  const { signOut, pending, error, question } = useSignOut(userId);
 
   const items = navFor(home, platform);
   const tabs = items.filter((item) => item.href);
@@ -184,9 +184,14 @@ export function MobileNav({ name, email }: { name: string | null; email: string 
           </ul>
 
           <div className="mt-2 border-t border-line pt-3">
+            {question && (
+              <p role="alert" className="mb-3 px-3 text-xs font-medium text-fg">
+                {question}
+              </p>
+            )}
             <Button variant="secondary" className="w-full" loading={pending} onClick={signOut}>
               {!pending && <LogOutIcon className="h-4 w-4" />}
-              Sign out
+              {question ? "Sign out anyway" : "Sign out"}
             </Button>
             {error && (
               <p role="alert" className="mt-2 text-center text-xs font-medium text-danger-text">

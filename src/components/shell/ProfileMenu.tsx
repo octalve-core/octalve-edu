@@ -16,8 +16,8 @@ const ITEM =
 /// school in view) and Sign out. A disclosure (see `useDisclosure`), not an ARIA `menu`.
 export function ProfileMenu({ name, email }: { name: string | null; email: string | null }) {
   const { open, toggle, panelId, buttonRef, rootProps } = useDisclosure();
-  const { home } = useShell();
-  const { signOut, pending, error } = useSignOut();
+  const { userId, home } = useShell();
+  const { signOut, pending, error, question } = useSignOut(userId);
   const displayName = name?.trim() || email || "Account";
 
   return (
@@ -73,6 +73,11 @@ export function ProfileMenu({ name, email }: { name: string | null; email: strin
           )}
 
           <div className="my-1 h-px bg-line" />
+          {question && (
+            <p role="alert" className="px-3 py-2 text-xs font-medium text-fg">
+              {question}
+            </p>
+          )}
           <button
             type="button"
             onClick={signOut}
@@ -80,7 +85,7 @@ export function ProfileMenu({ name, email }: { name: string | null; email: strin
             className={`${ITEM} disabled:cursor-wait disabled:opacity-60 ${FOCUS_RING}`}
           >
             <LogOutIcon className="h-4 w-4" />
-            {pending ? "Signing out…" : "Sign out"}
+            {pending ? "Signing out…" : question ? "Sign out anyway" : "Sign out"}
           </button>
           {error && (
             <p role="alert" className="px-3 pb-2 text-xs font-medium text-danger-text">

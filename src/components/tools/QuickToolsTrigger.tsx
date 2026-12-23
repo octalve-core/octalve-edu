@@ -10,7 +10,7 @@ import type { QuickToolId } from "./types";
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 
 export function QuickToolsTrigger() {
-  const { school } = useShell();
+  const { userId, school } = useShell();
   const userRole = school?.role;
   const schoolCode = school?.code;
 
@@ -59,7 +59,14 @@ export function QuickToolsTrigger() {
         <WrenchIcon className="h-5 w-5" />
       </button>
 
-      <QuickToolsDrawer open={open} onClose={() => setOpen(false)} userRole={userRole} schoolCode={schoolCode} initialTool={initialTool} />
+      <QuickToolsDrawer
+        open={open}
+        onClose={() => setOpen(false)}
+        userId={userId}
+        userRole={userRole}
+        schoolCode={schoolCode}
+        initialTool={initialTool}
+      />
 
       <ServiceWorkerRegister schoolCode={schoolCode} />
     </>

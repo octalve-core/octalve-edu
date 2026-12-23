@@ -16,7 +16,7 @@ import { SidebarPerson } from "./SidebarPerson";
 import { QuickToolsTrigger } from "@/components/tools/QuickToolsTrigger";
 import type { SectionId, ShellSchool } from "./nav";
 
-export type ShellUser = { name: string | null; email: string | null };
+export type ShellUser = { id: string; name: string | null; email: string | null };
 
 /// The signed-in app's frame, from the design artifact ("same shell, one brand tweak" — ported from AlEemaan's):
 ///  - `lg` and up: a 248 px sidebar (brand, school, navigation in foldable sections, the signed-in person pinned at its
@@ -47,7 +47,7 @@ export function AppShell({
   children: ReactNode;
 }) {
   return (
-    <ShellProvider schools={schools} platform={platform}>
+    <ShellProvider userId={user.id} schools={schools} platform={platform}>
       <SidebarProvider initialCollapsed={sidebarCollapsed} initialFolded={foldedSections}>
         <SessionRevalidator />
         <a

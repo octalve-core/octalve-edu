@@ -6,8 +6,13 @@ import { Button } from "@/components/ui/Button";
 import { TextField } from "@/components/ui/TextField";
 import { SelectField } from "@/components/ui/SelectField";
 import { CheckCircle2Icon, ReceiptIcon, RefreshCwIcon } from "@/components/ui/icons";
-import { getJson, sendJson } from "@/components/auth/postJson";
-import { queueOfflinePayment, getPendingPayments, syncPendingPayments, type PendingPaymentRecord } from "@/lib/offline/indexed-db";
+import { failureText } from "@/components/academics/useApi";
+import { getJson, reasonOf, sendJson } from "@/components/auth/postJson";
+import { formatNaira } from "@/lib/finance/format";
+import { balanceOf, openInvoices, type InvoiceRow, type OpenInvoice } from "@/lib/finance/open-invoice";
+import { queueOfflinePayment } from "@/lib/offline/indexed-db";
+import { CHANNEL_LABELS, TYPED_NOTE_MAX, type PaymentChannel } from "@/lib/offline/payment-queue";
+import { PendingPayments } from "./PendingPayments";
 
 interface StudentApiItem {
   id: string;
@@ -17,15 +22,6 @@ interface StudentApiItem {
   campus?: { name: string } | null;
 }
 
-interface InvoiceApiItem {
-  id: string;
-  invoiceNo: string;
-  period?: { name: string };
-  total: number;
-  balance: number;
-  status: string;
-}
-
 interface StudentOption {
   id: string;
   name: string;
@@ -33,38 +29,29 @@ interface StudentOption {
   campusName?: string;
 }
 
-interface InvoiceOption {
-  id: string;
-  invoiceNo: string;
-  periodName: string;
-  total: number;
-  balance: number;
-  status: string;
-}
-
 interface ReceiptSummary {
-  paymentId: string;
   invoiceNo: string;
   amount: number;
-  channel: string;
+  channel: PaymentChannel;
   receiptNo: string;
   newBalance: number;
   recordedAt: string;
   isOfflineQueued?: boolean;
 }
 
-export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
+/// `userId` is the signed-in person: a payment that has to wait in this browser is kept under their name, and only they send it.
+export function PaymentRecorderTool({ schoolCode, userId }: { schoolCode?: string; userId: string }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [students, setStudents] = useState<StudentOption[]>([]);
   const [selectedStudent, setSelectedStudent] = useState<StudentOption | null>(null);
 
   const [loadingInvoices, setLoadingInvoices] = useState(false);
-  const [invoices, setInvoices] = useState<InvoiceOption[]>([]);
-  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceOption | null>(null);
+  const [invoices, setInvoices] = useState<OpenInvoice[]>([]);
+  const [selectedInvoice, setSelectedInvoice] = useState<OpenInvoice | null>(null);
 
   const [amount, setAmount] = useState<string>("");
-  const [channel, setChannel] = useState<"CASH" | "POS" | "BANK_TRANSFER">("CASH");
+  const [channel, setChannel] = useState<PaymentChannel>("cash");
   const [receiptNo, setReceiptNo] = useState<string>("");
   const [note, setNote] = useState<string>("");
 
@@ -72,46 +59,22 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<ReceiptSummary | null>(null);
 
-  const [pendingPayments, setPendingPayments] = useState<PendingPaymentRecord[]>([]);
-  const [syncingOffline, setSyncingOffline] = useState(false);
-
   const visibleStudents = searchQuery.trim().length >= 2 ? students : [];
 
-  // Listen to offline pending payments changes
-  useEffect(() => {
-    if (!schoolCode) return;
-    let active = true;
-    const loadPending = () => {
-      getPendingPayments(schoolCode)
-        .then((items) => {
-          if (active) setPendingPayments(items);
-        })
-        .catch(() => {});
-    };
-    loadPending();
-    window.addEventListener("octalve-offline-sync-changed", loadPending);
-    return () => {
-      active = false;
-      window.removeEventListener("octalve-offline-sync-changed", loadPending);
-    };
-  }, [schoolCode]);
-
-  const handleManualSync = async () => {
-    if (!schoolCode || syncingOffline) return;
-    setSyncingOffline(true);
-    try {
-      await syncPendingPayments(schoolCode);
-      const remaining = await getPendingPayments(schoolCode);
-      setPendingPayments(remaining);
-    } finally {
-      setSyncingOffline(false);
-    }
+  /// Another student, or none: their invoices are loaded by the effect below, and what was said about the one before goes.
+  const chooseStudent = (student: StudentOption | null) => {
+    setSelectedStudent(student);
+    setInvoices([]);
+    setSelectedInvoice(null);
+    setLoadingInvoices(student !== null);
+    setError(null);
   };
 
   const handleQueueOffline = async (parsedAmount: number) => {
     if (!schoolCode || !selectedInvoice || !selectedStudent) return;
     try {
-      const queued = await queueOfflinePayment({
+      await queueOfflinePayment({
+        userId,
         schoolCode,
         invoiceId: selectedInvoice.id,
         studentId: selectedStudent.id,
@@ -125,18 +88,19 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
 
       setSubmitting(false);
       setReceipt({
-        paymentId: queued.id,
         invoiceNo: selectedInvoice.invoiceNo,
         amount: parsedAmount,
         channel,
         receiptNo: receiptNo.trim(),
-        newBalance: Math.max(0, selectedInvoice.balance - parsedAmount),
+        newBalance: balanceOf(selectedInvoice.balance, parsedAmount),
         recordedAt: new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
         isOfflineQueued: true,
       });
-    } catch (err) {
+    } catch {
       setSubmitting(false);
-      setError(err instanceof Error ? err.message : "Failed to record payment offline.");
+      setError(
+        "There is no connection, and this browser could not keep the payment. It is not recorded: note it down and record it later.",
+      );
     }
   };
 
@@ -171,32 +135,25 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
     return () => clearTimeout(timer);
   }, [searchQuery, schoolCode]);
 
-  // Load unpaid invoices for selected student
+  // Load the selected student's invoices with something left to pay
   useEffect(() => {
     if (!schoolCode || !selectedStudent) {
       return;
     }
 
     let active = true;
-    getJson(`/api/v1/schools/${schoolCode}/finance/invoices?studentId=${selectedStudent.id}`)
+    getJson(`/api/v1/schools/${schoolCode}/finance/invoices?studentId=${selectedStudent.id}&pageSize=100`)
       .then((res) => {
         if (!active) return;
-        if (res.ok && res.data && typeof res.data === "object" && "items" in res.data) {
-          const rawItems = (res.data as { items: InvoiceApiItem[] }).items;
-          const list = rawItems.map((i) => ({
-            id: i.id,
-            invoiceNo: i.invoiceNo,
-            periodName: i.period?.name || "Term Invoice",
-            total: i.total,
-            balance: i.balance,
-            status: i.status,
-          }));
-          setInvoices(list);
-          const firstUnpaid = list.find((i) => i.balance > 0) || list[0];
-          if (firstUnpaid) {
-            setSelectedInvoice(firstUnpaid);
-            setAmount(String(firstUnpaid.balance));
-          }
+        if (!res.ok) {
+          setError(failureText(res.status, reasonOf(res, "The invoices could not be loaded.")));
+          return;
+        }
+        const list = openInvoices((res.data?.items as InvoiceRow[] | undefined) ?? []);
+        setInvoices(list);
+        if (list.length > 0) {
+          setSelectedInvoice(list[0]);
+          setAmount(String(list[0].balance));
         }
       })
       .catch(() => {
@@ -242,35 +199,29 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
       note: note.trim() || undefined,
     };
 
-    try {
-      const res = await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${selectedInvoice.id}/manual-payment`, "POST", payload);
+    const res = await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${selectedInvoice.id}/manual-payment`, "POST", payload);
 
-      setSubmitting(false);
-
-      if (!res.ok) {
-        if (res.message && res.message.toLowerCase().includes("network")) {
-          await handleQueueOffline(parsedAmount);
-          return;
-        }
-        setError(res.message || "Failed to record manual payment.");
-        return;
-      }
-
-      const data = res.data as { payment?: { id: string }; newBalance?: number } | undefined;
-
-      setReceipt({
-        paymentId: data?.payment?.id || Math.random().toString(36).substring(2, 9),
-        invoiceNo: selectedInvoice.invoiceNo,
-        amount: parsedAmount,
-        channel,
-        receiptNo: receiptNo.trim(),
-        newBalance: data?.newBalance ?? Math.max(0, selectedInvoice.balance - parsedAmount),
-        recordedAt: new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
-        isOfflineQueued: false,
-      });
-    } catch {
+    // The connection dropped: no answer came. The payment waits here; if the server did record it, the receipt number stops it from being recorded twice.
+    if (res.status === 0) {
       await handleQueueOffline(parsedAmount);
+      return;
     }
+    setSubmitting(false);
+
+    if (!res.ok) {
+      setError(failureText(res.status, reasonOf(res, "The payment could not be recorded.")));
+      return;
+    }
+
+    const data = res.data as { receiptNo: string; newAmountPaid: string } | undefined;
+    setReceipt({
+      invoiceNo: selectedInvoice.invoiceNo,
+      amount: parsedAmount,
+      channel,
+      receiptNo: data?.receiptNo ?? receiptNo.trim(),
+      newBalance: data ? balanceOf(selectedInvoice.totalAmount, data.newAmountPaid) : balanceOf(selectedInvoice.balance, parsedAmount),
+      recordedAt: new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }),
+    });
   };
 
   const resetAll = () => {
@@ -313,7 +264,7 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
           </h3>
           <p className="text-xs text-fg-muted">
             {receipt.isOfflineQueued
-              ? `Receipt #${receipt.receiptNo} saved in browser storage. Will automatically sync when connection returns.`
+              ? `Receipt #${receipt.receiptNo} is kept on this device only. It is sent when the connection returns, or with "Send now" in this tool.`
               : `Receipt #${receipt.receiptNo} logged into school accounts.`}
           </p>
         </div>
@@ -335,17 +286,15 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
           </div>
           <div className="flex justify-between border-b border-line pb-2">
             <span className="text-fg-muted">Amount Paid:</span>
-            <span className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">
-              ₦ {receipt.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-            </span>
+            <span className="font-bold text-emerald-600 dark:text-emerald-400 text-sm">{formatNaira(receipt.amount)}</span>
           </div>
           <div className="flex justify-between border-b border-line pb-2">
             <span className="text-fg-muted">Payment Method:</span>
-            <span className="text-fg">{receipt.channel}</span>
+            <span className="text-fg">{CHANNEL_LABELS[receipt.channel]}</span>
           </div>
           <div className="flex justify-between pt-1">
-            <span className="text-fg-muted">Remaining Balance:</span>
-            <span className="font-semibold text-fg">₦ {receipt.newBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+            <span className="text-fg-muted">{receipt.isOfflineQueued ? "Balance once sent:" : "Remaining Balance:"}</span>
+            <span className="font-semibold text-fg">{formatNaira(receipt.newBalance)}</span>
           </div>
         </div>
 
@@ -365,25 +314,7 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
 
   return (
     <div className="space-y-4">
-      {/* Offline Pending Payments Banner */}
-      {pendingPayments.length > 0 && (
-        <div className="flex items-center justify-between rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
-          <div className="flex items-center gap-1.5">
-            <span className="flex h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-            <span>
-              {pendingPayments.length} offline payment{pendingPayments.length > 1 ? "s" : ""} queued
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={handleManualSync}
-            disabled={syncingOffline}
-            className="rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold hover:bg-amber-500/30 transition-colors"
-          >
-            {syncingOffline ? "Syncing..." : "Sync Now"}
-          </button>
-        </div>
-      )}
+      <PendingPayments schoolCode={schoolCode} userId={userId} />
 
       {error && (
         <Alert variant="error">
@@ -416,12 +347,7 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedStudent(s);
-                    setInvoices([]);
-                    setSelectedInvoice(null);
-                    setLoadingInvoices(true);
-                  }}
+                  onClick={() => chooseStudent(s)}
                   className="flex w-full items-center justify-between p-3 text-left text-xs transition-colors hover:bg-surface-2/60"
                 >
                   <div>
@@ -450,15 +376,7 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
                 {selectedStudent.admissionNo || "No admission #"} {selectedStudent.campusName ? `· ${selectedStudent.campusName}` : ""}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedStudent(null);
-                setSelectedInvoice(null);
-                setInvoices([]);
-              }}
-              className="text-xs text-brand hover:underline"
-            >
+            <button type="button" onClick={() => chooseStudent(null)} className="text-xs text-brand hover:underline">
               Change
             </button>
           </div>
@@ -466,9 +384,11 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
           {loadingInvoices ? (
             <div className="py-6 text-center text-xs text-fg-muted">Loading student invoices...</div>
           ) : invoices.length === 0 ? (
-            <div className="rounded-xl border border-line bg-surface p-4 text-center text-xs text-fg-muted">
-              No invoices found for this student.
-            </div>
+            !error && (
+              <div className="rounded-xl border border-line bg-surface p-4 text-center text-xs text-fg-muted">
+                This student has no invoice with anything left to pay.
+              </div>
+            )
           ) : (
             <>
               {/* Select Invoice */}
@@ -478,7 +398,7 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
                   value={selectedInvoice?.id || ""}
                   options={invoices.map((inv) => ({
                     value: inv.id,
-                    label: `${inv.periodName} (${inv.invoiceNo}) — ₦${inv.balance.toLocaleString()} due`,
+                    label: `${inv.periodLabel} (${inv.invoiceNo}) — ${formatNaira(inv.balance)} due`,
                   }))}
                   onChange={(e) => {
                     const found = invoices.find((inv) => inv.id === e.target.value);
@@ -505,12 +425,8 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
                 <SelectField
                   label="Payment Channel"
                   value={channel}
-                  options={[
-                    { value: "CASH", label: "Cash" },
-                    { value: "POS", label: "POS Terminal" },
-                    { value: "BANK_TRANSFER", label: "Direct Bank Transfer" },
-                  ]}
-                  onChange={(e) => setChannel(e.target.value as "CASH" | "POS" | "BANK_TRANSFER")}
+                  options={Object.entries(CHANNEL_LABELS).map(([value, label]) => ({ value, label }))}
+                  onChange={(e) => setChannel(e.target.value as PaymentChannel)}
                 />
               </div>
 
@@ -527,16 +443,17 @@ export function PaymentRecorderTool({ schoolCode }: { schoolCode?: string }) {
               <TextField
                 label="Payment Note (Optional)"
                 placeholder="e.g. Paid by father in bursary"
+                maxLength={TYPED_NOTE_MAX}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
               />
 
               <div className="flex justify-end gap-2 pt-2 border-t border-line">
-                <Button type="button" variant="secondary" onClick={() => setSelectedStudent(null)} disabled={submitting}>
+                <Button type="button" variant="secondary" onClick={() => chooseStudent(null)} disabled={submitting}>
                   Cancel
                 </Button>
                 <Button type="submit" variant="primary" loading={submitting}>
-                  Record ₦{Number(amount || 0).toLocaleString()} Payment
+                  Record {formatNaira(amount || 0)} Payment
                 </Button>
               </div>
             </>

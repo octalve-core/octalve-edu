@@ -43,23 +43,26 @@ export function ReviewPanel({ schoolCode, canApprove, isAdmin }: { schoolCode: s
   const list = useApi(periodId ? `${base}?${query}` : null);
   const items = useMemo(() => (list.reply?.data?.results as ReviewItem[] | undefined) ?? [], [list.reply]);
 
-  async function act(toStatus: ResultStatus, why?: string) {
-    if (picked.length === 0) return false;
+  /// Moves the chosen marks. The answer is null, or the refusal in words: the caller shows it where the person is looking (the page, or the open dialog).
+  async function move(toStatus: ResultStatus, why?: string): Promise<string | null> {
+    if (picked.length === 0) return "Choose the marks first.";
     setBusy(true);
     setNotice(null);
     const answer = await sendJson(`${base}/transition`, "POST", { resultIds: picked, toStatus, ...(why ? { reason: why } : {}) });
     setBusy(false);
-    if (!answer.ok) {
-      setNotice({ variant: "error", text: failureText(answer.status, answer.message) });
-      return false;
-    }
+    if (!answer.ok) return failureText(answer.status, answer.message);
     setNotice({
       variant: "success",
       text: `${picked.length} mark${picked.length === 1 ? "" : "s"} moved to ${STATUS_LABEL[toStatus].toLowerCase()}.`,
     });
     setPicked([]);
     await list.reload();
-    return true;
+    return null;
+  }
+
+  async function act(toStatus: ResultStatus) {
+    const refusal = await move(toStatus);
+    if (refusal) setNotice({ variant: "error", text: refusal });
   }
 
   if (options.error) return <Alert variant="error">{options.error}</Alert>;
@@ -251,8 +254,10 @@ export function ReviewPanel({ schoolCode, canApprove, isAdmin }: { schoolCode: s
               loading={busy}
               disabled={reason.trim() === ""}
               onClick={async () => {
-                if (await act("DRAFT", reason.trim())) returning.hide();
-                else setReturnError("It could not be returned. The reason is shown above the table.");
+                setReturnError(null);
+                const refusal = await move("DRAFT", reason.trim());
+                if (refusal) setReturnError(refusal);
+                else returning.hide();
               }}
             >
               Return
