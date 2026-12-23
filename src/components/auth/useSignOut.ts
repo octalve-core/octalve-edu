@@ -6,8 +6,9 @@ import { broadcastSignOut } from "./authChannel";
 
 /// The one sign-out routine, shared by every place that offers it (the top-bar button, the
 /// profile menu, the phone "More" sheet): ask the server to end the session, tell the other
-/// tabs, and go to /login. A failure is reported, never swallowed, and leaves the person signed
-/// in — they must not believe they signed out of a shared computer when they didn't.
+/// tabs, and go to /login (the plain address: whoever signs in next here did not ask for this
+/// page). A failure is reported, never swallowed, and leaves the person signed in — they must not
+/// believe they signed out of a shared computer when they didn't.
 export function useSignOut() {
   const router = useRouter();
   const [pending, setPending] = useState(false);

@@ -34,6 +34,13 @@ export async function signInThroughUi(page: Page, user: { email: string; passwor
   await expect(page).toHaveURL(HOME_URL, { timeout: 15_000 }); // a bcrypt compare and two server renders: past the default 5 s on a cold server of a busy machine
 }
 
+/// For a person with one school: signed in and on that school's page. `signInThroughUi` alone can resolve on /dashboard, before it has gone on to the
+/// school, and a test about coming back to a page has to know which page the person was on.
+export async function signInToSchool(page: Page, user: { email: string; password: string }) {
+  await signInThroughUi(page, user);
+  await expect(page).toHaveURL(/\/schools\/[a-z0-9-]+$/);
+}
+
 /// Resolves once React has hydrated the page: a button that is clickable but not yet hydrated swallows the click (the More sheet "never opens",
 /// the account menu does nothing) - the cause of an intermittent failure in tests that click straight after sign-in. React attaches its props to
 /// every hydrated DOM node under a `__reactProps$…` key, so the signal is a real one, not a sleep.

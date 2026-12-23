@@ -3,7 +3,7 @@ import { Role, createUser, db, seedInstance } from "../support/db";
 import { linkFrom, waitForMail } from "../support/outbox";
 import { createResetToken } from "@/lib/auth/password-reset";
 import { verifyPassword } from "@/lib/auth/password";
-import { alerts, emailField, fillCredentials, signInButton, signInThroughUi, HOME_URL } from "./helpers";
+import { alerts, emailField, fillCredentials, signInButton, signInThroughUi, signInToSchool, HOME_URL } from "./helpers";
 
 // "I forgot my password" end to end, and changing it from the account page (plan §0.5.C).
 
@@ -11,6 +11,8 @@ test.beforeAll(async () => {
   await seedInstance();
 });
 
+/// A session that ended without the person choosing to sign out comes back to the page it was on (task 0082).
+const LOGIN_FOR_SCHOOL = /\/login\?next=%2Fschools%2F[a-z0-9-]+$/;
 const newPassword = (page: import("@playwright/test").Page) => page.getByLabel("New password", { exact: true });
 const confirmPassword = (page: import("@playwright/test").Page) => page.getByLabel("Confirm new password");
 
@@ -31,7 +33,7 @@ test.describe("the whole journey", () => {
     // Signed in on another device.
     const other = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "10.55.0.1" } });
     const otherPage = await other.newPage();
-    await signInThroughUi(otherPage, user);
+    await signInToSchool(otherPage, user);
 
     const link = await requestLinkThroughUi(page, user.email);
     await expect(page.getByText(`If an account exists for`)).toContainText(user.email);
@@ -49,7 +51,7 @@ test.describe("the whole journey", () => {
 
     // The other device was signed out by the reset.
     await otherPage.reload();
-    await expect(otherPage).toHaveURL(/\/login$/);
+    await expect(otherPage).toHaveURL(LOGIN_FOR_SCHOOL);
     await other.close();
 
     await page.getByRole("button", { name: "Continue to sign in" }).click();
@@ -167,7 +169,7 @@ test.describe("changing your password from the account page", () => {
     const user = await createUser({ role: Role.ADMIN });
     const other = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": "10.55.0.2" } });
     const otherPage = await other.newPage();
-    await signInThroughUi(otherPage, user);
+    await signInToSchool(otherPage, user);
     await signInThroughUi(page, user);
 
     await page.goto("/account");
@@ -186,13 +188,13 @@ test.describe("changing your password from the account page", () => {
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Account" })).toBeVisible(); // this session survived
     await otherPage.reload();
-    await expect(otherPage).toHaveURL(/\/login$/);
+    await expect(otherPage).toHaveURL(LOGIN_FOR_SCHOOL);
     await other.close();
     expect(await db.session.count({ where: { userId: user.id } })).toBe(1);
   });
 
   test("the account page needs a session", async ({ page }) => {
     await page.goto("/account");
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login\?next=%2Faccount$/);
   });
 });

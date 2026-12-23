@@ -242,6 +242,6 @@ test.describe("who does not see it", () => {
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/login$/);
     await page.goto("/schools/no-such-school");
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login\?next=%2Fschools%2Fno-such-school$/);
   });
 });
