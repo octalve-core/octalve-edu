@@ -47,7 +47,7 @@ export function MobileNav({ name, email }: { name: string | null; email: string 
 
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-x-3 bottom-3 z-30 pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Main" className="fixed inset-x-3 bottom-3 z-30 pb-[env(safe-area-inset-bottom)] lg:hidden print:hidden">
         <ul className="flex gap-1 rounded-2xl border border-line bg-surface p-1.5 shadow-menu">
           {barTabs.map((item) => (
             <li key={item.label} className="flex-1">

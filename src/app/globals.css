@@ -140,6 +140,41 @@ body {
   font-family: var(--font-sans), system-ui, sans-serif;
 }
 
+/* The signed-in app keeps the width of the scrollbar free on every page, so nothing moves sideways
+   when a short page, or the placeholder shown while a page loads, follows a long one. Where the
+   scrollbar lies over the page (phones, most Macs) this changes nothing. */
+html:has(#app-sidebar) {
+  scrollbar-gutter: stable;
+}
+
+/* Everything that can be pressed shows the pointer, and a control that cannot be used right now
+   shows "not allowed". Tailwind's base styles leave a button with the arrow, so it is said once
+   here instead of as a class on each of them. In the base layer, so a cursor class on one element
+   (the sign-out button's `cursor-wait`) still wins. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"],
+  summary,
+  select:not(:disabled),
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  input[type="submit"]:not(:disabled),
+  input[type="button"]:not(:disabled),
+  input[type="file"]:not(:disabled),
+  input[type="file"]:not(:disabled)::file-selector-button,
+  label:has(input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled)) {
+    cursor: pointer;
+  }
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  [aria-disabled="true"],
+  input[type="file"]:disabled::file-selector-button {
+    cursor: not-allowed;
+  }
+}
+
 /* The sign-in brand panel's faint dot-and-cross grid (the artifact draws it as an
    SVG pattern at 12 % opacity). Pure CSS gradients: no image, so nothing for a
    strict Content-Security-Policy to object to. */

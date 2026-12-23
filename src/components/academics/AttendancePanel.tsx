@@ -190,7 +190,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
             <Button type="button" variant="secondary" onClick={handleMarkAllPresent} disabled={saving} className="min-h-11">
               Mark All Present
             </Button>
-            <Button type="button" onClick={handleSave} disabled={saving} className="min-h-11 bg-brand text-white hover:bg-brand/90">
+            <Button type="button" onClick={handleSave} disabled={saving} className="min-h-11">
               {saving ? "Saving..." : "Save Roll Call"}
             </Button>
           </div>
@@ -412,12 +412,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
       {/* Floating Save Bar for long lists on mobile/desktop */}
       {isEditable && entries.length > 5 && (
         <div className="sticky bottom-4 z-10 flex justify-end p-3 bg-surface-base/90 backdrop-blur border border-line rounded-xl shadow-lg">
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="min-h-11 px-6 bg-brand text-white hover:bg-brand/90 font-semibold"
-          >
+          <Button type="button" onClick={handleSave} disabled={saving} className="min-h-11 px-6">
             {saving ? "Saving..." : "Save Roll Call"}
           </Button>
         </div>

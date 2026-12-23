@@ -92,7 +92,7 @@ export default function VideoGuidePage() {
             <a
               href={`${MEDIA.base}/walkthrough.webm`}
               download
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand hover:bg-brand/90 text-white text-xs font-semibold shadow-sm transition-all"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-strong hover:bg-brand-strong-hover text-white text-xs font-semibold shadow-sm transition-all"
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
@@ -198,7 +198,7 @@ export default function VideoGuidePage() {
                           <div className="flex items-center gap-2 mb-1">
                             <span
                               className={`text-[10px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider ${
-                                isActive ? "bg-brand text-white" : "bg-canvas text-fg-muted border border-line"
+                                isActive ? "bg-brand-strong text-white" : "bg-canvas text-fg-muted border border-line"
                               }`}
                             >
                               {ch.role}

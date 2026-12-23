@@ -126,7 +126,7 @@ export function DispatchLogsView({ schoolCode }: DispatchLogsViewProps) {
                 setPage(1);
               }}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                statusFilter === st ? "bg-brand text-white shadow-sm" : "bg-surface-2 text-fg-2 hover:bg-surface-2/80 hover:text-fg"
+                statusFilter === st ? "bg-brand-strong text-white shadow-sm" : "bg-surface-2 text-fg-2 hover:bg-surface-2/80 hover:text-fg"
               }`}
             >
               {st}

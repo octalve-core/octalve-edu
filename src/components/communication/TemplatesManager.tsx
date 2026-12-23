@@ -122,7 +122,9 @@ export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
               type="button"
               onClick={() => setSelectedChannel(ch)}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
-                selectedChannel === ch ? "bg-brand text-white shadow-sm" : "bg-surface-2 text-fg-2 hover:bg-surface-2/80 hover:text-fg"
+                selectedChannel === ch
+                  ? "bg-brand-strong text-white shadow-sm"
+                  : "bg-surface-2 text-fg-2 hover:bg-surface-2/80 hover:text-fg"
               }`}
             >
               {ch}

@@ -6,6 +6,7 @@ import type { SupportBannerData } from "@/lib/support/session";
 import { BrandMark } from "./BrandMark";
 import { Breadcrumb } from "./Breadcrumb";
 import { MobileNav } from "./MobileNav";
+import { PageLoadingBoundary } from "./PageLoadingBoundary";
 import { ProfileMenu } from "./ProfileMenu";
 import { SchoolSwitcher } from "./SchoolSwitcher";
 import { ShellProvider } from "./ShellProvider";
@@ -24,8 +25,10 @@ export type ShellUser = { name: string | null; email: string | null };
 ///  - below `lg`: a compact top bar and a floating bottom tab bar with a "More" sheet — the page reserves room for it,
 ///    so it never covers content.
 /// Unlike AlEemaan's, this shell is **school-aware**: the navigation follows the school the path is in (see
-/// `ShellProvider`). A skip link is the first thing in the tab order. Every page inside is still responsible for its own
-/// session and school check; the shell only displays who is signed in and which schools they belong to.
+/// `ShellProvider`). A skip link is the first thing in the tab order. Moving to another page keeps all of this in place and
+/// shows a placeholder in the page area until that page is ready (`PageLoadingBoundary`). Every page inside is still
+/// responsible for its own session and school check; the shell only displays who is signed in and which schools they
+/// belong to.
 export function AppShell({
   user,
   schools,
@@ -63,7 +66,7 @@ export function AppShell({
 
         <div className="transition-[padding] duration-200 motion-reduce:transition-none lg:pl-62 lg:group-data-[sidebar=collapsed]/shell:pl-16">
           {support && <SupportBanner name={support.name} areas={support.areas} endsAt={support.endsAt} />}
-          <header className="sticky top-0 z-20 flex h-15 items-center justify-between gap-4 border-b border-line bg-canvas px-4 sm:px-6">
+          <header className="sticky top-0 z-20 flex h-15 print:hidden items-center justify-between gap-4 border-b border-line bg-canvas px-4 sm:px-6">
             <div className="flex items-center gap-2.5 lg:hidden">
               <BrandMark size="sm" />
               <span className="text-base font-bold tracking-tight text-fg">{brand.name}</span>
@@ -81,7 +84,7 @@ export function AppShell({
           {/* pb-32 on phones: the floating tab bar (~72 px + its 12 px gap + the safe area) must never cover the last
               thing on the page. */}
           <main id="main" tabIndex={-1} className="mx-auto w-full max-w-5xl px-4 py-8 pb-32 focus:outline-none sm:px-6 lg:py-10 lg:pb-12">
-            {children}
+            <PageLoadingBoundary>{children}</PageLoadingBoundary>
           </main>
         </div>
 
