@@ -153,6 +153,10 @@ export type AcademicFailure =
   | "UNKNOWN_CLASS_GROUP"
   /// A live scheme already exists for that scope (one class group, or the school default).
   | "SCOPE_TAKEN"
+  /// A scheme that marks depend on is not archived; the detail names the classes, the sessions and the number of marks (task 0091).
+  | "SCHEME_IN_USE"
+  /// An archived scheme that cannot be live again; the detail's `problem` says why.
+  | "SCHEME_CANNOT_RESTORE"
   | "DEFAULT_CANNOT_ARCHIVE";
 
 export type AcademicResult<T> = ({ ok: true } & T) | { ok: false; reason: AcademicFailure; detail?: Record<string, unknown> };

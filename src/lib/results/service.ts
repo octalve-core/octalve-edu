@@ -1,5 +1,5 @@
 import { Decimal } from "@prisma/client/runtime/library";
-import { ResultStatus, Permission, type Prisma } from "@prisma/client";
+import { Prisma, ResultStatus, Permission } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { gradeFor } from "@/lib/academics/scoring";
 import { lockScheme, shareSchemeLock } from "@/lib/academics/assessment";
@@ -217,7 +217,8 @@ export async function recordStudentResults(
     const content = {
       score: new Decimal(entry.finalScore),
       maxScore: new Decimal(entry.maxScore),
-      componentScores: entry.components ? JSON.parse(JSON.stringify(entry.components)) : undefined,
+      // The parts always belong to the score beside them: a mark saved as one figure keeps no parts from an earlier save (task 0091).
+      componentScores: entry.components?.length ? JSON.parse(JSON.stringify(entry.components)) : Prisma.DbNull,
       gradeLetter: entry.gradeLetter,
       gradeRemark: entry.gradeRemark,
     };
@@ -531,6 +532,8 @@ export async function getStudentReportCard(
       status: isPublicViewer ? { in: PUBLIC_STATUSES } : undefined,
     },
     include: { subject: true },
+    // One order for the card on the screen, its print and the PDF file: by the subject's name, then the id (task 0091).
+    orderBy: [{ subject: { name: "asc" } }, { id: "asc" }],
   });
 
   // The enrolment of the period's own session; a pupil who has none in it has no class on the card.

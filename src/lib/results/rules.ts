@@ -110,6 +110,18 @@ export function canTransitionResult(fromStatus: ResultStatus, toStatus: ResultSt
   }
 }
 
+/// Whether this person may send this mark for review now: the answer `canTransitionResult` gives for DRAFT -> SUBMITTED. The marks sheet carries it for each mark (task 0091), so a screen offers only
+/// what the server accepts and never repeats the rule. The permission to approve plays no part in sending.
+export const maySendForReview = (
+  result: { status: ResultStatus; enteredByStaffId: string | null },
+  actor: { role: string; userId: string },
+): boolean =>
+  canTransitionResult(result.status, ResultStatus.SUBMITTED, {
+    isAdmin: actor.role === "ADMIN",
+    hasApprovePermission: false,
+    isAuthor: result.enteredByStaffId === actor.userId,
+  }).allowed;
+
 // --- Component Score Validation ---
 
 export interface ComponentScoreInput {

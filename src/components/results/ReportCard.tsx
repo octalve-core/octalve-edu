@@ -1,12 +1,14 @@
 import { verifyLink, verifyPageUrl } from "@/lib/app-url";
+import { UNOFFICIAL_NOTICE, hasUnofficial, isOfficial } from "@/lib/results/official";
 import { STATUS_LABEL, type ReportCardData } from "./model";
 
 /// One pupil's report card for one term, on the theme's colours so it reads in both themes (the card it replaces used a fixed palette and `dark:` classes that this app's own theme switch does not
-/// drive). What it shows is what the server sent: a pupil or a guardian is sent only PUBLISHED marks. Printing hides everything around it.
+/// drive). What it shows is what the server sent: a pupil or a guardian is sent only PUBLISHED marks. Printing hides everything around it. While any mark on it is not published the card says so, on the
+/// screen and on paper, in the words of the PDF file (task 0091).
 /// `origin` is the address this site is served from (the verification links are printed in full, so they work on paper and when the card is saved as a PDF from the print dialog).
 export function ReportCard({ card, institution, origin }: { card: ReportCardData; institution: string; origin: string }) {
   const { student, period, summary, subjects, remarks } = card;
-  const tokens = subjects.filter((s) => s.verificationToken && (s.status === "PUBLISHED" || s.status === "LOCKED"));
+  const tokens = subjects.filter((s) => s.verificationToken && isOfficial(s.status));
   return (
     <article
       aria-label={`Report card of ${student.firstName} ${student.lastName}`}
@@ -19,6 +21,15 @@ export function ReportCard({ card, institution, origin }: { card: ReportCardData
           {period.sessionLabel} · {period.label}
         </p>
       </header>
+
+      {hasUnofficial(subjects) && (
+        <p
+          role="note"
+          className="rounded-xl border border-warn-line bg-warn-bg p-3 text-sm font-semibold text-warn-fg print:border-black print:bg-white print:text-black"
+        >
+          {UNOFFICIAL_NOTICE}
+        </p>
+      )}
 
       <dl className="grid grid-cols-2 gap-4 rounded-xl bg-surface-2 p-4 text-sm sm:grid-cols-4">
         <div>
