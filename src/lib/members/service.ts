@@ -1,6 +1,8 @@
 import { Permission, type Prisma, type Role } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { dayOf, staffHold, type StandingHold } from "@/lib/standing/rules";
+import { liftEndedSuspension } from "@/lib/standing/sign-in";
 
 // The school's people (domain-implementation-plan.md §0.5.4, "Members API" and "Authority rules").
 //
@@ -140,12 +142,17 @@ export type MemberFailure =
   /// another campus, or a permission grant.
   | "ADMIN_ONLY"
   /// A campus administrator needs a campus to administer: the role cannot be given to (or left with) someone who has none.
-  | "CAMPUS_REQUIRED";
+  | "CAMPUS_REQUIRED"
+  /// The person is suspended or terminated (task 0028): Reactivate is not the way back, the standing action is.
+  | StandingHold;
 
 export type MemberResult = { ok: true; member: PublicMember; changed: boolean } | { ok: false; reason: MemberFailure };
 
 const find = (tx: Tx, tenantId: string, userId: string) =>
-  tx.tenantMembership.findUnique({ where: { userId_tenantId: { userId, tenantId } }, select: { id: true, ...MEMBER_SELECT } });
+  tx.tenantMembership.findUnique({
+    where: { userId_tenantId: { userId, tenantId } },
+    select: { id: true, standing: true, standingUntil: true, ...MEMBER_SELECT },
+  });
 
 /// True when `tenantId` has MORE than one active administrator — and holds a row lock on all of them for the rest of the
 /// transaction. Two administrators demoting each other at the same instant would each see "the other is still an admin"
@@ -320,15 +327,27 @@ export async function deactivateMember(tenant: TenantCtx, actorUserId: string, t
   });
 }
 
+/// Reactivate is the way back for someone who was only deactivated. Someone suspended or terminated (task 0028) is refused: lifting and reinstating are standing actions,
+/// with their own rule of who may, a reason and a history. A suspension that has run out holds nobody and is cleared here, as at sign-in.
 export async function reactivateMember(tenant: TenantCtx, actorUserId: string, targetUserId: string): Promise<MemberResult> {
   if (targetUserId === actorUserId) return { ok: false, reason: "SELF" };
   const { tenantId } = tenant;
   return tenant.run(async (tx): Promise<MemberResult> => {
+    // The lock a standing change takes, so that none lands between reading the standing and writing.
+    await tx.$queryRaw`SELECT "id" FROM "TenantMembership" WHERE "tenantId" = ${tenantId} AND "userId" = ${targetUserId} FOR UPDATE`;
     const current = await find(tx, tenantId, targetUserId);
     if (!current) return { ok: false, reason: "NOT_FOUND" };
     const refused = campusActorRefusal(tenant, current);
     if (refused) return { ok: false, reason: refused };
     if (!current.deactivatedAt) return { ok: true, member: toPublic(current), changed: false };
+    const record = await tx.staffRecord.findFirst({
+      where: { tenantId, userId: targetUserId },
+      select: { standing: true, standingUntil: true },
+      orderBy: { createdAt: "desc" },
+    });
+    const hold = staffHold(dayOf(new Date()), current, record);
+    if (hold) return { ok: false, reason: hold };
+    await liftEndedSuspension(tx, tenantId, current.id);
 
     const updated = await tx.tenantMembership.update({ where: { id: current.id }, data: { deactivatedAt: null }, select: MEMBER_SELECT });
     await tx.auditLog.create({

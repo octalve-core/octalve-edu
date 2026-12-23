@@ -43,6 +43,9 @@ export type PeopleFailure =
   | "ALREADY_ASSIGNED"
   /// Archiving a staff record is refused while subjects are still assigned to them: remove the assignments first.
   | "HAS_ASSIGNMENTS"
+  /// Restoring is refused while the person is suspended or terminated (task 0028): the standing action is the way back.
+  | "SUSPENDED"
+  | "TERMINATED"
   /// Inviting needs an email address on the record.
   | "EMAIL_REQUIRED"
   | "EMAIL_TAKEN"

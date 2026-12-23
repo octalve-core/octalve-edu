@@ -2,6 +2,7 @@ import type { Gender, Prisma, Role, StaffCategory } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { groupsVisibleTo } from "@/lib/academics/classes";
+import { dayOf, staffHold } from "@/lib/standing/rules";
 import {
   checkBirthDate,
   checkEmploymentDate,
@@ -486,6 +487,8 @@ export async function archiveStaff(
   );
 }
 
+/// Restores an archived record. Refused while the person is suspended or terminated (task 0028): a termination archives the record and Reinstate is what brings it back, and a
+/// suspension is lifted first.
 export async function restoreStaff(
   tenant: TenantCtx,
   actorUserId: string,
@@ -499,6 +502,16 @@ export async function restoreStaff(
       if (!current) return refuse("NOT_FOUND");
       if (!current.archivedAt) return { ok: true as const, staff: toStaff(current), changed: false };
       await lockStaff(tx, tenantId);
+      // The lock a standing change takes (the membership's row, or the record's for staff with no sign-in), then the standing as stored now.
+      if (current.userId)
+        await tx.$queryRaw`SELECT "id" FROM "TenantMembership" WHERE "tenantId" = ${tenantId} AND "userId" = ${current.userId} FOR UPDATE`;
+      else await tx.$queryRaw`SELECT "id" FROM "StaffRecord" WHERE "tenantId" = ${tenantId} AND "id" = ${id} FOR UPDATE`;
+      const stored = await tx.staffRecord.findUniqueOrThrow({
+        where: { id },
+        select: { standing: true, standingUntil: true, membership: { select: { standing: true, standingUntil: true } } },
+      });
+      const hold = staffHold(dayOf(now), stored.membership, stored);
+      if (hold) return refuse(hold);
       if (current.email && (await emailTaken(tx, tenantId, current.email, id))) return refuse("EMAIL_TAKEN");
       const done = await tx.staffRecord.updateMany({ where: { id, tenantId, archivedAt: { not: null } }, data: { archivedAt: null } });
       if (done.count !== 1) return refuseAndRollBack("WRONG_STATE");

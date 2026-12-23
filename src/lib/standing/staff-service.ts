@@ -1,9 +1,9 @@
 import { Role, StandingState } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
-import { hasAnotherActiveAdmin } from "@/lib/members/service";
+import { ADMIN_LEVEL_ROLES, hasAnotherActiveAdmin } from "@/lib/members/service";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { asDate, done, namesOf, refuse, today, writeEvent, type HistoryEntry, type Result } from "./common";
-import { dayOf, effectiveStanding, mayAct, standingAfter, suspensionEndProblem, type StandingAction } from "./rules";
+import { dayOf, effectiveStanding, mayAct, staffStandingRow, standingAfter, suspensionEndProblem, type StandingAction } from "./rules";
 import { maySuspendSwitch } from "./settings";
 
 // Standing of a member of staff (task 0028, section 4.3): suspended (until a date, or until lifted) or terminated. The authority itself already lives in
@@ -46,7 +46,8 @@ type RecordRow = {
 };
 type Unit = { campusId: string | null; membership: MembershipRow | null; record: RecordRow | null };
 
-/// The one unit (a membership and/or a staff record of the school) a target names.
+/// The one unit (a membership and/or a staff record of the school) a target names. Its campus is the membership's as it is (none: the whole school's, whatever campus the record
+/// names); the record's only for staff with no sign-in.
 async function unitOf(tx: Tx, tenantId: string, target: StaffTarget): Promise<Unit | null> {
   if ("memberUserId" in target) {
     const membership = await tx.tenantMembership.findFirst({ where: { tenantId, userId: target.memberUserId }, select: MEMBERSHIP });
@@ -56,21 +57,21 @@ async function unitOf(tx: Tx, tenantId: string, target: StaffTarget): Promise<Un
       select: RECORD,
       orderBy: { createdAt: "desc" },
     });
-    return { campusId: membership.campusId ?? record?.campusId ?? null, membership, record };
+    return { campusId: membership.campusId, membership, record };
   }
   const record = await tx.staffRecord.findFirst({ where: { tenantId, id: target.staffRecordId }, select: RECORD });
   if (!record) return null;
   const membership = record.userId
     ? await tx.tenantMembership.findFirst({ where: { tenantId, userId: record.userId }, select: MEMBERSHIP })
     : null;
-  return { campusId: membership?.campusId ?? record.campusId, membership, record };
+  return { campusId: membership ? membership.campusId : record.campusId, membership, record };
 }
 
 const storedOf = (unit: Unit) => {
-  const until = unit.membership?.standingUntil ?? unit.record?.standingUntil ?? null;
+  const row = staffStandingRow(today(), unit.membership, unit.record);
   return {
-    standing: (unit.membership?.standing ?? unit.record?.standing ?? StandingState.ACTIVE) as StandingState,
-    until: until ? dayOf(until) : null,
+    standing: (row?.standing ?? StandingState.ACTIVE) as StandingState,
+    until: row?.standingUntil ? dayOf(row.standingUntil) : null,
   };
 };
 
@@ -121,7 +122,7 @@ export async function changeStaffStanding(
       {
         campusAdminMaySuspend: await maySuspendSwitch.onFor(tx, tenantId, unit.campusId),
         targetUserId: userId,
-        targetIsAdmin: unit.membership?.role === Role.ADMIN,
+        targetIsAdmin: unit.membership ? ADMIN_LEVEL_ROLES.includes(unit.membership.role) : false,
       },
     );
     if (refusal === "SELF") return refuse(409, "SELF", "You can't change your own standing. Ask another administrator.");
