@@ -127,6 +127,14 @@ export const certificateScope = (auth: Auth, id: string) =>
     return row?.student.campusId;
   });
 
+/// A course registration belongs to its student's campus, as a certificate does: a campus administrator grades those of their own campus's students, those of a
+/// school-wide student are the school administrator's (403), another campus's and an unknown id are the usual 404.
+export const courseRegistrationScope = (auth: Auth, id: string) =>
+  lookup(auth, "course registration", async (tx) => {
+    const row = await tx.courseRegistration.findFirst({ where: { id }, select: { student: { select: { campusId: true } } } });
+    return row?.student.campusId;
+  });
+
 /// An invoice belongs to its student's campus. Money records are not "visible but off-limits": the invoice of a student with NO campus is the school
 /// administrator's alone, so to a campus administrator it is "no such invoice" (404), not the 403 other school-wide rows get.
 export const invoiceScope = (auth: Auth, id: string) =>
