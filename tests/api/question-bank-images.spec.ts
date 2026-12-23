@@ -20,7 +20,8 @@ import { createSession } from "@/lib/auth/session";
 import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
-import { addImage } from "@/lib/question-bank/images-service";
+import { addImage, readImage, removeImage } from "@/lib/question-bank/images-service";
+import { getImageStore, resetImageStoresForTests } from "@/lib/storage";
 
 // Pictures on question bank items (task 0024 slice D): add, serve and remove. For each: who may call, the one "Not found" for a question the person may not see (and for another
 // school's), what happens to a hostile file (nothing is stored, the question does not change), the limit on pictures, the version and audit rows a change leaves, that what comes
@@ -152,7 +153,7 @@ test.describe("adding and serving a picture", () => {
 
     const row = await db.questionBankImage.findUniqueOrThrow({ where: { id: imageId } });
     expect(row).toMatchObject({ tenantId: a.id, itemId: item.id, store: "memory", contentType: "image/jpeg", width: 64, height: 48 });
-    expect(row.storageKey).toBe(`octalve/${a.id}/question-bank/${imageId}`); // the school is in the key
+    expect(row.storageKey).toBe(`octalve/${a.id}/question-bank/${imageId}.jpg`); // the school is in the key, and the kind of file (task 0080)
     expect(await db.questionBankItemVersion.count({ where: { itemId: item.id, version: 2 } })).toBe(1);
     expect((await db.questionBankAudit.findMany({ where: { action: "IMAGE_ADDED" } }))[0]).toMatchObject({
       tenantId: a.id,
@@ -203,6 +204,8 @@ test.describe("adding and serving a picture", () => {
     const renamed = await upload("writer", item.id, form(await png(), { alt: "Red" }, "photo.jpg", "image/jpeg"));
     expect(renamed.status, renamed.text).toBe(201);
     expect(renamed.json.data.item.images[0].contentType).toBe("image/png");
+    const [kept] = (await stored(item.id)).images;
+    expect(kept.storageKey).toBe(`octalve/${a.id}/question-bank/${kept.id}.png`); // the kind the picture IS, not the name it was sent under
 
     const before = await stored(item.id);
     const hostile: [string, Uint8Array, string][] = [
@@ -465,33 +468,121 @@ test.describe("removing a picture", () => {
   });
 });
 
+/// The context a request of `writer` carries, for the tests that call the services in this process (where a test decides which store is configured).
+const inProcess = (): TenantAuthContext["tenant"] => ({
+  tenantId: trustedTenantId(a.id),
+  tenantCode: a.code,
+  tenantName: a.name,
+  schoolType: "K12",
+  role: "TEACHING_STAFF",
+  campusId: north.id,
+  permissions: [],
+  run: <T>(fn: (tx: Tx) => Promise<T>) => forTenant(trustedTenantId(a.id)).transaction(fn),
+});
+
 test.describe("no store", () => {
   // The runner process has no IMAGE_STORE (and says it is production-shaped), so the in-process service is the "no store" deployment. The servers under test have the memory store.
   test("where no image store is configured the service says so, after checking who is asking, and nothing changes", async () => {
     delete process.env.IMAGE_STORE; // whatever the developer's shell says
     const item = await create("writer");
     const file = await png();
-    const ctx = (userId: string): [TenantAuthContext["tenant"], string] => [
-      {
-        tenantId: trustedTenantId(a.id),
-        tenantCode: a.code,
-        tenantName: a.name,
-        schoolType: "K12",
-        role: "TEACHING_STAFF",
-        campusId: north.id,
-        permissions: [],
-        run: <T>(fn: (tx: Tx) => Promise<T>) => forTenant(trustedTenantId(a.id)).transaction(fn),
-      },
-      userId,
-    ];
-    const [tenant, userId] = ctx(users.writer.id);
-    const refused = await addImage(tenant, { userId, itemId: item.id, bytes: file, alt: "x", decorative: false });
+    const tenant = inProcess();
+    const refused = await addImage(tenant, { userId: users.writer.id, itemId: item.id, bytes: file, alt: "x", decorative: false });
     expect(refused).toMatchObject({ ok: false, status: 503, code: "STORAGE_NOT_CONFIGURED", message: "Image storage is not configured." });
     expect((await stored(item.id)).images.length).toBe(0);
     expect((await stored(item.id)).version).toBe(1);
     // someone who may not change the question is told that, not about the store
-    const [, otherId] = ctx(users.writer2.id);
-    const denied = await addImage(tenant, { userId: otherId, itemId: item.id, bytes: file, alt: "x", decorative: false });
+    const denied = await addImage(tenant, { userId: users.writer2.id, itemId: item.id, bytes: file, alt: "x", decorative: false });
     expect(denied).toMatchObject({ ok: false, status: 404 });
+  });
+});
+
+test.describe("each picture is read and removed by the store and the key of its own row", () => {
+  const VARIABLES = ["IMAGE_STORE", "CLOUDINARY_URL", "ALLOW_MEMORY_IMAGE_STORE_IN_PRODUCTION"] as const;
+  const before = {} as Record<(typeof VARIABLES)[number], string | undefined>;
+  test.beforeEach(() => {
+    for (const name of VARIABLES) before[name] = process.env[name];
+  });
+  test.afterEach(() => {
+    for (const name of VARIABLES) {
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+    }
+    resetImageStoresForTests();
+  });
+
+  test("with Cloudinary as the store a picture is saved, shown and removed", async () => {
+    const item = await create("writer"); // over HTTP, before the network is replaced
+    const file = await png();
+    const { v2 } = await import("cloudinary");
+    const vendor = { upload: v2.uploader.upload, destroy: v2.uploader.destroy };
+    const network = globalThis.fetch;
+    const sent: { file: string; publicId: unknown }[] = [];
+    const removed: string[] = [];
+    const asked: URL[] = [];
+    process.env.IMAGE_STORE = "cloudinary";
+    process.env.CLOUDINARY_URL = "cloudinary://123456789012345:aBcDeFgHiJkLmNoPqRsTuVwXyZ0@school-demo"; // a made-up account: nothing below reaches the network
+    resetImageStoresForTests();
+    try {
+      v2.uploader.upload = (async (data: string, options: { public_id?: unknown }) => {
+        sent.push({ file: data, publicId: options.public_id });
+        return { public_id: options.public_id };
+      }) as never;
+      v2.uploader.destroy = (async (publicId: string) => {
+        removed.push(publicId);
+        return { result: "ok" };
+      }) as never;
+      globalThis.fetch = (async (input: unknown) => {
+        asked.push(new URL(String(input)));
+        return new Response(Buffer.from(sent[0].file.split(",")[1], "base64"), { status: 200 });
+      }) as typeof fetch;
+
+      const who = { userId: users.writer.id, itemId: item.id };
+      const added = await addImage(inProcess(), { ...who, bytes: file, alt: "A red rectangle", decorative: false });
+      expect(added).toMatchObject({ ok: true, imageId: expect.stringMatching(/^img_[0-9a-f]{32}$/) });
+      const [row] = (await stored(item.id)).images;
+      const publicId = `octalve/${a.id}/question-bank/${row.id}`;
+      expect(row).toMatchObject({ store: "cloudinary", contentType: "image/png", storageKey: `${publicId}.png` });
+      expect(sent.map((upload) => upload.publicId)).toEqual([publicId]);
+
+      const shown = await readImage(inProcess(), { ...who, imageId: row.id });
+      expect(shown).toMatchObject({ ok: true, contentType: "image/png" });
+      expect(asked[0].searchParams.get("format")).toBe("png");
+
+      expect(await removeImage(inProcess(), { ...who, imageId: row.id })).toMatchObject({ ok: true });
+      expect(removed).toEqual([publicId]);
+      expect((await stored(item.id)).images).toEqual([]);
+    } finally {
+      globalThis.fetch = network;
+      Object.assign(v2.uploader, vendor);
+    }
+  });
+
+  test("a picture saved earlier, under a key with no extension, is still shown and removed", async () => {
+    process.env.ALLOW_MEMORY_IMAGE_STORE_IN_PRODUCTION = "true"; // this process is production-shaped; the store below is its own memory
+    const item = await create("writer");
+    const bytes = await png();
+    const key = `octalve/${a.id}/question-bank/img_older`;
+    await getImageStore("memory").put(key, bytes, "image/png");
+    await db.questionBankImage.create({
+      data: {
+        id: "img_older",
+        tenantId: a.id,
+        itemId: item.id,
+        store: "memory",
+        storageKey: key,
+        contentType: "image/png",
+        alt: "An older picture",
+        bytes: bytes.length,
+        width: 40,
+        height: 30,
+        sortOrder: 0,
+      },
+    });
+    const who = { userId: users.writer.id, itemId: item.id, imageId: "img_older" };
+    const shown = await readImage(inProcess(), who);
+    expect(shown).toMatchObject({ ok: true, contentType: "image/png" });
+    expect(await removeImage(inProcess(), who)).toMatchObject({ ok: true, item: { images: [], version: 2 } });
+    expect(await getImageStore("memory").get(key)).toBeNull();
   });
 });

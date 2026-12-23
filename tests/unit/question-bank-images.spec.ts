@@ -7,8 +7,11 @@ import {
   IMAGE_INPUT_MAX_PIXELS,
   ImageRejectedError,
   processQuestionImage,
+  questionImageKey,
+  type ImageKind,
   type ImageRejection,
 } from "@/lib/question-bank/images";
+import { CloudinaryImageStore, assertStorageKey, parseCloudinaryKey, type CloudinaryClient } from "@/lib/storage";
 
 // A question image is decoded and re-encoded on OUR server before any storage backend sees it. These tests use real image files (made with sharp itself, or built byte by byte)
 // because the guarantees are about bytes: the type is decided by CONTENT, a decompression bomb is refused BEFORE it is decoded, nothing survives from the upload but the pixels
@@ -347,5 +350,77 @@ test("a refusal never repeats the file's bytes or a decoder's text: only a fixed
       expect(text).not.toContain(MARKER);
       expect(text).not.toMatch(/vips|libvips|sharp|\/home\/|node_modules/i);
     }
+  }
+});
+
+// The key a picture is kept under (task 0080). The Cloudinary store reads the kind of file from the key and refuses one that does not say it, so the key is checked here against that rule for
+// every kind of picture the processor can produce. A kind added later has no maker in this table, and the type check says so.
+test.describe("the key a picture is kept under", () => {
+  const MAKERS: Record<ImageKind, () => Promise<Buffer>> = {
+    jpeg: () => solid(64, 48).jpeg().toBuffer(),
+    png: () => solid(64, 48).png().toBuffer(),
+    webp: () => solid(64, 48).webp().toBuffer(),
+  };
+  const FORMAT: Record<ImageKind, "jpg" | "png" | "webp"> = { jpeg: "jpg", png: "png", webp: "webp" };
+  // the two shapes of a school's id: the one Prisma makes, and the one the database makes for a school created by a platform administrator
+  const SCHOOLS = ["cmgx1y2z30000abcd1234efgh", `p${"0f".repeat(16)}`];
+  const IMAGE = `img_${"0f".repeat(16)}`;
+
+  for (const kind of Object.keys(MAKERS) as ImageKind[]) {
+    test(`a ${kind}: every store accepts the key, and Cloudinary reads the same kind of file from it`, async () => {
+      const out = await processQuestionImage(await MAKERS[kind](), LIMITS);
+      for (const school of SCHOOLS) {
+        const key = questionImageKey(school, IMAGE, out.extension);
+        expect(key).toBe(`octalve/${school}/question-bank/${IMAGE}.${FORMAT[kind]}`);
+        expect(assertStorageKey(key)).toBe(key);
+        expect(parseCloudinaryKey(key)).toEqual({
+          publicId: `octalve/${school}/question-bank/${IMAGE}`,
+          format: FORMAT[kind],
+          contentType: out.contentType,
+        });
+      }
+    });
+
+    test(`a ${kind} goes to Cloudinary and comes back`, async () => {
+      const out = await processQuestionImage(await MAKERS[kind](), LIMITS);
+      const key = questionImageKey(SCHOOLS[0], IMAGE, out.extension);
+      const publicId = `octalve/${SCHOOLS[0]}/question-bank/${IMAGE}`;
+      const sent: { file: string; options: Record<string, unknown> }[] = [];
+      const removed: string[] = [];
+      const client: CloudinaryClient = {
+        upload: async (file, options) => void sent.push({ file, options }),
+        destroy: async (id) => {
+          removed.push(id);
+          return { result: "ok" };
+        },
+        privateDownloadUrl: (id, format) =>
+          `https://api.cloudinary.com/v1_1/school-demo/image/download?public_id=${encodeURIComponent(id)}&format=${format}`,
+      };
+      const asked: URL[] = [];
+      const fetchOnce = (async (input: unknown) => {
+        asked.push(new URL(String(input)));
+        return new Response(out.bytes as unknown as BodyInit, { status: 200 });
+      }) as typeof fetch;
+      const store = new CloudinaryImageStore(
+        { cloudName: "school-demo", apiKey: "123456789012345", apiSecret: "aBcDeFgHiJkLmNoPqRsTuVwXyZ0" },
+        { client, fetch: fetchOnce },
+      );
+
+      await store.put(key, out.bytes, out.contentType);
+      expect(sent.length).toBe(1);
+      expect(sent[0].options).toMatchObject({ public_id: publicId, type: "authenticated" });
+      const [head, data] = sent[0].file.split(",");
+      expect(head).toBe(`data:${out.contentType};base64`);
+      expect(Buffer.from(data, "base64").equals(Buffer.from(out.bytes))).toBe(true);
+
+      const back = await store.get(key);
+      expect(back?.contentType).toBe(out.contentType);
+      expect(Buffer.from(back!.bytes).equals(Buffer.from(out.bytes))).toBe(true);
+      expect(asked[0].searchParams.get("public_id")).toBe(publicId);
+      expect(asked[0].searchParams.get("format")).toBe(FORMAT[kind]);
+
+      await store.remove(key);
+      expect(removed).toEqual([publicId]);
+    });
   }
 });

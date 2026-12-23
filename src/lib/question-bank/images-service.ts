@@ -4,7 +4,7 @@ import { writeBankAudit } from "@/lib/question-bank/audit";
 import { effectiveSettingsIn } from "@/lib/question-bank/settings-service";
 import { loadViewer } from "@/lib/question-bank/viewer";
 import { mayDecide, mayEditAsSubmitter, staffMaySee, type BankViewer } from "@/lib/question-bank/rules";
-import { ImageRejectedError, processQuestionImage } from "@/lib/question-bank/images";
+import { ImageRejectedError, processQuestionImage, questionImageKey } from "@/lib/question-bank/images";
 import {
   ITEM_SELECT,
   NOT_FOUND,
@@ -31,8 +31,6 @@ import { getImageStore, StorageError, StorageNotConfiguredError, STORE_NAMES, ty
 type TenantCtx = TenantAuthContext["tenant"];
 
 const NO_STORE = fail(503, "STORAGE_NOT_CONFIGURED", "Image storage is not configured.");
-/// Where every picture lives in a store: one folder for this project, then the school, then the picture's id.
-const keyFor = (tenantId: string, imageId: string) => `octalve/${tenantId}/question-bank/${imageId}`;
 
 type Judged = { ok: true; asReviewer: boolean } | Fail;
 
@@ -102,7 +100,7 @@ export async function addImage(
 
   // 3. The file goes to the store first; the row follows in one transaction that checks the person and the limit again. If the row is refused, the file is removed.
   const imageId = `img_${randomBytes(16).toString("hex")}`;
-  const key = keyFor(tenantId, imageId);
+  const key = questionImageKey(tenantId, imageId, processed.extension);
   try {
     await store.put(key, processed.bytes, processed.contentType);
   } catch (error) {
