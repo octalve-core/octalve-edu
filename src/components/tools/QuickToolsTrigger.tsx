@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useShell } from "@/components/shell/ShellProvider";
 import { WrenchIcon } from "@/components/ui/icons";
 import { QuickToolsDrawer } from "./QuickToolsDrawer";
-import type { QuickToolId } from "./types";
+import { needsSchool, quickToolFrom, type QuickToolId } from "./types";
 
 import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 
@@ -14,17 +14,18 @@ export function QuickToolsTrigger() {
   const userRole = school?.role;
   const schoolCode = school?.code;
 
-  const searchParams = useSearchParams();
-  const requestedTool = searchParams.get("tool");
-  const isPwaTool =
-    requestedTool === "calculator" ||
-    requestedTool === "payment-recorder" ||
-    requestedTool === "payment-link" ||
-    requestedTool === "broadcast" ||
-    requestedTool === "scratchpad";
-
-  const [open, setOpen] = useState(isPwaTool);
-  const [initialTool] = useState<QuickToolId>(isPwaTool ? (requestedTool as QuickToolId) : "calculator");
+  // A shortcut of the installed app asks for a tool with `?tool=` (src/app/manifest.ts). A tool that works on a school's records waits until the person is in a school: someone with several chooses
+  // theirs on /dashboard first.
+  const requestedTool = quickToolFrom(useSearchParams().get("tool"));
+  const readyTool = requestedTool && (school || !needsSchool(requestedTool)) ? requestedTool : null;
+  // It opens once: the address still has its `?tool=` after the person has closed it.
+  const [openedTool, setOpenedTool] = useState(readyTool);
+  const [open, setOpen] = useState(readyTool !== null);
+  if (readyTool && !openedTool) {
+    setOpenedTool(readyTool);
+    setOpen(true);
+  }
+  const initialTool: QuickToolId = openedTool ?? "calculator";
 
   // Global Keyboard Shortcut: Cmd+K / Ctrl+K or Alt+T
   useEffect(() => {
@@ -59,7 +60,15 @@ export function QuickToolsTrigger() {
         <WrenchIcon className="h-5 w-5" />
       </button>
 
-      <QuickToolsDrawer open={open} onClose={() => setOpen(false)} userRole={userRole} schoolCode={schoolCode} initialTool={initialTool} />
+      {/* The key drops a tab chosen by hand before, so the tool a shortcut asks for is the one that shows. */}
+      <QuickToolsDrawer
+        key={initialTool}
+        open={open}
+        onClose={() => setOpen(false)}
+        userRole={userRole}
+        schoolCode={schoolCode}
+        initialTool={initialTool}
+      />
 
       <ServiceWorkerRegister schoolCode={schoolCode} />
     </>

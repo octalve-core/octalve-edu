@@ -1,7 +1,8 @@
 // Octalve Edu Progressive Web App Service Worker
-const CACHE_NAME = "octalve-edu-v1";
+const CACHE_NAME = "octalve-edu-v2";
 
-const PRECACHE_RESOURCES = ["/offline", "/brand.css", "/icon", "/apple-icon"];
+// Every address here must be served: `addAll` keeps nothing when one of them is not.
+const PRECACHE_RESOURCES = ["/offline", "/icon", "/apple-icon"];
 
 // Install: Cache offline shell and activate immediately
 self.addEventListener("install", (event) => {

@@ -124,6 +124,14 @@ Browser-side storage for work done without a connection.
 | --- | --- |
 | `indexed-db.ts` | Browser-only IndexedDB queue for payments recorded offline (database `octalve_offline_db`, store `pending_payments`): `queueOfflinePayment`, `getPendingPayments`, `removePendingPayment`, `updatePendingPaymentStatus` (`pending`, `syncing`, `failed`) and `syncPendingPayments(schoolCode)`. Sync (skipped while offline) re-sends every record of that school, failed ones included, to `.../finance/invoices/[id]/manual-payment`, deletes it on success and marks it `failed` otherwise. Records hold the student's name and amount, are not keyed by person and are not cleared at sign-out. |
 
+## `src/lib/pwa/`
+
+The picture of the installed app.
+
+| File | Description |
+| --- | --- |
+| `app-icon.tsx` | `drawAppIcon({ size, cap, radius })` (type `AppIcon`): the app's picture as a PNG (`ImageResponse`), the white graduation cap on a dark slate (`#0f172a`) square of `size` pixels, the cap in a box of `cap` pixels in the middle, the corners rounded by `radius` pixels (transparent outside them; 0 carries the colour to every edge). The one drawing behind `/icon` (`src/app/icon.tsx`), `/apple-icon` (`src/app/apple-icon.tsx`) and `/pwa-icons/[file]`. |
+
 ## `src/lib/dev/`
 
 The process-memory store behind the development email inbox.
