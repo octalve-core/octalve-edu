@@ -1,8 +1,38 @@
 import { Prisma, AssignmentStatus, QuizStatus, Role, type AssignmentSubmission, type QuizAttempt } from "@prisma/client";
+import { bankSources } from "@/lib/question-bank/sources";
 import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
+import {
+  isStaff,
+  judgeChange,
+  judgeClass,
+  judgeHandInWrite,
+  reaches,
+  reachesHandIn,
+  type Actor,
+  type Pupil,
+  type Verdict,
+  type Work,
+} from "./authority";
+import {
+  ASSIGNMENT_WORK_SELECT,
+  CREATED_ACTION,
+  PUPIL_SELECT,
+  WORK_SELECT,
+  assignmentsInReach,
+  findAssignmentWork,
+  findMaterialWork,
+  keepsQuestionsFrom,
+  settersOf,
+  staffRecordOf,
+  teachingOf,
+  toPupil,
+  toWork,
+  workInReach,
+  type WorkKind,
+} from "./facts";
 import { determineSubmissionStatus, evaluateQuizAttempt } from "./rules";
-import type { LmsFailure, LmsServiceResult } from "./http";
+import type { LmsFailure, LmsRefusal, LmsServiceResult } from "./http";
 import type {
   createAssignmentSchema,
   updateAssignmentSchema,
@@ -10,28 +40,132 @@ import type {
   gradeSubmissionSchema,
   createLearningMaterialSchema,
   createQuizSchema,
-  updateQuizSchema,
   submitQuizAttemptSchema,
 } from "./validation";
 import { z } from "zod";
 
+// Every function here takes the person who is acting and asks authority.ts before it answers or writes, in the same transaction: coursework cannot be read or changed around the rules.
+
+export type { Actor } from "./authority";
 export type CreateAssignmentInput = z.infer<typeof createAssignmentSchema>;
 export type UpdateAssignmentInput = z.infer<typeof updateAssignmentSchema>;
 export type SubmitAssignmentInput = z.infer<typeof submitAssignmentSchema>;
 export type GradeSubmissionInput = z.infer<typeof gradeSubmissionSchema>;
 export type CreateMaterialInput = z.infer<typeof createLearningMaterialSchema>;
 export type CreateQuizInput = z.infer<typeof createQuizSchema>;
-export type UpdateQuizInput = z.infer<typeof updateQuizSchema>;
 export type SubmitQuizInput = z.infer<typeof submitQuizAttemptSchema>;
 
-/// Who is calling: the person and the role they hold IN THIS SCHOOL.
-export type Actor = { userId: string; role: Role };
+const NO_ASSIGNMENT = "Assignment not found";
+const NO_MATERIAL = "Material not found";
+const NO_HAND_IN = "No such submission.";
+const NO_STUDENT = "No such student.";
 
-/// What a caller may see of the LMS. Staff (ADMIN, CAMPUS_ADMIN, TEACHING_STAFF) see everything: drafts, every student's submission, the answer keys. A STUDENT sees PUBLISHED
-/// work and their OWN submissions. Anyone else who may read it (a PARENT, NON_TEACHING_STAFF) sees PUBLISHED work and no submissions: a guardian's access to a child's work is
-/// not designed yet. Marks and feedback belong to the student they were given to.
-const STAFF_ROLES: readonly Role[] = [Role.ADMIN, Role.CAMPUS_ADMIN, Role.TEACHING_STAFF];
-const isStaff = (viewer: Actor) => STAFF_ROLES.includes(viewer.role);
+const refuse = (failure: LmsFailure, detail?: string): LmsRefusal => ({ ok: false, failure, detail });
+/// A verdict of the rules as a refusal; `missing` is what a 404 says. The other refusals keep the words http.ts gives them.
+const refuseVerdict = (verdict: Exclude<Verdict, "OK">, missing: string): LmsRefusal =>
+  refuse(verdict, verdict === "NOT_FOUND" ? missing : undefined);
+
+type AuditValue = Prisma.InputJsonValue;
+const audit = (
+  tx: Tx,
+  tenantId: string,
+  actor: Actor,
+  action: string,
+  target: { type: WorkKind | "AssignmentSubmission" | "QuizAttempt"; id: string },
+  values: { before?: AuditValue; after?: AuditValue } = {},
+) =>
+  tx.auditLog.create({
+    data: {
+      tenantId,
+      actorUserId: actor.userId,
+      action,
+      targetType: target.type,
+      targetId: target.id,
+      ...(values.before ? { beforeValue: values.before } : {}),
+      ...(values.after ? { afterValue: values.after } : {}),
+    },
+  });
+
+/// The campus of work that names no class: the setter's own (null for the school's administrator and for a member with no campus: the whole school's).
+const ownCampus = (actor: Actor): string | null => (actor.role === Role.ADMIN ? null : actor.campusId);
+
+const subjectExists = async (tx: Tx, tenantId: string, id: string): Promise<boolean> =>
+  (await tx.subject.findFirst({ where: { tenantId, id, archivedAt: null }, select: { id: true } })) !== null;
+
+/// The campus of the class (and arm) named, once this person may set work for it: a live class of this school, the arm an arm of it, and within the campus rule. `null` when none is named
+/// or the class is the whole school's.
+async function campusOfClass(
+  tx: Tx,
+  tenantId: string,
+  actor: Actor,
+  classGroupId: string | null,
+  classArmId: string | null,
+): Promise<{ ok: true; campusId: string | null } | LmsRefusal> {
+  if (classArmId) {
+    const arm = await tx.classArm.findFirst({
+      where: { tenantId, id: classArmId, archivedAt: null, classGroup: { archivedAt: null } },
+      select: { classGroupId: true, classGroup: { select: { campusId: true } } },
+    });
+    if (!arm) return refuse("NOT_FOUND", "No such class arm.");
+    const verdict = judgeClass(actor, arm.classGroup.campusId);
+    if (verdict !== "OK") return refuseVerdict(verdict, "No such class arm.");
+    if (classGroupId && classGroupId !== arm.classGroupId) return refuse("WRONG_ARM");
+    return { ok: true, campusId: arm.classGroup.campusId };
+  }
+  if (!classGroupId) return { ok: true, campusId: null };
+  const group = await tx.classGroup.findFirst({ where: { tenantId, id: classGroupId, archivedAt: null }, select: { campusId: true } });
+  if (!group) return refuse("NOT_FOUND", "No such class.");
+  const verdict = judgeClass(actor, group.campusId);
+  return verdict === "OK" ? { ok: true, campusId: group.campusId } : refuseVerdict(verdict, "No such class.");
+}
+
+/// Where new work belongs, once its subject and class have been checked: the campus of the class it names, else the setter's own.
+async function placeNewWork(
+  tx: Tx,
+  tenantId: string,
+  actor: Actor,
+  data: { subjectId: string; classGroupId?: string | null; classArmId?: string | null },
+): Promise<{ ok: true; campusId: string | null } | LmsRefusal> {
+  if (!(await subjectExists(tx, tenantId, data.subjectId))) return refuse("NOT_FOUND", "No such subject.");
+  const place = await campusOfClass(tx, tenantId, actor, data.classGroupId || null, data.classArmId || null);
+  return place.ok ? { ok: true, campusId: place.campusId ?? ownCampus(actor) } : place;
+}
+
+// --- assignments ----------------------------------------------------------------------------------------------------------------------
+
+/// One pupil's hand-ins on these assignments, by assignment id. Staff get only those the hand-in rule lets them read.
+async function handInsByAssignment(tx: Tx, tenantId: string, viewer: Actor, assignmentIds: string[], studentId: string) {
+  const rows = await tx.assignmentSubmission.findMany({
+    where: { tenantId, studentId, assignmentId: { in: assignmentIds } },
+    select: {
+      id: true,
+      assignmentId: true,
+      status: true,
+      score: true,
+      submittedAt: true,
+      gradedAt: true,
+      assignment: { select: ASSIGNMENT_WORK_SELECT },
+      student: { select: PUPIL_SELECT },
+    },
+  });
+  const staff = isStaff(viewer);
+  const teaching = await teachingOf(tx, tenantId, viewer);
+  const setters = staff
+    ? await settersOf(
+        tx,
+        tenantId,
+        "Assignment",
+        rows.map((row) => row.assignmentId),
+      )
+    : new Map<string, string[]>();
+  return new Map(
+    rows
+      .filter(
+        (row) => !staff || reachesHandIn(viewer, toWork(row.assignment, setters.get(row.assignmentId)), toPupil(row.student), teaching),
+      )
+      .map(({ id, assignmentId, status, score, submittedAt, gradedAt }) => [assignmentId, { id, status, score, submittedAt, gradedAt }]),
+  );
+}
 
 export async function listAssignments(
   tenantId: string,
@@ -54,6 +188,7 @@ export async function listAssignments(
     const where: Prisma.AssignmentWhereInput = {
       tenantId,
       archivedAt: null,
+      AND: assignmentsInReach(viewer),
     };
 
     if (filters.subjectId) where.subjectId = filters.subjectId;
@@ -65,6 +200,19 @@ export async function listAssignments(
       where.status = AssignmentStatus.PUBLISHED;
     }
 
+    const assignments = await tx.assignment.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: {
+        subject: { select: { id: true, name: true, code: true } },
+        classGroup: { select: { id: true, name: true } },
+        classArm: { select: { id: true, name: true } },
+        creator: { select: { id: true, firstName: true, lastName: true } },
+        // how many have handed in is for the people who mark the work
+        ...(staff ? { _count: { select: { submissions: true } } } : {}),
+      },
+    });
+
     // Whose submissions ride along: staff, the student the filter names; a student, their own whatever the filter names; anyone else, none
     let submissionsOf: string | undefined;
     if (staff) {
@@ -74,74 +222,110 @@ export async function listAssignments(
         await tx.studentRecord.findFirst({ where: { tenantId, userId: viewer.userId, archivedAt: null }, select: { id: true } })
       )?.id;
     }
+    if (!submissionsOf) return assignments;
 
-    return tx.assignment.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      include: {
-        subject: { select: { id: true, name: true, code: true } },
-        classGroup: { select: { id: true, name: true } },
-        classArm: { select: { id: true, name: true } },
-        creator: { select: { id: true, firstName: true, lastName: true } },
-        _count: { select: { submissions: true } },
-        ...(submissionsOf
-          ? {
-              submissions: {
-                where: { studentId: submissionsOf },
-                select: { id: true, status: true, score: true, submittedAt: true, gradedAt: true },
-              },
-            }
-          : {}),
-      },
+    const handIns = await handInsByAssignment(
+      tx,
+      tenantId,
+      viewer,
+      assignments.map((assignment) => assignment.id),
+      submissionsOf,
+    );
+    return assignments.map((assignment) => {
+      const handIn = handIns.get(assignment.id);
+      return { ...assignment, submissions: handIn ? [handIn] : [] };
     });
   });
 }
 
+/// One live assignment, or null. Staff get the hand-ins the rule lets them read, each with `mayMark`, and `hiddenSubmissions`: how many more there are, so that a short list is never taken
+/// for the whole one. A STUDENT gets their own hand-in; anyone else none.
 export async function getAssignment(tenantId: string, assignmentId: string, viewer: Actor) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
     const staff = isStaff(viewer);
-    const submissionInclude = {
-      include: {
-        student: { select: { id: true, firstName: true, lastName: true, admissionNo: true } },
-        grader: { select: { id: true, firstName: true, lastName: true } },
+    const assignment = await tx.assignment.findFirst({
+      where: {
+        tenantId,
+        id: assignmentId,
+        archivedAt: null,
+        AND: assignmentsInReach(viewer),
+        ...(staff ? {} : { status: AssignmentStatus.PUBLISHED }),
       },
-      orderBy: { createdAt: "desc" },
-    } satisfies Prisma.Assignment$submissionsArgs;
-    return tx.assignment.findFirst({
-      where: { tenantId, id: assignmentId, archivedAt: null, ...(staff ? {} : { status: AssignmentStatus.PUBLISHED }) },
       include: {
         subject: { select: { id: true, name: true, code: true } },
         classGroup: { select: { id: true, name: true } },
         classArm: { select: { id: true, name: true } },
         creator: { select: { id: true, firstName: true, lastName: true } },
-        // staff: every submission; a student: their own; anyone else: none
-        ...(staff
-          ? { submissions: submissionInclude }
-          : viewer.role === Role.STUDENT
-            ? { submissions: { ...submissionInclude, where: { student: { userId: viewer.userId } } } }
-            : {}),
       },
     });
+    if (!assignment || (!staff && viewer.role !== Role.STUDENT)) return assignment;
+
+    const rows = await tx.assignmentSubmission.findMany({
+      where: { tenantId, assignmentId, ...(staff ? {} : { student: { userId: viewer.userId } }) },
+      include: {
+        student: { select: { id: true, firstName: true, lastName: true, admissionNo: true, ...PUPIL_SELECT } },
+        grader: { select: { id: true, firstName: true, lastName: true } },
+      },
+      orderBy: { createdAt: "desc" },
+    });
+    const handIns = rows.map(({ student, ...handIn }) => ({
+      pupil: toPupil(student),
+      handIn: {
+        ...handIn,
+        student: { id: student.id, firstName: student.firstName, lastName: student.lastName, admissionNo: student.admissionNo },
+      },
+    }));
+    if (!staff) return { ...assignment, submissions: handIns.map(({ handIn }) => handIn) };
+
+    const found = await findAssignmentWork(tx, tenantId, assignmentId);
+    if (!found) return null;
+    const teaching = await teachingOf(tx, tenantId, viewer);
+    const submissions = handIns.flatMap(({ pupil, handIn }) =>
+      reachesHandIn(viewer, found.work, pupil, teaching)
+        ? [{ ...handIn, mayMark: judgeHandInWrite(viewer, found.work, pupil, teaching) === "OK" }]
+        : [],
+    );
+    return { ...assignment, submissions, hiddenSubmissions: handIns.length - submissions.length };
   });
 }
 
-export async function createAssignment(tenantId: string, userId: string, data: CreateAssignmentInput) {
+/// What the audit entry of a change to an assignment keeps: the facts a pupil is held to, not the long texts.
+const assignmentFacts = (row: {
+  title: string;
+  subjectId: string;
+  classGroupId: string | null;
+  classArmId: string | null;
+  status: AssignmentStatus;
+  dueDate: Date | null;
+  totalPoints: number;
+  allowLate: boolean;
+}): AuditValue => ({
+  title: row.title,
+  subjectId: row.subjectId,
+  classGroupId: row.classGroupId,
+  classArmId: row.classArmId,
+  status: row.status,
+  dueDate: row.dueDate?.toISOString() ?? null,
+  totalPoints: row.totalPoints,
+  allowLate: row.allowLate,
+});
+
+export async function createAssignment(tenantId: string, actor: Actor, data: CreateAssignmentInput) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
-    const staff = await tx.staffRecord.findFirst({
-      where: { tenantId, userId, archivedAt: null },
-      select: { id: true },
-    });
+    const place = await placeNewWork(tx, tenantId, actor, data);
+    if (!place.ok) return place;
 
-    return tx.assignment.create({
+    const created = await tx.assignment.create({
       data: {
         tenantId,
+        campusId: place.campusId,
         subjectId: data.subjectId,
-        classGroupId: data.classGroupId ?? null,
-        classArmId: data.classArmId ?? null,
+        classGroupId: data.classGroupId || null,
+        classArmId: data.classArmId || null,
         title: data.title,
         description: data.description ?? null,
         instructions: data.instructions ?? null,
@@ -150,7 +334,7 @@ export async function createAssignment(tenantId: string, userId: string, data: C
         status: data.status,
         allowLate: data.allowLate ?? true,
         attachments: data.attachments as unknown as Prisma.InputJsonValue,
-        createdById: staff?.id ?? null,
+        createdById: await staffRecordOf(tx, tenantId, actor.userId),
       },
       include: {
         subject: { select: { id: true, name: true } },
@@ -158,78 +342,121 @@ export async function createAssignment(tenantId: string, userId: string, data: C
         classArm: { select: { id: true, name: true } },
       },
     });
+    await audit(
+      tx,
+      tenantId,
+      actor,
+      CREATED_ACTION.Assignment,
+      { type: "Assignment", id: created.id },
+      { after: assignmentFacts(created) },
+    );
+    return { ok: true as const, data: created };
   });
 }
 
-/// `null` when this school has no such assignment (the route answers 404). Without the look-up the update itself throws "record not found" for an unknown id, which was a 500.
-export async function updateAssignment(tenantId: string, assignmentId: string, data: UpdateAssignmentInput) {
+/// Changes the fields that are sent and no others. A new subject or class is checked as for new work; work moved to another class goes to that class's campus, and work taken off its class
+/// stays in the campus it had.
+export async function updateAssignment(tenantId: string, assignmentId: string, actor: Actor, data: UpdateAssignmentInput) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
-    const existing = await tx.assignment.findFirst({ where: { tenantId, id: assignmentId }, select: { id: true } });
-    if (!existing) return null;
+    const found = await findAssignmentWork(tx, tenantId, assignmentId);
+    if (!found) return refuse("NOT_FOUND", NO_ASSIGNMENT);
+    const { row, work } = found;
+    const verdict = judgeChange(actor, work);
+    if (verdict !== "OK") return refuseVerdict(verdict, NO_ASSIGNMENT);
 
-    const updateData: Prisma.AssignmentUpdateInput = {};
-    if (data.title !== undefined) updateData.title = data.title;
-    if (data.subjectId !== undefined) updateData.subject = { connect: { tenantId_id: { tenantId, id: data.subjectId } } };
-    if (data.classGroupId !== undefined) {
-      updateData.classGroup = data.classGroupId ? { connect: { tenantId_id: { tenantId, id: data.classGroupId } } } : { disconnect: true };
+    const change: Prisma.AssignmentUncheckedUpdateInput = {};
+    if (data.subjectId !== undefined && data.subjectId !== row.subjectId) {
+      if (!(await subjectExists(tx, tenantId, data.subjectId))) return refuse("NOT_FOUND", "No such subject.");
+      change.subjectId = data.subjectId;
     }
-    if (data.classArmId !== undefined) {
-      updateData.classArm = data.classArmId ? { connect: { tenantId_id: { tenantId, id: data.classArmId } } } : { disconnect: true };
+    const classGroupId = data.classGroupId === undefined ? row.classGroupId : data.classGroupId || null;
+    const classArmId = data.classArmId === undefined ? row.classArmId : data.classArmId || null;
+    if (classGroupId !== row.classGroupId || classArmId !== row.classArmId) {
+      const place = await campusOfClass(tx, tenantId, actor, classGroupId, classArmId);
+      if (!place.ok) return place;
+      Object.assign(change, { classGroupId, classArmId, campusId: place.campusId ?? work.campusIds[0] ?? ownCampus(actor) });
     }
-    if (data.description !== undefined) updateData.description = data.description;
-    if (data.instructions !== undefined) updateData.instructions = data.instructions;
-    if (data.dueDate !== undefined) updateData.dueDate = data.dueDate ? new Date(data.dueDate) : null;
-    if (data.totalPoints !== undefined) updateData.totalPoints = data.totalPoints;
-    if (data.status !== undefined) updateData.status = data.status;
-    if (data.allowLate !== undefined) updateData.allowLate = data.allowLate;
-    if (data.attachments !== undefined) updateData.attachments = data.attachments as unknown as Prisma.InputJsonValue;
+    if (data.totalPoints !== undefined && data.totalPoints < row.totalPoints) {
+      const { _max } = await tx.assignmentSubmission.aggregate({ where: { tenantId, assignmentId }, _max: { score: true } });
+      if ((_max.score ?? 0) > data.totalPoints)
+        return refuse("TOTAL_BELOW_SCORE", `A pupil already has ${_max.score} for this work, so its total cannot be lower than that.`);
+    }
+    if (data.title !== undefined) change.title = data.title;
+    if (data.description !== undefined) change.description = data.description;
+    if (data.instructions !== undefined) change.instructions = data.instructions;
+    if (data.dueDate !== undefined) change.dueDate = data.dueDate ? new Date(data.dueDate) : null;
+    if (data.totalPoints !== undefined) change.totalPoints = data.totalPoints;
+    if (data.status !== undefined) change.status = data.status;
+    if (data.allowLate !== undefined) change.allowLate = data.allowLate;
+    if (data.attachments !== undefined) change.attachments = data.attachments as unknown as Prisma.InputJsonValue;
 
-    return tx.assignment.update({
-      where: { tenantId_id: { tenantId, id: assignmentId } },
-      data: updateData,
-    });
+    const updated = await tx.assignment.update({ where: { tenantId_id: { tenantId, id: assignmentId } }, data: change });
+    await audit(
+      tx,
+      tenantId,
+      actor,
+      "ASSIGNMENT_UPDATED",
+      { type: "Assignment", id: assignmentId },
+      { before: assignmentFacts(row), after: assignmentFacts(updated) },
+    );
+    return { ok: true as const, data: updated };
   });
 }
 
-/// `null` when this school has no such assignment (the route answers 404).
-export async function archiveAssignment(tenantId: string, assignmentId: string) {
+export async function archiveAssignment(tenantId: string, assignmentId: string, actor: Actor) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
-    const existing = await tx.assignment.findFirst({ where: { tenantId, id: assignmentId }, select: { id: true } });
-    if (!existing) return null;
-    return tx.assignment.update({
+    const found = await findAssignmentWork(tx, tenantId, assignmentId);
+    if (!found) return refuse("NOT_FOUND", NO_ASSIGNMENT);
+    const verdict = judgeChange(actor, found.work);
+    if (verdict !== "OK") return refuseVerdict(verdict, NO_ASSIGNMENT);
+    const archived = await tx.assignment.update({
       where: { tenantId_id: { tenantId, id: assignmentId } },
       data: { archivedAt: new Date(), status: AssignmentStatus.ARCHIVED },
     });
+    await audit(
+      tx,
+      tenantId,
+      actor,
+      "ASSIGNMENT_ARCHIVED",
+      { type: "Assignment", id: assignmentId },
+      { before: { status: found.row.status } },
+    );
+    return { ok: true as const, data: archived };
   });
 }
 
-type Submitter = { ok: true; studentId: string } | { ok: false; failure: LmsFailure; detail?: string };
+type Submitter = { ok: true; studentId: string; pupil: Pupil } | LmsRefusal;
 
-/// Whose work a submission or a quiz attempt is. A STUDENT always acts for their OWN student record: a `studentId` that names anyone else is refused, because it is the
-/// way one student would write into another's work. Staff who may submit on a student's behalf (ADMIN, CAMPUS_ADMIN, TEACHING_STAFF) name the student, who must be a live
-/// record of this school. A campus administrator's campus is checked by the route (campus-scope `studentScope`), which is where tests/unit/route-role-guard.spec.ts looks for it.
+/// Whose work a submission or a quiz attempt is. A STUDENT always acts for their OWN student record: a `studentId` that names anyone else is refused. Staff who may submit on a student's
+/// behalf (ADMIN, CAMPUS_ADMIN, TEACHING_STAFF) name the student, who must be a live record of this school; whether they may act for that student is `mayRecordFor`, once the work is known.
 /// Runs before any write, so a refusal leaves nothing behind.
 async function resolveSubmitter(tx: Tx, tenantId: string, actor: Actor, named: string | undefined): Promise<Submitter> {
   const own = await tx.studentRecord.findFirst({
     where: { tenantId, userId: actor.userId, archivedAt: null },
-    select: { id: true },
+    select: { id: true, ...PUPIL_SELECT },
   });
   if (actor.role === Role.STUDENT) {
-    if (!own) return { ok: false, failure: "NO_STUDENT_RECORD" };
-    if (named !== undefined && named !== own.id) return { ok: false, failure: "NOT_YOURS" };
-    return { ok: true, studentId: own.id };
+    if (!own) return refuse("NO_STUDENT_RECORD");
+    if (named !== undefined && named !== own.id) return refuse("NOT_YOURS");
+    return { ok: true, studentId: own.id, pupil: toPupil(own) };
   }
-  const target = named ?? own?.id;
-  if (!target) return { ok: false, failure: "STUDENT_REQUIRED" };
-  if (target !== own?.id) {
-    const exists = await tx.studentRecord.findFirst({ where: { tenantId, id: target, archivedAt: null }, select: { id: true } });
-    if (!exists) return { ok: false, failure: "NOT_FOUND", detail: "No such student." };
-  }
-  return { ok: true, studentId: target };
+  if (named === undefined) return own ? { ok: true, studentId: own.id, pupil: toPupil(own) } : refuse("STUDENT_REQUIRED");
+  const student = await tx.studentRecord.findFirst({
+    where: { tenantId, id: named, archivedAt: null },
+    select: { id: true, ...PUPIL_SELECT },
+  });
+  return student ? { ok: true, studentId: student.id, pupil: toPupil(student) } : refuse("NOT_FOUND", NO_STUDENT);
+}
+
+/// Staff record a pupil's work under the rule they mark it by. A student is held to their own record (`resolveSubmitter`). null = allowed.
+async function mayRecordFor(tx: Tx, tenantId: string, actor: Actor, work: Work, pupil: Pupil): Promise<LmsRefusal | null> {
+  if (actor.role === Role.STUDENT) return null;
+  const verdict = judgeHandInWrite(actor, work, pupil, await teachingOf(tx, tenantId, actor));
+  return verdict === "OK" ? null : refuseVerdict(verdict, NO_STUDENT);
 }
 
 /// What a STUDENT may hand in: only a PUBLISHED assignment, not once it has closed to late work (`allowLate` off and the due date passed), and never over work that has been
@@ -248,10 +475,12 @@ export async function submitAssignment(
     if (!submitter.ok) return submitter;
 
     const asStudent = actor.role === Role.STUDENT;
-    const assignment = await tx.assignment.findFirst({
-      where: { tenantId, id: assignmentId, archivedAt: null, ...(asStudent ? { status: AssignmentStatus.PUBLISHED } : {}) },
-    });
-    if (!assignment) return { ok: false, failure: "NOT_FOUND", detail: "No such assignment." };
+    const found = await findAssignmentWork(tx, tenantId, assignmentId);
+    if (!found || !reaches(actor, found.work.campusIds) || (asStudent && found.row.status !== AssignmentStatus.PUBLISHED))
+      return refuse("NOT_FOUND", "No such assignment.");
+    const refusal = await mayRecordFor(tx, tenantId, actor, found.work, submitter.pupil);
+    if (refusal) return refusal;
+    const { dueDate, allowLate } = found.row;
 
     const now = new Date();
     if (asStudent) {
@@ -259,16 +488,11 @@ export async function submitAssignment(
         where: { tenantId_assignmentId_studentId: { tenantId, assignmentId, studentId: submitter.studentId } },
         select: { status: true },
       });
-      if (earlier?.status === "GRADED") return { ok: false, failure: "ALREADY_MARKED" };
-      if (!assignment.allowLate && assignment.dueDate && now.getTime() > assignment.dueDate.getTime())
-        return { ok: false, failure: "CLOSED" };
+      if (earlier?.status === "GRADED") return refuse("ALREADY_MARKED");
+      if (!allowLate && dueDate && now.getTime() > dueDate.getTime()) return refuse("CLOSED");
     }
 
-    const status = determineSubmissionStatus({
-      submittedAt: now,
-      dueDate: assignment.dueDate,
-      allowLate: assignment.allowLate,
-    });
+    const status = determineSubmissionStatus({ submittedAt: now, dueDate, allowLate });
 
     const saved = await tx.assignmentSubmission.upsert({
       where: {
@@ -294,42 +518,80 @@ export async function submitAssignment(
         submittedAt: now,
       },
     });
+    if (!asStudent)
+      await audit(
+        tx,
+        tenantId,
+        actor,
+        "SUBMISSION_RECORDED",
+        { type: "AssignmentSubmission", id: saved.id },
+        { after: { assignmentId, studentId: submitter.studentId, status } },
+      );
     return { ok: true, data: saved };
   });
 }
 
-export async function gradeSubmission(tenantId: string, submissionId: string, userId: string, data: GradeSubmissionInput) {
+/// Marks one hand-in of this assignment. The score cannot be above the assignment's total.
+export async function gradeSubmission(
+  tenantId: string,
+  assignmentId: string,
+  submissionId: string,
+  actor: Actor,
+  data: GradeSubmissionInput,
+) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
-    const staff = await tx.staffRecord.findFirst({
-      where: { tenantId, userId, archivedAt: null },
-      select: { id: true },
+    const found = await findAssignmentWork(tx, tenantId, assignmentId);
+    if (!found || !reaches(actor, found.work.campusIds)) return refuse("NOT_FOUND", NO_ASSIGNMENT);
+    const handIn = await tx.assignmentSubmission.findFirst({
+      where: { tenantId, id: submissionId, assignmentId },
+      select: { score: true, status: true, student: { select: PUPIL_SELECT } },
     });
+    if (!handIn) return refuse("NOT_FOUND", NO_HAND_IN);
+    const verdict = judgeHandInWrite(actor, found.work, toPupil(handIn.student), await teachingOf(tx, tenantId, actor));
+    if (verdict !== "OK") return refuseVerdict(verdict, NO_HAND_IN);
+    if (data.score > found.row.totalPoints)
+      return refuse(
+        "SCORE_ABOVE_TOTAL",
+        `This work is marked out of ${found.row.totalPoints}. Give a score from 0 to ${found.row.totalPoints}.`,
+      );
 
-    return tx.assignmentSubmission.update({
+    const graded = await tx.assignmentSubmission.update({
       where: { tenantId_id: { tenantId, id: submissionId } },
       data: {
         score: data.score,
-        feedback: data.feedback ?? null,
+        ...(data.feedback !== undefined ? { feedback: data.feedback } : {}),
         status: data.status,
-        gradedById: staff?.id ?? null,
+        gradedById: await staffRecordOf(tx, tenantId, actor.userId),
         gradedAt: new Date(),
       },
       include: {
         student: { select: { id: true, firstName: true, lastName: true, admissionNo: true } },
       },
     });
+    await audit(
+      tx,
+      tenantId,
+      actor,
+      "SUBMISSION_GRADED",
+      { type: "AssignmentSubmission", id: submissionId },
+      { before: { score: handIn.score, status: handIn.status }, after: { score: graded.score, status: graded.status } },
+    );
+    return { ok: true as const, data: graded };
   });
 }
 
-export async function listLearningMaterials(tenantId: string, filters: { subjectId?: string; classGroupId?: string } = {}) {
+// --- learning materials ---------------------------------------------------------------------------------------------------------------
+
+export async function listLearningMaterials(tenantId: string, viewer: Actor, filters: { subjectId?: string; classGroupId?: string } = {}) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
     const where: Prisma.LearningMaterialWhereInput = {
       tenantId,
       archivedAt: null,
+      AND: workInReach(viewer),
     };
     if (filters.subjectId) where.subjectId = filters.subjectId;
     if (filters.classGroupId) where.classGroupId = filters.classGroupId;
@@ -346,47 +608,68 @@ export async function listLearningMaterials(tenantId: string, filters: { subject
   });
 }
 
-export async function createLearningMaterial(tenantId: string, userId: string, data: CreateMaterialInput) {
+export async function createLearningMaterial(tenantId: string, actor: Actor, data: CreateMaterialInput) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
-    const staff = await tx.staffRecord.findFirst({
-      where: { tenantId, userId, archivedAt: null },
-      select: { id: true },
-    });
+    const place = await placeNewWork(tx, tenantId, actor, data);
+    if (!place.ok) return place;
 
-    return tx.learningMaterial.create({
+    const created = await tx.learningMaterial.create({
       data: {
         tenantId,
+        campusId: place.campusId,
         subjectId: data.subjectId,
-        classGroupId: data.classGroupId ?? null,
+        classGroupId: data.classGroupId || null,
         title: data.title,
         description: data.description ?? null,
         content: data.content ?? null,
         attachments: data.attachments as unknown as Prisma.InputJsonValue,
-        createdById: staff?.id ?? null,
+        createdById: await staffRecordOf(tx, tenantId, actor.userId),
       },
       include: {
         subject: { select: { id: true, name: true } },
         classGroup: { select: { id: true, name: true } },
       },
     });
+    const { title, subjectId, classGroupId } = created;
+    await audit(
+      tx,
+      tenantId,
+      actor,
+      CREATED_ACTION.LearningMaterial,
+      { type: "LearningMaterial", id: created.id },
+      { after: { title, subjectId, classGroupId } },
+    );
+    return { ok: true as const, data: created };
   });
 }
 
-/// `null` when this school has no such material (the route answers 404).
-export async function archiveLearningMaterial(tenantId: string, materialId: string) {
+export async function archiveLearningMaterial(tenantId: string, materialId: string, actor: Actor) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
-    const existing = await tx.learningMaterial.findFirst({ where: { tenantId, id: materialId }, select: { id: true } });
-    if (!existing) return null;
-    return tx.learningMaterial.update({
+    const found = await findMaterialWork(tx, tenantId, materialId);
+    if (!found) return refuse("NOT_FOUND", NO_MATERIAL);
+    const verdict = judgeChange(actor, found.work);
+    if (verdict !== "OK") return refuseVerdict(verdict, NO_MATERIAL);
+    const archived = await tx.learningMaterial.update({
       where: { tenantId_id: { tenantId, id: materialId } },
       data: { archivedAt: new Date() },
     });
+    await audit(
+      tx,
+      tenantId,
+      actor,
+      "MATERIAL_ARCHIVED",
+      { type: "LearningMaterial", id: materialId },
+      { before: { title: found.row.title } },
+    );
+    return { ok: true as const, data: archived };
   });
 }
+
+// --- quizzes --------------------------------------------------------------------------------------------------------------------------
 
 export async function listQuizzes(tenantId: string, viewer: Actor, filters: { subjectId?: string; status?: QuizStatus } = {}) {
   const tId = trustedTenantId(tenantId);
@@ -399,6 +682,7 @@ export async function listQuizzes(tenantId: string, viewer: Actor, filters: { su
     const where: Prisma.QuizWhereInput = {
       tenantId,
       archivedAt: null,
+      AND: workInReach(viewer),
     };
     if (filters.subjectId) where.subjectId = filters.subjectId;
     if (staff) {
@@ -414,21 +698,21 @@ export async function listQuizzes(tenantId: string, viewer: Actor, filters: { su
         subject: { select: { id: true, name: true, code: true } },
         classGroup: { select: { id: true, name: true } },
         creator: { select: { id: true, firstName: true, lastName: true } },
-        _count: { select: { questions: true, attempts: true } },
+        // how many attempts there are is for the people who manage the quiz
+        _count: { select: staff ? { questions: true, attempts: true } : { questions: true } },
       },
     });
   });
 }
 
-import { isTemplateHidden } from "@/lib/question-bank/assessments";
-
+/// One live quiz with its questions, or null. The answer key is for staff only, and an exam template keeps its questions to its setter and the administrator until its window has closed.
 export async function getQuiz(tenantId: string, quizId: string, viewer: Actor) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
     const staff = isStaff(viewer);
-    const quiz = await tx.quiz.findFirstOrThrow({
-      where: { tenantId, id: quizId, archivedAt: null, ...(staff ? {} : { status: QuizStatus.PUBLISHED }) },
+    const quiz = await tx.quiz.findFirst({
+      where: { tenantId, id: quizId, archivedAt: null, AND: workInReach(viewer), ...(staff ? {} : { status: QuizStatus.PUBLISHED }) },
       include: {
         subject: { select: { id: true, name: true } },
         classGroup: { select: { id: true, name: true } },
@@ -437,28 +721,7 @@ export async function getQuiz(tenantId: string, quizId: string, viewer: Actor) {
         },
       },
     });
-
-    const staffRecord = staff
-      ? await tx.staffRecord.findFirst({
-          where: { tenantId, userId: viewer.userId, archivedAt: null },
-          select: { id: true },
-        })
-      : null;
-
-    if (
-      staff &&
-      isTemplateHidden(quiz, {
-        userId: viewer.userId,
-        role: viewer.role,
-        staffRecordId: staffRecord?.id,
-      })
-    ) {
-      // Exam template secrecy: hide questions from other staff members during the window
-      return {
-        ...quiz,
-        questions: [],
-      };
-    }
+    if (!quiz) return null;
 
     if (!staff) {
       // Only staff see the answer key; everyone else gets the quiz without it
@@ -475,24 +738,29 @@ export async function getQuiz(tenantId: string, quizId: string, viewer: Actor) {
       };
     }
 
+    // Exam template secrecy: hide questions from other staff members during the window
+    if (await keepsQuestionsFrom(tx, tenantId, viewer, quiz)) return { ...quiz, questions: [] };
+
     return quiz;
   });
 }
 
-export async function createQuiz(tenantId: string, userId: string, data: CreateQuizInput) {
+export async function createQuiz(tenantId: string, actor: Actor, data: CreateQuizInput) {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
-    const staff = await tx.staffRecord.findFirst({
-      where: { tenantId, userId, archivedAt: null },
-      select: { id: true },
-    });
+    const place = await placeNewWork(tx, tenantId, actor, data);
+    if (!place.ok) return place;
+    const sources = data.questions.flatMap((q) => (q.sourceItemId ? [q.sourceItemId] : []));
+    if (!(await bankSources(tx, { tenantId, userId: actor.userId, ids: sources })))
+      return refuse("NOT_FOUND", "No such question in the question bank.");
 
     const quiz = await tx.quiz.create({
       data: {
         tenantId,
+        campusId: place.campusId,
         subjectId: data.subjectId,
-        classGroupId: data.classGroupId ?? null,
+        classGroupId: data.classGroupId || null,
         title: data.title,
         instructions: data.instructions ?? null,
         timeLimitMinutes: data.timeLimitMinutes ?? null,
@@ -501,7 +769,7 @@ export async function createQuiz(tenantId: string, userId: string, data: CreateQ
         isExamTemplate: data.isExamTemplate ?? false,
         examWindowStart: data.examWindowStart ?? null,
         examWindowEnd: data.examWindowEnd ?? null,
-        createdById: staff?.id ?? null,
+        createdById: await staffRecordOf(tx, tenantId, actor.userId),
       },
     });
 
@@ -517,42 +785,22 @@ export async function createQuiz(tenantId: string, userId: string, data: CreateQ
         correctAnswer: q.correctAnswer,
         points: q.points ?? 1,
         sortOrder: q.sortOrder ?? idx,
-        sourceItemId: q.sourceItemId ?? null,
+        sourceItemId: q.sourceItemId || null,
         sourceVersion: q.sourceVersion ?? null,
         exposedToPractice: q.exposedToPractice ?? false,
       })),
     });
 
-    return tx.quiz.findFirstOrThrow({ where: { tenantId, id: quiz.id }, include: { questions: true } });
-  });
-}
-
-export async function updateQuiz(tenantId: string, quizId: string, data: UpdateQuizInput) {
-  const tId = trustedTenantId(tenantId);
-
-  return forTenant(tId).transaction(async (tx) => {
-    const existing = await tx.quiz.findFirst({
-      where: { tenantId, id: quizId, archivedAt: null },
-      select: { id: true },
-    });
-    if (!existing) return null;
-
-    return tx.quiz.update({
-      where: { tenantId_id: { tenantId, id: quizId } },
-      data: {
-        title: data.title,
-        instructions: data.instructions,
-        timeLimitMinutes: data.timeLimitMinutes,
-        passingScore: data.passingScore,
-        status: data.status,
-        isExamTemplate: data.isExamTemplate,
-        examWindowStart: data.examWindowStart,
-        examWindowEnd: data.examWindowEnd,
-      },
-      include: {
-        questions: true,
-      },
-    });
+    const { title, subjectId, classGroupId, status, isExamTemplate } = quiz;
+    await audit(
+      tx,
+      tenantId,
+      actor,
+      CREATED_ACTION.Quiz,
+      { type: "Quiz", id: quiz.id },
+      { after: { title, subjectId, classGroupId, status, isExamTemplate, questions: data.questions.length } },
+    );
+    return { ok: true as const, data: await tx.quiz.findFirstOrThrow({ where: { tenantId, id: quiz.id }, include: { questions: true } }) };
   });
 }
 
@@ -571,9 +819,12 @@ export async function submitQuizAttempt(
     // a student attempts PUBLISHED quizzes only; staff recording an attempt on a student's behalf can use a draft
     const quiz = await tx.quiz.findFirst({
       where: { tenantId, id: quizId, archivedAt: null, ...(actor.role === Role.STUDENT ? { status: QuizStatus.PUBLISHED } : {}) },
-      include: { questions: true },
+      select: { ...WORK_SELECT, passingScore: true, questions: true },
     });
-    if (!quiz) return { ok: false, failure: "NOT_FOUND", detail: "No such quiz." };
+    const work = quiz && toWork(quiz, (await settersOf(tx, tenantId, "Quiz", [quizId])).get(quizId));
+    if (!quiz || !work || !reaches(actor, work.campusIds)) return refuse("NOT_FOUND", "No such quiz.");
+    const refusal = await mayRecordFor(tx, tenantId, actor, work, submitter.pupil);
+    if (refusal) return refusal;
 
     const evaluation = evaluateQuizAttempt(
       quiz.questions.map((q) => ({
@@ -597,6 +848,15 @@ export async function submitQuizAttempt(
         completedAt: new Date(),
       },
     });
+    if (actor.role !== Role.STUDENT)
+      await audit(
+        tx,
+        tenantId,
+        actor,
+        "QUIZ_ATTEMPT_RECORDED",
+        { type: "QuizAttempt", id: attempt.id },
+        { after: { quizId, studentId: submitter.studentId, score: attempt.score } },
+      );
     return { ok: true, data: attempt };
   });
 }

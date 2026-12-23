@@ -52,6 +52,10 @@ export type SheetRow = {
     components: { name: string; score: number; maxScore: number }[] | null;
     gradeLetter: string | null;
     gradeRemark: string | null;
+    /// The server's answer to "may this person send this mark for review now?": only ever a draft.
+    submittable: boolean;
+    /// Who entered a draft that is someone else's; null for the person's own.
+    enteredBy: string | null;
   } | null;
 };
 

@@ -98,6 +98,16 @@ async function handle(req: NextRequest) {
       case "INPUT_REQUIRED":
         await refundAttempt(ipKey);
         return fail("Some of the fields are not valid.", 400, "VALIDATION");
+      case "SUSPENDED":
+        await refundAttempt(ipKey);
+        return fail("You're suspended at that school. An administrator there has to lift the suspension first.", 409, "SUSPENDED");
+      case "TERMINATED":
+        await refundAttempt(ipKey);
+        return fail(
+          "Your employment at that school was ended. A school administrator there has to reinstate you first.",
+          409,
+          "TERMINATED",
+        );
       case "INVALID":
         return fail(INVALID_LINK, 400, "INVALID_TOKEN"); // a lost race for the same link
     }

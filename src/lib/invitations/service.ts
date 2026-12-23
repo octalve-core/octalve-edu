@@ -4,6 +4,8 @@ import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { ADMIN_LEVEL_ROLES } from "@/lib/members/service";
 import { maskEmail } from "@/lib/auth/mask-email";
+import { dayOf, staffHold, type StandingHold } from "@/lib/standing/rules";
+import { liftEndedSuspension } from "@/lib/standing/sign-in";
 import { INVITATION_TTL_MS, hashInvitationToken, newInvitationToken } from "./token";
 import { invitationStatus, isLiveInvitation, type InvitationStatus } from "./status";
 
@@ -317,8 +319,8 @@ export type AcceptInvitationResult =
   | { ok: true; userId: string; schoolCode: string; newAccount: boolean; reactivated: boolean; staffRecordLinked: boolean }
   /// INVALID: unknown, used, revoked or expired — one answer. SIGN_IN_REQUIRED: the address has an account and nobody is signed in.
   /// WRONG_ACCOUNT: signed in as someone else. ALREADY_MEMBER: nothing to do (the link is NOT spent). INPUT_REQUIRED: a new account
-  /// needs a name and a password.
-  | { ok: false; reason: "INVALID" | "SIGN_IN_REQUIRED" | "WRONG_ACCOUNT" | "ALREADY_MEMBER" | "INPUT_REQUIRED" };
+  /// needs a name and a password. SUSPENDED / TERMINATED: the person's standing in the school holds them out until an administrator lifts it (the link is NOT spent).
+  | { ok: false; reason: "INVALID" | "SIGN_IN_REQUIRED" | "WRONG_ACCOUNT" | "ALREADY_MEMBER" | "INPUT_REQUIRED" | StandingHold };
 
 class Abort extends Error {
   constructor(readonly reason: Extract<AcceptInvitationResult, { ok: false }>["reason"]) {
@@ -353,13 +355,26 @@ export async function acceptInvitation(input: AcceptInvitationInput): Promise<Ac
       // From here the tenant is the one the invitation row names. Everything below is a tenant-context write.
       await setTenantContext(tx, trustedTenantId(found.tenantId));
 
+      // The lock a standing change takes, so that none lands between reading the standing and writing.
+      if (account)
+        await tx.$queryRaw`SELECT "id" FROM "TenantMembership" WHERE "tenantId" = ${found.tenantId} AND "userId" = ${account.id} FOR UPDATE`;
       const existing = account
         ? await tx.tenantMembership.findUnique({
             where: { userId_tenantId: { userId: account.id, tenantId: found.tenantId } },
-            select: { id: true, deactivatedAt: true },
+            select: { id: true, deactivatedAt: true, standing: true, standingUntil: true },
           })
         : null;
       if (existing && !existing.deactivatedAt) throw new Abort("ALREADY_MEMBER");
+      // An invitation reactivates a deactivated member, never a suspended or terminated one (task 0028): that is the standing actions'.
+      if (existing) {
+        const record = await tx.staffRecord.findFirst({
+          where: { tenantId: found.tenantId, userId: account!.id },
+          select: { standing: true, standingUntil: true },
+          orderBy: { createdAt: "desc" },
+        });
+        const hold = staffHold(dayOf(now), existing, record);
+        if (hold) throw new Abort(hold);
+      }
 
       // Single use: the conditional update must change exactly one row, so two simultaneous accepts produce one membership.
       const claimed = await tx.invitation.updateMany({
@@ -386,6 +401,7 @@ export async function acceptInvitation(input: AcceptInvitationInput): Promise<Ac
       }
 
       if (existing) {
+        await liftEndedSuspension(tx, found.tenantId, existing.id); // a suspension that has run out is cleared, as at sign-in
         await tx.tenantMembership.update({
           where: { id: existing.id },
           data: { role: found.role, campusId: found.campusId, deactivatedAt: null },

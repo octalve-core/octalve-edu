@@ -28,6 +28,7 @@ export const POST = withAuth(
             amount: body.amount,
             channel: body.channel,
             receiptNo: body.receiptNo,
+            reference: body.reference,
             note: body.note,
           },
           auth.userId,

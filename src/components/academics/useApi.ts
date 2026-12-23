@@ -14,7 +14,8 @@ export const failureText = (status: number, message?: string) =>
         : (message ?? "That didn't work. Please try again in a moment.");
 
 /// Loads one URL and keeps the answer. `reload(true)` resolves when the new answer is IN THE DOM (so an action can wait for its own refresh
-/// instead of guessing with a timer). `path = null` loads nothing.
+/// instead of guessing with a timer). `path = null` loads nothing. An answer to an earlier URL that arrives after the URL has changed is dropped. Until the new answer arrives the last one is
+/// still in `reply` (a list keeps its rows while the next page loads): a screen that must not show it under a new choice compares it with the choice, as MarksPanel and AttendancePanel do.
 export function useApi(path: string | null): {
   reply: Reply | null;
   error: string | null;
@@ -23,11 +24,15 @@ export function useApi(path: string | null): {
 } {
   const [reply, setReply] = useState<Reply | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const wanted = useRef(path);
+  useEffect(() => {
+    wanted.current = path;
+  }, [path]);
   const load = useCallback(
     async (signal?: AbortSignal, flush = false) => {
       if (path === null) return;
       const answer = await getJson(path, signal);
-      if (signal?.aborted) return;
+      if (signal?.aborted || wanted.current !== path) return;
       const apply = () => {
         if (answer.ok) {
           setReply(answer);

@@ -7,33 +7,31 @@ import { PaymentRecorderTool } from "./payments/PaymentRecorderTool";
 import { PaymentLinkTool } from "./payments/PaymentLinkTool";
 import { QuickBroadcastTool } from "./broadcast/QuickBroadcastTool";
 import { QuickNotesTool } from "./QuickNotesTool";
+import { useQueuePump } from "@/components/communication/useQueuePump";
 import { CalculatorIcon, ReceiptIcon, QrCodeIcon, MegaphoneIcon, FileTextIcon, XIcon } from "@/components/ui/icons";
+import { canRecordPayment } from "@/lib/finance/payment-access";
 import type { QuickToolId } from "./types";
 
 interface QuickToolsDrawerProps {
   open: boolean;
   onClose: () => void;
+  userId: string;
   userRole?: Role;
   schoolCode?: string;
   initialTool?: QuickToolId;
 }
 
-export function QuickToolsDrawer({ open, onClose, userRole, schoolCode, initialTool = "calculator" }: QuickToolsDrawerProps) {
-  const canRecordPayments = userRole === Role.ADMIN || userRole === Role.CAMPUS_ADMIN;
+export function QuickToolsDrawer({ open, onClose, userId, userRole, schoolCode, initialTool = "calculator" }: QuickToolsDrawerProps) {
+  // By role alone (the shell knows no permissions): a tool is offered to a role only when the API behind it does not always refuse that role.
+  const canRecordPayments = userRole !== undefined && canRecordPayment({ role: userRole, permissions: [] });
   const canSendBroadcast = userRole === Role.ADMIN || userRole === Role.CAMPUS_ADMIN;
-  const canGeneratePaymentLinks = userRole === Role.ADMIN || userRole === Role.CAMPUS_ADMIN || userRole === Role.TEACHING_STAFF;
-
-  let resolvedInitialTool = initialTool;
-  if (initialTool === "payment-recorder" && !canRecordPayments) {
-    resolvedInitialTool = "calculator";
-  } else if (initialTool === "broadcast" && !canSendBroadcast) {
-    resolvedInitialTool = "calculator";
-  } else if (initialTool === "payment-link" && !canGeneratePaymentLinks) {
-    resolvedInitialTool = "calculator";
-  }
+  // Not a campus administrator: starting an online payment is not theirs (`canPayOnline`).
+  const canGeneratePaymentLinks = userRole === Role.ADMIN || userRole === Role.TEACHING_STAFF;
 
   const [selectedTool, setSelectedTool] = useState<QuickToolId | null>(null);
-  const activeTool = selectedTool ?? resolvedInitialTool;
+
+  // Sends what Quick Alert queues. It lives here and not in the tool, so that closing the drawer or changing tool does not stop an alert half-way.
+  const pump = useQueuePump(schoolCode ?? "", { resumeOnOpen: false });
 
   const tools = [
     {
@@ -68,11 +66,15 @@ export function QuickToolsDrawer({ open, onClose, userRole, schoolCode, initialT
     },
   ].filter((t) => t.available);
 
-  // Close on Escape key
+  // The tool that was asked for or chosen, if this role has it in the school in view (which can change while the drawer stays mounted), else the calculator.
+  const wantedTool = selectedTool ?? initialTool;
+  const activeTool = tools.some((t) => t.id === wantedTool) ? wantedTool : "calculator";
+
+  // Close on Escape key, unless a dialog is open over the drawer: then the key closes that dialog only
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
         onClose();
       }
     };
@@ -140,9 +142,11 @@ export function QuickToolsDrawer({ open, onClose, userRole, schoolCode, initialT
         {/* Active Tool Body */}
         <div className="flex-1 overflow-y-auto p-5">
           {activeTool === "calculator" && <CalculatorTool />}
-          {activeTool === "payment-recorder" && <PaymentRecorderTool schoolCode={schoolCode} />}
+          {activeTool === "payment-recorder" && <PaymentRecorderTool schoolCode={schoolCode} userId={userId} />}
           {activeTool === "payment-link" && <PaymentLinkTool schoolCode={schoolCode} />}
-          {activeTool === "broadcast" && <QuickBroadcastTool schoolCode={schoolCode} />}
+          {activeTool === "broadcast" && (
+            <QuickBroadcastTool schoolCode={schoolCode} ownCampusOnly={userRole === Role.CAMPUS_ADMIN} pump={pump} />
+          )}
           {activeTool === "scratchpad" && <QuickNotesTool />}
         </div>
       </div>

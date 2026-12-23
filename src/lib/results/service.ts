@@ -1,10 +1,11 @@
 import { Decimal } from "@prisma/client/runtime/library";
-import { ResultStatus, Permission, type Prisma } from "@prisma/client";
+import { Prisma, ResultStatus, Permission } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { gradeFor } from "@/lib/academics/scoring";
 import { lockScheme, shareSchemeLock } from "@/lib/academics/assessment";
 import { lockScale, shareScaleLock } from "@/lib/academics/grading";
 import { auditAcademic } from "@/lib/academics/sessions";
+import { currentPlaces, openSessions } from "@/lib/academics/current-session";
 import { assignedArmIds } from "@/lib/attendance/access";
 import { approverScope, inScopeResultIds, NO_SCOPE } from "./approver-scope";
 import { entryProblem, schemesForStudents } from "./scheme";
@@ -217,7 +218,8 @@ export async function recordStudentResults(
     const content = {
       score: new Decimal(entry.finalScore),
       maxScore: new Decimal(entry.maxScore),
-      componentScores: entry.components ? JSON.parse(JSON.stringify(entry.components)) : undefined,
+      // The parts always belong to the score beside them: a mark saved as one figure keeps no parts from an earlier save (task 0091).
+      componentScores: entry.components?.length ? JSON.parse(JSON.stringify(entry.components)) : Prisma.DbNull,
       gradeLetter: entry.gradeLetter,
       gradeRemark: entry.gradeRemark,
     };
@@ -427,12 +429,11 @@ export async function queryResults(
       ? await approverScope(tx, tenantId, caller.userId)
       : NO_SCOPE;
   if (caller.role === "TEACHING_STAFF" && !scope.general) {
-    // On the roll, in the active session, of such an arm; a teacher with none (or a school with no active session) sees none.
+    // Whose place now (the current session of the pupil's campus) is in such an arm; a teacher with none, or a school with no session running, sees none.
     const arms = new Set([...(await assignedArmIds(tx, tenantId, caller.userId)), ...scope.armIds]);
-    const active = await tx.academicSession.findFirst({ where: { tenantId, status: "ACTIVE", archivedAt: null }, select: { id: true } });
     const mine = filter.classArmId ? [...arms].filter((id) => id === filter.classArmId) : [...arms];
-    if (!active || mine.length === 0) return [];
-    enrolled = { sessionId: active.id, status: "ACTIVE", classArmId: { in: mine } };
+    if (mine.length === 0) return [];
+    enrolled = { classArmId: { in: mine }, ...currentPlaces(await openSessions(tx, tenantId)) };
   }
   const student: Prisma.StudentRecordWhereInput = {
     ...campusOf(caller.role, caller.campusId),
@@ -531,6 +532,8 @@ export async function getStudentReportCard(
       status: isPublicViewer ? { in: PUBLIC_STATUSES } : undefined,
     },
     include: { subject: true },
+    // One order for the card on the screen, its print and the PDF file: by the subject's name, then the id (task 0091).
+    orderBy: [{ subject: { name: "asc" } }, { id: "asc" }],
   });
 
   // The enrolment of the period's own session; a pupil who has none in it has no class on the card.

@@ -1,21 +1,7 @@
-import { sendJson } from "@/components/auth/postJson";
+import { GENERIC_ERROR, NETWORK_ERROR, SESSION_ENDED, getJson, sendJson } from "@/components/auth/postJson";
+import { manualPaymentBody, paymentsToSend, sendOutcome, type PendingPaymentRecord } from "./payment-queue";
 
-export interface PendingPaymentRecord {
-  id: string;
-  schoolCode: string;
-  invoiceId: string;
-  studentId: string;
-  studentName: string;
-  invoiceNo: string;
-  amount: number;
-  channel: "CASH" | "POS" | "BANK_TRANSFER";
-  receiptNo: string;
-  note?: string;
-  createdAt: number;
-  status: "pending" | "syncing" | "failed";
-  errorMessage?: string;
-}
-
+// The version stays 1: a payment's owner is a field of the record, not an index, so a store made by an earlier version opens as it is and keeps every payment in it.
 const DB_NAME = "octalve_offline_db";
 const DB_VERSION = 1;
 const STORE_NAME = "pending_payments";
@@ -53,7 +39,10 @@ function notifySyncChanged() {
   }
 }
 
-export async function queueOfflinePayment(data: Omit<PendingPaymentRecord, "id" | "createdAt" | "status">): Promise<PendingPaymentRecord> {
+/// Keeps a payment in this browser, under the person who took it.
+export async function queueOfflinePayment(
+  data: Omit<PendingPaymentRecord, "id" | "createdAt" | "status" | "errorMessage" | "userId"> & { userId: string },
+): Promise<PendingPaymentRecord> {
   const db = await openDb();
   const record: PendingPaymentRecord = {
     ...data,
@@ -75,11 +64,12 @@ export async function queueOfflinePayment(data: Omit<PendingPaymentRecord, "id" 
   });
 }
 
+/// Every payment kept in this browser, of one school or of all, whoever took it: the caller decides what to show (`ownershipOf`).
 export async function getPendingPayments(schoolCode?: string): Promise<PendingPaymentRecord[]> {
   if (!isIndexedDbAvailable()) return [];
   try {
     const db = await openDb();
-    return new Promise((resolve, reject) => {
+    return await new Promise<PendingPaymentRecord[]>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readonly");
       const store = tx.objectStore(STORE_NAME);
       const req = store.getAll();
@@ -115,12 +105,9 @@ export async function removePendingPayment(id: string): Promise<void> {
   });
 }
 
-export async function updatePendingPaymentStatus(
-  id: string,
-  status: "pending" | "syncing" | "failed",
-  errorMessage?: string,
-): Promise<void> {
-  if (!isIndexedDbAvailable()) return;
+/// Changes one kept payment in a single transaction, and says whether it was there. A payment that is no longer there is left alone.
+async function changePendingPayment(id: string, change: (record: PendingPaymentRecord) => void): Promise<boolean> {
+  if (!isIndexedDbAvailable()) return false;
   const db = await openDb();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, "readwrite");
@@ -130,61 +117,91 @@ export async function updatePendingPaymentStatus(
     req.onsuccess = () => {
       const record = req.result as PendingPaymentRecord | undefined;
       if (record) {
-        record.status = status;
-        if (errorMessage !== undefined) {
-          record.errorMessage = errorMessage;
-        }
+        change(record);
         const putReq = store.put(record);
         putReq.onsuccess = () => {
           notifySyncChanged();
-          resolve();
+          resolve(true);
         };
         putReq.onerror = () => reject(putReq.error);
       } else {
-        resolve();
+        resolve(false);
       }
     };
     req.onerror = () => reject(req.error);
   });
 }
 
-export async function syncPendingPayments(schoolCode: string): Promise<{ synced: number; failed: number }> {
-  if (!navigator.onLine) {
-    return { synced: 0, failed: 0 };
-  }
+export function updatePendingPaymentStatus(id: string, status: PendingPaymentRecord["status"], errorMessage?: string): Promise<boolean> {
+  return changePendingPayment(id, (record) => {
+    record.status = status;
+    if (errorMessage !== undefined) record.errorMessage = errorMessage;
+  });
+}
 
-  const items = await getPendingPayments(schoolCode);
-  if (items.length === 0) {
-    return { synced: 0, failed: 0 };
-  }
+/// A person says that a payment with no owner is theirs to send. One that has an owner keeps it.
+export function claimPendingPayment(id: string, userId: string): Promise<boolean> {
+  return changePendingPayment(id, (record) => {
+    if (!record.userId) record.userId = userId;
+  });
+}
+
+/// How many payments this person took on this device are still not in the school's records, in any school.
+export async function countUnsentPayments(userId: string): Promise<number> {
+  return (await getPendingPayments()).filter((item) => item.userId === userId).length;
+}
+
+export type SyncResult = {
+  synced: number;
+  failed: number;
+  /// Why the run ended early (no connection, the session ended...), in words for the person.
+  stopped?: string;
+};
+
+let lastRun: Promise<unknown> = Promise.resolve();
+
+/// Sends the kept payments of the signed-in person for this school, one after the other; with `only`, that one alone, a refused one included. One run at a time in a tab: the page load, the
+/// connection coming back, the service worker and the button can all ask at once, and the next run then finds what the first has already sent gone.
+export function syncPendingPayments(schoolCode: string, only?: string): Promise<SyncResult> {
+  const run = lastRun.then(() => sendPayments(schoolCode, only));
+  lastRun = run.catch(() => undefined);
+  return run;
+}
+
+async function sendPayments(schoolCode: string, only?: string): Promise<SyncResult> {
+  const kept = await getPendingPayments(schoolCode);
+  // Nothing that could be sent: ask the server nothing (this runs on every page of a school).
+  if (!kept.some((item) => item.userId && (only ? item.id === only : item.status !== "failed"))) return { synced: 0, failed: 0 };
+  if (!navigator.onLine) return { synced: 0, failed: 0, stopped: NETWORK_ERROR };
+
+  // The server says who is signed in NOW: a payment is recorded under the session that sends it, and another tab may have changed that since this page was drawn.
+  const me = await getJson("/api/v1/auth/me");
+  const userId = (me.data?.user as { id?: string } | undefined)?.id;
+  if (!me.ok || !userId)
+    return { synced: 0, failed: 0, stopped: me.status === 401 ? SESSION_ENDED : me.status === 0 ? NETWORK_ERROR : GENERIC_ERROR };
 
   let synced = 0;
   let failed = 0;
+  let stopped: string | undefined;
 
-  for (const item of items) {
-    try {
-      await updatePendingPaymentStatus(item.id, "syncing");
-      const res = await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${item.invoiceId}/manual-payment`, "POST", {
-        amount: item.amount,
-        channel: item.channel,
-        receiptNo: item.receiptNo,
-        note: item.note ? `${item.note} [Synced from offline receipt]` : "[Synced from offline receipt]",
-      });
-
-      if (res.ok) {
-        await removePendingPayment(item.id);
-        synced++;
-      } else {
-        await updatePendingPaymentStatus(item.id, "failed", res.message || "Failed to sync payment");
-        failed++;
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Network error during sync";
-      await updatePendingPaymentStatus(item.id, "failed", message);
+  for (const item of paymentsToSend(kept, { userId, schoolCode, only })) {
+    // Removed by the person, or sent from another tab, since the list was read: it is not sent.
+    if (!(await updatePendingPaymentStatus(item.id, "syncing"))) continue;
+    const outcome = sendOutcome(
+      await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${item.invoiceId}/manual-payment`, "POST", manualPaymentBody(item)),
+    );
+    if (outcome.kind === "recorded") {
+      await removePendingPayment(item.id);
+      synced++;
+    } else if (outcome.kind === "refused") {
+      await updatePendingPaymentStatus(item.id, "failed", outcome.reason);
       failed++;
+    } else {
+      await updatePendingPaymentStatus(item.id, "pending", outcome.reason);
+      stopped = outcome.reason;
+      if (outcome.stop) break;
     }
   }
 
-  notifySyncChanged();
-  return { synced, failed };
+  return { synced, failed, stopped };
 }

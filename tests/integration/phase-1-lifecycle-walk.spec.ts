@@ -432,7 +432,6 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
       school.id,
       {
         role: Role.STUDENT,
-        classArmId,
         userId: studentUser.id,
       },
       { page: 1, pageSize: 25 },

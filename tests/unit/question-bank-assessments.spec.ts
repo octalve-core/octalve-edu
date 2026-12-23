@@ -194,4 +194,45 @@ test.describe("Question Bank - Slice 3: prepareOfferBackPayload", () => {
     const parsed = parseItem(payload);
     expect(parsed.ok).toBe(true);
   });
+
+  // Nothing is made up (task 0078): the bank's own parser then refuses the question and says why
+  const base = { prompt: "What is the capital of Nigeria?", points: 1 };
+  const cities = [
+    { id: "a", text: "Lagos" },
+    { id: "b", text: "Abuja" },
+  ];
+  const parse = (question: { questionType: QuestionType; options: unknown; correctAnswer: string }) =>
+    parseItem(prepareOfferBackPayload({ ...base, ...question }));
+  const choice = (correctAnswer: string, options: unknown = cities) =>
+    parse({ questionType: QuestionType.MULTIPLE_CHOICE, options, correctAnswer });
+
+  test("the correct option is the one the answer names: by its id, by its text, or by its position", () => {
+    for (const [answer, options] of [
+      ["b", cities],
+      ["Abuja", ["Lagos", "Abuja"]],
+      ["1", cities],
+    ] as const) {
+      const parsed = choice(answer, options);
+      expect(parsed.ok, answer).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.item.options.find((option) => option.id === parsed.item.correctAnswer)?.text, answer).toBe("Abuja");
+    }
+  });
+
+  test("an answer that is not one of the options, too few options, or no answer at all is refused, not filled in", () => {
+    const refused = [
+      choice("Kano"),
+      choice("7"),
+      choice("a", []),
+      choice("a", [cities[0]]),
+      parse({ questionType: QuestionType.SHORT_ANSWER, options: [], correctAnswer: "  " }),
+    ];
+    expect(refused.map((parsed) => (parsed.ok ? "accepted" : parsed.problems[0].message))).toEqual([
+      "The correct answer must be the number of an option.",
+      "The correct answer must be the number of an option.",
+      "A question needs at least 2 options.",
+      "A question needs at least 2 options.",
+      "Give at least one accepted answer.",
+    ]);
+  });
 });

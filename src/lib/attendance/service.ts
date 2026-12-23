@@ -1,6 +1,9 @@
-import { SessionStatus, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { classInSession, currentPlaces, openSessions } from "@/lib/academics/current-session";
+import { currentSessionFor } from "@/lib/academics/rules";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { isFutureDate, canEditAttendance, calculateAttendanceSummary, AttendanceStatus, type AttendanceCountSummary } from "./rules";
+import { rollPupilsOf } from "./access";
 import type { BulkMarkAttendanceInput, AttendanceFailure } from "./http";
 import { triggerAttendanceAbsenceAlerts } from "@/lib/communication/event-triggers";
 
@@ -28,7 +31,8 @@ export type RollCallResult = {
       campusId: string | null;
     };
   };
-  sessionId: string;
+  /// The current session of the class's campus, or the school's for a class of the whole school: null when only campuses have one running (its pupils follow their campuses).
+  sessionId: string | null;
   date: string;
   students: StudentRollCallEntry[];
   summary: AttendanceCountSummary;
@@ -36,7 +40,7 @@ export type RollCallResult = {
 };
 
 /**
- * Retrieves the roll call roster for a specific class arm and date.
+ * Retrieves the roll call roster for a specific class arm and date. The pupils named (and counted) are those `rollPupilsOf` gives this reader.
  */
 export async function getArmRollCall(
   tx: Tx,
@@ -44,6 +48,7 @@ export async function getArmRollCall(
   classArmId: string,
   dateStr: string,
   actorRole: string,
+  actorCampusId: string | null = null,
 ): Promise<ServiceResult<RollCallResult>> {
   // 1. Verify ClassArm exists in this tenant
   const classArm = await tx.classArm.findFirst({
@@ -59,23 +64,21 @@ export async function getArmRollCall(
     return { ok: false, failure: "NOT_FOUND" };
   }
 
-  // 2. Identify the active academic session
-  const activeSession = await tx.academicSession.findFirst({
-    where: { tenantId, status: SessionStatus.ACTIVE, archivedAt: null },
-    select: { id: true },
-  });
+  // 2. The sessions running now; a class none of them covers has no roll
+  const open = await openSessions(tx, tenantId);
+  const classCampusId = classArm.classGroup.campusId;
 
-  if (!activeSession) {
+  if (!classInSession(classCampusId, open)) {
     return { ok: false, failure: "SESSION_NOT_ACTIVE" };
   }
 
-  // 3. Fetch active enrollments in this arm for the active session
+  // 3. Fetch the pupils whose place now is in this arm
   const enrollments = await tx.studentEnrollment.findMany({
     where: {
       tenantId,
       classArmId,
-      sessionId: activeSession.id,
-      status: "ACTIVE",
+      student: rollPupilsOf(actorRole, actorCampusId),
+      ...currentPlaces(open),
     },
     include: {
       student: {
@@ -139,7 +142,7 @@ export async function getArmRollCall(
         name: classArm.name,
         classGroup: classArm.classGroup,
       },
-      sessionId: activeSession.id,
+      sessionId: currentSessionFor(classCampusId, open)?.id ?? null,
       date: dateStr,
       students,
       summary,
@@ -171,25 +174,22 @@ export async function markArmAttendance(
   // 2. Verify ClassArm exists
   const classArm = await tx.classArm.findFirst({
     where: { tenantId, id: classArmId, archivedAt: null },
-    select: { id: true },
+    select: { classGroup: { select: { campusId: true } } },
   });
 
   if (!classArm) {
     return { ok: false, failure: "NOT_FOUND" };
   }
 
-  // 3. Every student must be on THIS arm's roll (the one getArmRollCall shows): an ACTIVE enrolment in the active session, not archived, each once. Decided
-  // before the first write, so a refused request changes nothing.
-  const activeSession = await tx.academicSession.findFirst({
-    where: { tenantId, status: SessionStatus.ACTIVE, archivedAt: null },
-    select: { id: true },
-  });
-  if (!activeSession) {
+  // 3. Every student must be on THIS arm's roll (the one getArmRollCall shows): their place now is in this arm, not archived, each once. Decided before the
+  // first write, so a refused request changes nothing.
+  const open = await openSessions(tx, tenantId);
+  if (!classInSession(classArm.classGroup.campusId, open)) {
     return { ok: false, failure: "SESSION_NOT_ACTIVE" };
   }
   const ids = input.records.map((record) => record.studentId);
   const onRoll = await tx.studentEnrollment.findMany({
-    where: { tenantId, classArmId, sessionId: activeSession.id, status: "ACTIVE", studentId: { in: ids }, student: { archivedAt: null } },
+    where: { tenantId, classArmId, studentId: { in: ids }, student: { archivedAt: null }, ...currentPlaces(open) },
     select: { studentId: true },
   });
   if (new Set(ids).size !== ids.length || new Set(onRoll.map((row) => row.studentId)).size !== ids.length) {
@@ -198,7 +198,17 @@ export async function markArmAttendance(
 
   const date = new Date(input.date);
 
-  // 4. Upsert each attendance record
+  // 4. Who is marked absent now and was not before this save. Saves of the same roll take turns, so the second of two at once sees the marks of the first.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`attendance-roll:${tenantId}:${classArmId}:${input.date}`}::text))`;
+  const absentIds = input.records.filter((record) => record.status === AttendanceStatus.ABSENT).map((record) => record.studentId);
+  const absentBefore = await tx.attendanceRecord.findMany({
+    where: { tenantId, date, status: AttendanceStatus.ABSENT, studentId: { in: absentIds } },
+    select: { studentId: true },
+  });
+  const alreadyAbsent = new Set(absentBefore.map((row) => row.studentId));
+  const newlyAbsentIds = absentIds.filter((id) => !alreadyAbsent.has(id));
+
+  // 5. Upsert each attendance record
   for (const record of input.records) {
     await tx.attendanceRecord.upsert({
       where: {
@@ -228,7 +238,7 @@ export async function markArmAttendance(
     });
   }
 
-  // 5. Audit Log
+  // 6. Audit Log
   await tx.auditLog.create({
     data: {
       tenantId,
@@ -244,15 +254,13 @@ export async function markArmAttendance(
     },
   });
 
-  // 6. Automated communication trigger for student absences
-  const absentStudentIds = input.records.filter((r) => r.status === AttendanceStatus.ABSENT).map((r) => r.studentId);
-
-  if (absentStudentIds.length > 0) {
+  // 7. The guardians of the newly absent are told (the trigger leaves out who was suspended that day and who has been told about the day already)
+  if (newlyAbsentIds.length > 0) {
     await triggerAttendanceAbsenceAlerts(tx, {
       tenantId,
       classArmId,
       dateStr: input.date,
-      absentStudentIds,
+      absentStudentIds: newlyAbsentIds,
       actorUserId,
     });
   }

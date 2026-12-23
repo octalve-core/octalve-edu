@@ -30,6 +30,40 @@ export function studentStandingNow(student: { standing: string; standingUntil: D
   return now === "SUSPENDED" || now === "EXPELLED" ? now : "ACTIVE";
 }
 
+type Held = { standing: string; standingUntil: Date | null };
+const heldNow = (row: Held, todayDay: string): string =>
+  effectiveStanding(row.standing, row.standingUntil ? dayOf(row.standingUntil) : null, todayDay);
+
+/// Which of a member of staff's two rows says how they stand: their membership or their staff record. The standing actions write both together. Where the two differ (a record
+/// suspended before a sign-in was linked to it), the one that holds the person back today counts, a termination before a suspension; then a suspension that has run out and is
+/// still stored (it can still be cleared); otherwise the membership.
+export function staffStandingRow(todayDay: string, membership: Held | null | undefined, record: Held | null | undefined): Held | null {
+  const rows = [membership, record].filter((row): row is Held => Boolean(row));
+  return (
+    rows.find((row) => heldNow(row, todayDay) === "TERMINATED") ??
+    rows.find((row) => heldNow(row, todayDay) === "SUSPENDED") ??
+    rows.find((row) => row.standing !== "ACTIVE") ??
+    rows[0] ??
+    null
+  );
+}
+
+export type StandingHold = "SUSPENDED" | "TERMINATED";
+
+/// Why a member of staff may not be let back in by Reactivate, Restore or an invitation (task 0028): their standing as it applies today, or null. An ended suspension holds
+/// nobody. The way back from a hold is the standing action itself, which says who may and why.
+export function staffHold(todayDay: string, membership: Held | null | undefined, record: Held | null | undefined): StandingHold | null {
+  const row = staffStandingRow(todayDay, membership, record);
+  const now = row ? heldNow(row, todayDay) : null;
+  return now === "SUSPENDED" || now === "TERMINATED" ? now : null;
+}
+
+/// What an administrator is told when Reactivate or Restore meets a hold: the action that lifts it.
+export const STAFF_HOLD_MESSAGE: Record<StandingHold, string> = {
+  SUSPENDED: "This person is suspended. Use Lift the suspension, under Standing.",
+  TERMINATED: "This person's employment was terminated. A school administrator can bring them back with Reinstate, under Standing.",
+};
+
 export type Refusal = "FORBIDDEN" | "SELF";
 
 export type Who = {
@@ -40,13 +74,14 @@ export type Who = {
 export type Context = {
   /// The ceiling setting: may an administrator of a campus suspend there? (The school's value AND the campus's; default on.)
   campusAdminMaySuspend: boolean;
-  /// For a member of staff: the person's account, so nobody changes their own standing; and whether they are the school's administrator.
+  /// For a member of staff: the person's account, so nobody changes their own standing; and whether they hold an administrator's role (the school's or a campus's).
   targetUserId?: string | null;
   targetIsAdmin?: boolean;
 };
 
 /// Who may do what (section 4.4 of the design note). Expelling, terminating and reinstating are the school administrator's alone; suspending and lifting a suspension are also
-/// a campus administrator's, for the subjects of their own campus, while the ceiling allows it, and never for the school's administrator. Nobody acts on themselves.
+/// a campus administrator's, for the subjects of their own campus, while the ceiling allows it, and never for an administrator (the school's or a campus's: nobody at their own
+/// level or above). Nobody acts on themselves.
 export function mayAct(action: StandingAction, who: Who, context: Context): Refusal | null {
   if (context.targetUserId && context.targetUserId === who.userId) return "SELF";
   if (who.isAdmin) return null;

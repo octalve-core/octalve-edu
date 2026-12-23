@@ -10,7 +10,8 @@ import {
   withoutAnswerKey,
 } from "./practice-sets";
 import { resolveMarkingMethod, evaluateSubmissionWithMarking } from "./manual-marking";
-import { campusFilter, reachForm } from "./access";
+import { bankSources } from "@/lib/question-bank/sources";
+import { WRONG_CLASSES, campusFilter, classesFit, reachForm } from "./access";
 import { lockAttempt } from "./manual-marking-service";
 
 export class FormsServiceError extends Error {
@@ -67,27 +68,17 @@ export async function createPracticeSet(
     throw new FormsServiceError("A practice set must contain at least one question.", 400, "VALIDATION");
   }
 
-  // Pre-load bank items if questions are copied from question bank
-  const sourceItemIds = params.questions.map((q) => q.sourceItemId).filter((id): id is string => Boolean(id));
+  if (!(await classesFit(tx, { tenantId: params.tenantId, campusId: params.campusId ?? null, classGroupIds: params.classGroupIds }))) {
+    throw new FormsServiceError(WRONG_CLASSES, 400, "VALIDATION");
+  }
 
-  const bankItems =
-    sourceItemIds.length > 0
-      ? await tx.questionBankItem.findMany({
-          where: { tenantId: params.tenantId, id: { in: sourceItemIds } },
-          select: {
-            id: true,
-            version: true,
-            prompt: true,
-            type: true,
-            options: true,
-            correctAnswer: true,
-            explanation: true,
-            points: true,
-          },
-        })
-      : [];
-
-  const bankItemMap = new Map(bankItems.map((item) => [item.id, item]));
+  // The questions copied from the question bank: only those the bank shows the person who makes the set
+  const bankItems = await bankSources(tx, {
+    tenantId: params.tenantId,
+    userId: params.userId,
+    ids: params.questions.flatMap((q) => (q.sourceItemId ? [q.sourceItemId] : [])),
+  });
+  if (!bankItems) throw new FormsServiceError("No such question in the question bank.", 404, "NOT_FOUND");
 
   // Compose question payloads
   const questionsToCreate = params.questions.map((q, index) => {
@@ -99,8 +90,8 @@ export async function createPracticeSet(
     let points: number = q.points !== undefined && q.points >= 0 ? q.points : 1;
     let sourceVersion: number | null = null;
 
-    if (q.sourceItemId && bankItemMap.has(q.sourceItemId)) {
-      const src = bankItemMap.get(q.sourceItemId)!;
+    const src = q.sourceItemId ? bankItems.get(q.sourceItemId) : undefined;
+    if (src) {
       sourceVersion = src.version;
       prompt = prompt || src.prompt;
       questionType = q.questionType || src.type;
@@ -117,7 +108,7 @@ export async function createPracticeSet(
     const markingMethod = resolveMarkingMethod(questionType);
 
     return {
-      sourceItemId: q.sourceItemId ?? null,
+      sourceItemId: q.sourceItemId || null,
       sourceVersion,
       prompt: prompt.trim(),
       questionType,
@@ -232,12 +223,26 @@ export async function getPracticeSetForStaff(
     userId: string;
   },
 ) {
-  if (!(await reachForm(tx, { tenantId: params.tenantId, userId: params.userId, formId: params.formId, access: "view" }))) {
+  if (
+    !(await reachForm(tx, {
+      tenantId: params.tenantId,
+      userId: params.userId,
+      formId: params.formId,
+      access: "view",
+      kind: FormKind.PRACTICE_SET,
+    }))
+  ) {
     throw new FormsServiceError("Practice set not found.", 404, "NOT_FOUND");
   }
   // the answer key is for those who manage the form; everyone else who may view it sees the questions without it
   const mayKey =
-    (await reachForm(tx, { tenantId: params.tenantId, userId: params.userId, formId: params.formId, access: "manage" })) !== null;
+    (await reachForm(tx, {
+      tenantId: params.tenantId,
+      userId: params.userId,
+      formId: params.formId,
+      access: "manage",
+      kind: FormKind.PRACTICE_SET,
+    })) !== null;
   const form = await tx.form.findFirst({
     where: { id: params.formId, tenantId: params.tenantId },
     include: {
@@ -288,7 +293,15 @@ export async function updatePracticeSet(
     classGroupIds?: string[];
   },
 ) {
-  if (!(await reachForm(tx, { tenantId: params.tenantId, userId: params.userId, formId: params.formId, access: "manage" }))) {
+  if (
+    !(await reachForm(tx, {
+      tenantId: params.tenantId,
+      userId: params.userId,
+      formId: params.formId,
+      access: "manage",
+      kind: FormKind.PRACTICE_SET,
+    }))
+  ) {
     throw new FormsServiceError("Practice set not found.", 404, "NOT_FOUND");
   }
   const form = await tx.form.findFirst({
@@ -297,6 +310,16 @@ export async function updatePracticeSet(
 
   if (!form) {
     throw new FormsServiceError("Practice set not found.", 404, "NOT_FOUND");
+  }
+  if (
+    !(await classesFit(tx, {
+      tenantId: params.tenantId,
+      campusId: form.campusId,
+      classGroupIds: params.classGroupIds,
+      formId: form.id,
+    }))
+  ) {
+    throw new FormsServiceError(WRONG_CLASSES, 400, "VALIDATION");
   }
 
   const data: {
@@ -730,7 +753,15 @@ export async function getPracticeSetResponsesForStaff(
     userId: string;
   },
 ) {
-  if (!(await reachForm(tx, { tenantId: params.tenantId, userId: params.userId, formId: params.formId, access: "read" }))) {
+  if (
+    !(await reachForm(tx, {
+      tenantId: params.tenantId,
+      userId: params.userId,
+      formId: params.formId,
+      access: "read",
+      kind: FormKind.PRACTICE_SET,
+    }))
+  ) {
     throw new FormsServiceError("Practice set not found.", 404, "NOT_FOUND");
   }
   const form = await tx.form.findFirst({

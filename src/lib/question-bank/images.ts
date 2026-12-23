@@ -71,6 +71,12 @@ const OUTPUT: Record<ImageKind, Pick<ProcessedImage, "contentType" | "extension"
   webp: { contentType: "image/webp", extension: "webp" },
 };
 
+/// Where a NEW picture is kept in a store: one folder for this project, then the school, then the picture's id and its extension. The extension belongs to the key: the Cloudinary
+/// store reads the kind of file from it, keeps nothing without one, and checks it against the content type (OUTPUT decides both). A picture that is already saved is read and
+/// removed by the key its own row holds, never by one built again here.
+export const questionImageKey = (tenantId: string, imageId: string, extension: ProcessedImage["extension"]) =>
+  `octalve/${tenantId}/question-bank/${imageId}.${extension}`;
+
 // The most that is tried to fit a picture into `maxBytes`: three sizes, and at each of them a lossy quality ladder (a PNG: lossless, then a reduced palette). At most 9 encodes.
 const SCALES = [1, 0.75, 0.55] as const;
 const LOSSY_QUALITIES = [80, 65, 50] as const;

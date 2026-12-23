@@ -5,7 +5,10 @@ import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/SelectField";
 import { ExternalLinkIcon, LinkIcon, RefreshCwIcon, QrCodeIcon } from "@/components/ui/icons";
-import { getJson, sendJson } from "@/components/auth/postJson";
+import { failureText } from "@/components/academics/useApi";
+import { getJson, reasonOf, sendJson } from "@/components/auth/postJson";
+import { formatNaira } from "@/lib/finance/format";
+import { openInvoices, type InvoiceRow, type OpenInvoice } from "@/lib/finance/open-invoice";
 
 interface StudentApiItem {
   id: string;
@@ -15,29 +18,11 @@ interface StudentApiItem {
   campus?: { name: string } | null;
 }
 
-interface InvoiceApiItem {
-  id: string;
-  invoiceNo: string;
-  period?: { name: string };
-  total: number;
-  balance: number;
-  status: string;
-}
-
 interface StudentOption {
   id: string;
   name: string;
   admissionNo: string | null;
   campusName?: string;
-}
-
-interface InvoiceOption {
-  id: string;
-  invoiceNo: string;
-  periodName: string;
-  total: number;
-  balance: number;
-  status: string;
 }
 
 interface PaymentInitResult {
@@ -53,8 +38,8 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
   const [selectedStudent, setSelectedStudent] = useState<StudentOption | null>(null);
 
   const [loadingInvoices, setLoadingInvoices] = useState(false);
-  const [invoices, setInvoices] = useState<InvoiceOption[]>([]);
-  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceOption | null>(null);
+  const [invoices, setInvoices] = useState<OpenInvoice[]>([]);
+  const [selectedInvoice, setSelectedInvoice] = useState<OpenInvoice | null>(null);
 
   const [amount, setAmount] = useState<string>("");
   const [generating, setGenerating] = useState(false);
@@ -65,6 +50,15 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
   const [copied, setCopied] = useState(false);
 
   const visibleStudents = searchQuery.trim().length >= 2 ? students : [];
+
+  /// Another student, or none: their invoices are loaded by the effect below, and what was said about the one before goes.
+  const chooseStudent = (student: StudentOption | null) => {
+    setSelectedStudent(student);
+    setInvoices([]);
+    setSelectedInvoice(null);
+    setLoadingInvoices(student !== null);
+    setError(null);
+  };
 
   // Search students with debounce
   useEffect(() => {
@@ -97,32 +91,25 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
     return () => clearTimeout(timer);
   }, [searchQuery, schoolCode]);
 
-  // Load unpaid invoices for selected student
+  // Load the selected student's invoices with something left to pay
   useEffect(() => {
     if (!schoolCode || !selectedStudent) {
       return;
     }
 
     let active = true;
-    getJson(`/api/v1/schools/${schoolCode}/finance/invoices?studentId=${selectedStudent.id}`)
+    getJson(`/api/v1/schools/${schoolCode}/finance/invoices?studentId=${selectedStudent.id}&pageSize=100`)
       .then((res) => {
         if (!active) return;
-        if (res.ok && res.data && typeof res.data === "object" && "items" in res.data) {
-          const rawItems = (res.data as { items: InvoiceApiItem[] }).items;
-          const list = rawItems.map((i) => ({
-            id: i.id,
-            invoiceNo: i.invoiceNo,
-            periodName: i.period?.name || "Term Invoice",
-            total: i.total,
-            balance: i.balance,
-            status: i.status,
-          }));
-          setInvoices(list);
-          const firstUnpaid = list.find((i) => i.balance > 0) || list[0];
-          if (firstUnpaid) {
-            setSelectedInvoice(firstUnpaid);
-            setAmount(String(firstUnpaid.balance));
-          }
+        if (!res.ok) {
+          setError(failureText(res.status, reasonOf(res, "The invoices could not be loaded.")));
+          return;
+        }
+        const list = openInvoices((res.data?.items as InvoiceRow[] | undefined) ?? []);
+        setInvoices(list);
+        if (list.length > 0) {
+          setSelectedInvoice(list[0]);
+          setAmount(String(list[0].balance));
         }
       })
       .catch(() => {})
@@ -154,7 +141,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
       });
 
       if (!res.ok) {
-        setError(res.message || "Failed to initialize payment gateway link.");
+        setError(failureText(res.status, reasonOf(res, "The payment link could not be made.")));
         setGenerating(false);
         return;
       }
@@ -171,8 +158,8 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
         color: { dark: "#0f172a", light: "#ffffff" },
       });
       setQrCodeDataUrl(qrData);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error generating checkout link.");
+    } catch {
+      setError("The payment link could not be drawn as a QR code. Please try again.");
     } finally {
       setGenerating(false);
     }
@@ -234,9 +221,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
             className="h-44 w-44 rounded-xl border border-line/60 bg-white p-2 shadow-xs"
           />
           <p className="mt-2 text-[10px] text-fg-muted font-mono">Ref: {paymentResult.reference}</p>
-          <p className="text-xs font-bold text-fg mt-1">
-            Amount: ₦{Number(amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-          </p>
+          <p className="text-xs font-bold text-fg mt-1">Amount: {formatNaira(amount)}</p>
         </div>
 
         {/* Copyable Link Field */}
@@ -321,12 +306,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => {
-                    setSelectedStudent(s);
-                    setInvoices([]);
-                    setSelectedInvoice(null);
-                    setLoadingInvoices(true);
-                  }}
+                  onClick={() => chooseStudent(s)}
                   className="flex w-full items-center justify-between p-3 text-left text-xs transition-colors hover:bg-surface-2/60"
                 >
                   <div>
@@ -355,15 +335,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
                 {selectedStudent.admissionNo || "No admission #"} {selectedStudent.campusName ? `· ${selectedStudent.campusName}` : ""}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedStudent(null);
-                setSelectedInvoice(null);
-                setInvoices([]);
-              }}
-              className="text-xs text-brand hover:underline"
-            >
+            <button type="button" onClick={() => chooseStudent(null)} className="text-xs text-brand hover:underline">
               Change
             </button>
           </div>
@@ -371,9 +343,11 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
           {loadingInvoices ? (
             <div className="py-6 text-center text-xs text-fg-muted">Loading student invoices...</div>
           ) : invoices.length === 0 ? (
-            <div className="rounded-xl border border-line bg-surface p-4 text-center text-xs text-fg-muted">
-              No invoices found for this student.
-            </div>
+            !error && (
+              <div className="rounded-xl border border-line bg-surface p-4 text-center text-xs text-fg-muted">
+                This student has no invoice with anything left to pay.
+              </div>
+            )
           ) : (
             <>
               {/* Select Invoice */}
@@ -383,7 +357,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
                   value={selectedInvoice?.id || ""}
                   options={invoices.map((inv) => ({
                     value: inv.id,
-                    label: `${inv.periodName} (${inv.invoiceNo}) — ₦${inv.balance.toLocaleString()} due`,
+                    label: `${inv.periodLabel} (${inv.invoiceNo}) — ${formatNaira(inv.balance)} due`,
                   }))}
                   onChange={(e) => {
                     const found = invoices.find((inv) => inv.id === e.target.value);
@@ -412,7 +386,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
                   required
                 />
                 {selectedInvoice && (
-                  <p className="mt-1 text-[11px] text-fg-muted">Total invoice balance: ₦{selectedInvoice.balance.toLocaleString()}</p>
+                  <p className="mt-1 text-[11px] text-fg-muted">Total invoice balance: {formatNaira(selectedInvoice.balance)}</p>
                 )}
               </div>
 

@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { ok, fail } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
+import { actorOf, lmsAnswer } from "@/lib/lms/http";
 import { updateAssignmentSchema } from "@/lib/lms/validation";
 import { getAssignment, updateAssignment, archiveAssignment } from "@/lib/lms/service";
 
@@ -9,8 +10,8 @@ import { getAssignment, updateAssignment, archiveAssignment } from "@/lib/lms/se
 export const GET = withAuth(
   async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string; id: string }> }) => {
     const { id } = await ctx.params;
-    // what the caller may see depends on their role: a draft, and the other students' submissions, are for staff (the service decides)
-    const assignment = await getAssignment(auth.tenant.tenantId, id, { userId: auth.userId, role: auth.tenant.role });
+    // what the caller sees depends on their role, their campus and what they teach (the service decides)
+    const assignment = await getAssignment(auth.tenant.tenantId, id, actorOf(auth));
     if (!assignment) {
       return fail("Assignment not found", 404, "NOT_FOUND");
     }
@@ -29,9 +30,7 @@ export const PATCH = withAuth(
     { body: updateAssignmentSchema },
     async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string; id: string }> }, { body }) => {
       const { id } = await ctx.params;
-      const updated = await updateAssignment(auth.tenant.tenantId, id, body);
-      if (!updated) return fail("Assignment not found", 404, "NOT_FOUND");
-      return ok(updated);
+      return lmsAnswer(await updateAssignment(auth.tenant.tenantId, id, actorOf(auth), body));
     },
   ),
   {
@@ -44,9 +43,7 @@ export const PATCH = withAuth(
 export const DELETE = withAuth(
   async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string; id: string }> }) => {
     const { id } = await ctx.params;
-    const archived = await archiveAssignment(auth.tenant.tenantId, id);
-    if (!archived) return fail("Assignment not found", 404, "NOT_FOUND");
-    return ok(archived);
+    return lmsAnswer(await archiveAssignment(auth.tenant.tenantId, id, actorOf(auth)));
   },
   {
     tenant: true,

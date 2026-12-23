@@ -1,11 +1,10 @@
 import { Role } from "@prisma/client";
-import { ok } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { studentScope } from "@/lib/auth/campus-scope";
 import { isPlausibleId } from "@/lib/academics/http";
 import { submitQuizAttemptSchema } from "@/lib/lms/validation";
-import { lmsFailure } from "@/lib/lms/http";
+import { actorOf, lmsAnswer } from "@/lib/lms/http";
 import { submitQuizAttempt } from "@/lib/lms/service";
 import { z } from "zod";
 
@@ -20,14 +19,12 @@ export const POST = withAuth(
     { body: attemptBodySchema },
     async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string; id: string }> }, { body }) => {
       const { id } = await ctx.params;
-      // A campus administrator acts only for their own campus's students (404 for another campus or an unknown student, 403 for a school-wide one); other roles are judged by the service.
+      // A campus administrator acts only for their own campus's students (404 for another campus or an unknown student, 403 for a school-wide one); a teacher's reach is judged by the service.
       if (auth.tenant.role === Role.CAMPUS_ADMIN && body.studentId) {
         const outOfScope = await studentScope(auth, body.studentId);
         if (outOfScope) return outOfScope;
       }
-      const result = await submitQuizAttempt(auth.tenant.tenantId, id, { userId: auth.userId, role: auth.tenant.role }, body);
-      if (!result.ok) return lmsFailure(result.failure, result.detail);
-      return ok(result.data, {}, 201);
+      return lmsAnswer(await submitQuizAttempt(auth.tenant.tenantId, id, actorOf(auth), body), 201);
     },
   ),
   {

@@ -4,7 +4,7 @@ import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import { MfaUnavailableError } from "@/lib/auth/mfa/secret-box";
 import { effectiveSettingsIn } from "@/lib/question-bank/settings-service";
 import { BankQuestionType, FormKind, FormStatus, FormAudienceKind, FormResponseStatus, Prisma } from "@prisma/client";
-import { campusFilter, reachForm } from "./access";
+import { WRONG_CLASSES, campusFilter, classesFit, reachForm } from "./access";
 import { FormsServiceError, pupilStandingOf } from "./forms-service";
 import { participationCode, recordedAt } from "./participation";
 import { isFormForPupilCampus } from "./practice-sets";
@@ -86,6 +86,9 @@ export async function createQuestionnaire(
 
   if (!validated.ok) {
     throw new FormsServiceError(validated.message ?? "Invalid questionnaire input", 400, "VALIDATION");
+  }
+  if (!(await classesFit(tx, { tenantId: params.tenantId, campusId: params.campusId ?? null, classGroupIds: params.classGroupIds }))) {
+    throw new FormsServiceError(WRONG_CLASSES, 400, "VALIDATION");
   }
 
   const opensAt = params.opensAt ? new Date(params.opensAt) : null;
@@ -288,6 +291,16 @@ export async function updateQuestionnaire(
 
   if (!form) {
     throw new FormsServiceError("Questionnaire not found.", 404, "NOT_FOUND");
+  }
+  if (
+    !(await classesFit(tx, {
+      tenantId: params.tenantId,
+      campusId: form.campusId,
+      classGroupIds: params.classGroupIds,
+      formId: form.id,
+    }))
+  ) {
+    throw new FormsServiceError(WRONG_CLASSES, 400, "VALIDATION");
   }
 
   const data: {

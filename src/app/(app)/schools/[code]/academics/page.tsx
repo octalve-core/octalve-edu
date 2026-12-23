@@ -12,6 +12,7 @@ import { LmsPanel } from "@/components/lms/LmsPanel";
 import { PromotionPanel } from "@/components/academics/promotion/PromotionPanel";
 import { isSection } from "@/components/academics/model";
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
+import { classesToSetWorkFor } from "@/lib/lms/facts";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Academic setup" };
@@ -59,8 +60,13 @@ export default async function AcademicsPage({
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
+      // the classes this person may set coursework for
       tx.classGroup.findMany({
-        where: { tenantId: tenant.tenantId, archivedAt: null },
+        where: {
+          tenantId: tenant.tenantId,
+          archivedAt: null,
+          ...classesToSetWorkFor({ userId: session.userId, role: tenant.role, campusId: tenant.campusId }),
+        },
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),

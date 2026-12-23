@@ -1,13 +1,18 @@
 import { z } from "zod";
+import { isWebLink } from "./rules";
 
 export const attachmentSchema = z.object({
   title: z.string().min(1).max(200),
-  url: z.string().url().or(z.string().min(1)),
+  url: z
+    .string()
+    .trim()
+    .max(2048, "That address is too long.")
+    .refine(isWebLink, "Use a web address that starts with http:// or https://."),
   type: z.string().optional(),
   size: z.number().optional(),
 });
 
-export const createAssignmentSchema = z.object({
+const assignmentFields = {
   title: z.string().min(1, "Title is required").max(200),
   subjectId: z.string().min(1, "Subject is required"),
   classGroupId: z.string().optional().nullable(),
@@ -15,21 +20,28 @@ export const createAssignmentSchema = z.object({
   description: z.string().max(1000).optional().nullable(),
   instructions: z.string().max(5000).optional().nullable(),
   dueDate: z.string().datetime().optional().nullable(),
-  totalPoints: z.number().int().min(1).max(1000).default(100),
-  allowLate: z.boolean().default(true),
+  totalPoints: z.number().int().min(1).max(1000),
+  allowLate: z.boolean(),
+  attachments: z.array(attachmentSchema),
+};
+
+export const createAssignmentSchema = z.object({
+  ...assignmentFields,
+  totalPoints: assignmentFields.totalPoints.default(100),
+  allowLate: assignmentFields.allowLate.default(true),
   status: z.enum(["DRAFT", "PUBLISHED"]).default("DRAFT"),
-  attachments: z.array(attachmentSchema).default([]),
+  attachments: assignmentFields.attachments.default([]),
 });
 
-export const updateAssignmentSchema = createAssignmentSchema.partial().extend({
-  status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]).optional(),
-});
+/// A partial edit: a field that is not sent stays as it is. It is built from the fields WITHOUT their defaults, because zod fills a default in under `.partial()` too.
+export const updateAssignmentSchema = z.object({ ...assignmentFields, status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]) }).partial();
 
 export const submitAssignmentSchema = z.object({
   content: z.string().max(10000).optional().nullable(),
   attachments: z.array(attachmentSchema).default([]),
 });
 
+/// The highest score is the assignment's own total, which only the service knows (`SCORE_ABOVE_TOTAL`). A `feedback` that is not sent stays as it is.
 export const gradeSubmissionSchema = z.object({
   score: z.number().min(0),
   feedback: z.string().max(2000).optional().nullable(),
@@ -44,8 +56,6 @@ export const createLearningMaterialSchema = z.object({
   content: z.string().max(20000).optional().nullable(),
   attachments: z.array(attachmentSchema).default([]),
 });
-
-export const updateLearningMaterialSchema = createLearningMaterialSchema.partial();
 
 export const quizQuestionSchema = z.object({
   prompt: z.string().min(1).max(1000),
@@ -71,17 +81,6 @@ export const createQuizSchema = z.object({
   examWindowStart: z.coerce.date().optional().nullable(),
   examWindowEnd: z.coerce.date().optional().nullable(),
   questions: z.array(quizQuestionSchema).min(1, "Quiz must contain at least one question"),
-});
-
-export const updateQuizSchema = z.object({
-  title: z.string().min(1).max(200).optional(),
-  instructions: z.string().max(2000).optional().nullable(),
-  timeLimitMinutes: z.number().int().min(1).max(300).optional().nullable(),
-  passingScore: z.number().min(0).max(100).optional().nullable(),
-  status: z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]).optional(),
-  isExamTemplate: z.boolean().optional(),
-  examWindowStart: z.coerce.date().optional().nullable(),
-  examWindowEnd: z.coerce.date().optional().nullable(),
 });
 
 export const submitQuizAttemptSchema = z.object({

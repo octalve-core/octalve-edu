@@ -162,7 +162,18 @@ export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = nul
                   <span>
                     Posted by <strong className="font-medium text-fg">{item.authorName}</strong>
                   </span>
-                  {item.expiresAt && <span>Expires: {new Date(item.expiresAt).toLocaleDateString()}</span>}
+                  {/* An expiry is stored as the end of its day in UTC, so it is that day which is shown, wherever the reader is. */}
+                  {item.expiresAt && (
+                    <span>
+                      Expires:{" "}
+                      {new Date(item.expiresAt).toLocaleDateString("en-US", {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                        timeZone: "UTC",
+                      })}
+                    </span>
+                  )}
                 </div>
               </article>
             );

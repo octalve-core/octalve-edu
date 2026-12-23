@@ -13,8 +13,10 @@ import {
   type TestUser,
 } from "../support/db";
 import { api, cookieHeader, loginAs } from "../support/http";
+import { teachesTheClassOf } from "../support/qbank-world";
 
-// Who sees what in the LMS. Staff (ADMIN, CAMPUS_ADMIN, TEACHING_STAFF) see every assignment and quiz and every student's submission. A STUDENT sees PUBLISHED work only, and only
+// Who sees what in the LMS. Staff (ADMIN, CAMPUS_ADMIN, TEACHING_STAFF) see drafts, the answer key and the submissions they mark: the administrator every student's, the teacher here
+// both students', because they teach them the subject (who else may is lms-authority.spec.ts). A STUDENT sees PUBLISHED work only, and only
 // their OWN submission. A PARENT and NON_TEACHING_STAFF see PUBLISHED work and no submissions at all (a guardian's access to a child's work is not designed yet). Marks and
 // feedback belong to the student they were given to.
 
@@ -76,6 +78,7 @@ test.beforeAll(async () => {
   rec2 = await record(user.student2.id, "Bob");
 
   subjectId = (await db.subject.create({ data: { tenantId: a.id, name: "Mathematics", code: "MTH101" } })).id;
+  await teachesTheClassOf(a, user.teacher, subjectId, null, [rec1.id, rec2.id]);
   published = await db.assignment.create({ data: { tenantId: a.id, subjectId, title: uniq("Published "), status: "PUBLISHED" } });
   draft = await db.assignment.create({ data: { tenantId: a.id, subjectId, title: uniq("Draft "), status: "DRAFT" } });
   // student 1's work has been marked; student 2's has not
@@ -110,7 +113,7 @@ test.afterAll(async () => {
 });
 
 test.describe("submissions on an assignment", () => {
-  test("staff see every student's submission, with the student's name and the marks", async () => {
+  test("the administrator and the students' own teacher see every student's submission, with the student's name and the marks", async () => {
     for (const who of ["teacher", "admin"]) {
       const res = await get(who, `/lms/assignments/${published.id}`);
       expect(res.status, who).toBe(200);
@@ -163,7 +166,7 @@ test.describe("the list", () => {
     expect(seen.submissions ?? []).toEqual([]);
   });
 
-  test("staff may ask for any student's submissions through the filter", async () => {
+  test("a teacher may ask for the submissions of a student they teach through the filter", async () => {
     const res = await get("teacher", `/lms/assignments?studentId=${rec1.id}`);
     const row = res.json.data.find((x: { id: string }) => x.id === published.id);
     expect(row.submissions.map((s: { id: string }) => s.id)).toEqual([sub1.id]);

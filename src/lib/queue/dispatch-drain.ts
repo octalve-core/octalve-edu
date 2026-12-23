@@ -76,7 +76,7 @@ export async function drainDispatchQueue(options: DrainOptions = {}): Promise<Dr
 
   const schools = await prisma.tenant.findMany({
     where: { suspendedAt: null, ...(options.tenantIds ? { id: { in: options.tenantIds } } : {}) },
-    select: { id: true },
+    select: { id: true, name: true },
     orderBy: { id: "asc" },
   });
 
@@ -95,7 +95,7 @@ export async function drainDispatchQueue(options: DrainOptions = {}): Promise<Dr
           report.cut = true;
           break;
         }
-        await handleRow(school.id, row, handler, maxAttempts, report);
+        await handleRow(school, row, handler, maxAttempts, report);
       }
     } catch {
       // This school's queue could not be read or written; the other schools still get their turn. Nothing about the failure is returned: it would be a school's data in a response.
@@ -143,7 +143,13 @@ async function readDue(tenantId: string, take: number, now: Date, policy: DuePol
   return { rows: due.slice(0, take), more: due.length > take };
 }
 
-async function handleRow(tenantId: string, row: Row, handler: DispatchHandler, maxAttempts: number, report: DrainReport): Promise<void> {
+async function handleRow(
+  { id: tenantId, name: schoolName }: { id: string; name: string },
+  row: Row,
+  handler: DispatchHandler,
+  maxAttempts: number,
+  report: DrainReport,
+): Promise<void> {
   const school = forTenant(trustedTenantId(tenantId));
 
   // A row that was taken and not finished, as many times as it has attempts: the runs that took it keep dying (it may be what kills them). Give up on it rather than send it for ever.
@@ -190,6 +196,7 @@ async function handleRow(tenantId: string, row: Row, handler: DispatchHandler, m
   const job: NotificationDispatchJobData = {
     dispatchId: row.id,
     tenantId,
+    schoolName,
     channel: row.channel,
     recipientAddress: row.recipientAddress,
     recipientUserId: row.recipientUserId,

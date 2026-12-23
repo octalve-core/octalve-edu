@@ -1,6 +1,7 @@
 import { verifyLink, verifyPageUrl } from "@/lib/app-url";
 import { PdfBuilder, type Rgb } from "@/lib/pdf/builder";
 import { clusters } from "@/lib/pdf/unicode-text";
+import { UNOFFICIAL_NOTICE, hasUnofficial, isOfficial } from "./official";
 
 // A pupil's report card as a PDF (task 0038): the same facts as the card on the screen, laid out on A4, one card to a page (more when the subjects need it), several cards in one file for a class.
 // Pure: it draws the data it is given. What a viewer is allowed to see (the payment gate, which results a pupil sees, when remarks are shown) is decided before the data gets here.
@@ -40,7 +41,6 @@ const RULE: Rgb = [0.78, 0.8, 0.84];
 const PANEL: Rgb = [0.95, 0.96, 0.97];
 const WARN: Rgb = [0.62, 0.18, 0.1];
 const LINK: Rgb = [0.08, 0.25, 0.66];
-const OFFICIAL = new Set(["PUBLISHED", "LOCKED"]);
 
 /// Cut a text to a width with an ellipsis, so a long name cannot run over its neighbour. It cuts between grapheme clusters, never between a letter and its mark (task 0045).
 function fit(pdf: PdfBuilder, text: string, font: "regular" | "bold", size: number, width: number): string {
@@ -97,9 +97,8 @@ export function renderReportCardsPdf(
     pdf.line(LEFT, y, RIGHT, y, { color: RULE });
     y -= 16;
 
-    const unofficial = card.subjects.some((s) => !OFFICIAL.has(s.status));
-    if (unofficial) {
-      pdf.text(LEFT, y, "Not official: some of these marks are not yet published.", { font: "bold", size: 9, color: WARN });
+    if (hasUnofficial(card.subjects)) {
+      pdf.text(LEFT, y, UNOFFICIAL_NOTICE, { font: "bold", size: 9, color: WARN });
       y -= 16;
     }
 
@@ -199,7 +198,7 @@ export function renderReportCardsPdf(
     }
 
     // Verification links: a full, clickable address for each published mark (the code is its last part), and the page to type a code into.
-    const tokens = card.subjects.filter((s) => s.verificationToken && OFFICIAL.has(s.status));
+    const tokens = card.subjects.filter((s) => s.verificationToken && isOfficial(s.status));
     if (tokens.length > 0) {
       const note = pdf.wrap(
         `Anyone can check that a published mark is genuine: open its link, or go to ${verifyPageUrl(options.origin)} and type the code at the end of the link.`,

@@ -13,6 +13,7 @@ import {
   type TestUser,
 } from "../support/db";
 import { api, cookieHeader, loginAs } from "../support/http";
+import { teachesTheClassOf } from "../support/qbank-world";
 
 // What a STUDENT may hand in, and when. Only a PUBLISHED assignment, and not once it has closed to late work (`allowLate` off and the due date passed). Work that has been
 // marked (GRADED) is final for the student: a resubmission is possible only when the teacher has asked for one (RESUBMIT_REQUESTED) or the work is not marked yet. Staff who
@@ -69,6 +70,7 @@ test.beforeAll(async () => {
     },
   });
   subjectId = (await db.subject.create({ data: { tenantId: a.id, name: "Mathematics", code: "MTH101" } })).id;
+  await teachesTheClassOf(a, user.teacher, subjectId, null, [rec.id]);
 });
 test.afterAll(async () => {
   await removeCreatedTenants();

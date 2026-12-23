@@ -3,6 +3,7 @@ import { fail } from "@/lib/api/envelope";
 import { reserveAttempt } from "@/lib/auth/rate-limit";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import type { PeopleFailure } from "@/lib/people/results";
+import { STAFF_HOLD_MESSAGE } from "@/lib/standing/rules";
 
 // The HTTP face of the people rules: one place that turns a refusal into a status, a stable `code` and words a person can act on. As in the academic
 // routes, an unknown id, another school's id and another campus's id share ONE answer (NOT_FOUND).
@@ -169,6 +170,9 @@ export function peopleFailure(reason: PeopleFailure, detail?: Record<string, unk
             400,
             "TOO_MANY_ROWS",
           );
+    case "SUSPENDED":
+    case "TERMINATED":
+      return fail(STAFF_HOLD_MESSAGE[reason], 409, reason);
     case "HAS_LIVE_LINKS":
       return fail("Students are still linked to this guardian. Remove those links first.", 409, "HAS_LIVE_LINKS");
     default:

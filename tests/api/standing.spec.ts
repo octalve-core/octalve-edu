@@ -338,6 +338,13 @@ test.describe("a member of staff", () => {
     expect(await db.staffRecord.findUniqueOrThrow({ where: { id: record.id } })).toMatchObject({ standing: "SUSPENDED" });
     // the person has lost the authority at once: the next request is refused
     expect((await get(`${school()}/people/students`, "Suspend Teacher")).status).toBe(403);
+    // Reactivate does not lift a suspension, whoever presses it
+    for (const who of ["admin", "campusNorth"]) {
+      const again = await post(`${school()}/members/${user.id}/reactivate`, who, {});
+      expect(again.status, again.text).toBe(409);
+      expect(again.json.error.code).toBe("SUSPENDED");
+    }
+    expect((await db.tenantMembership.findFirstOrThrow({ where: { tenantId: a.id, userId: user.id } })).deactivatedAt).not.toBeNull();
     const seen = (await get(staffUrl(record.id), "campusNorth")).json.data;
     expect(seen).toMatchObject({ standing: "SUSPENDED", until: day(6) });
     expect(seen.events[0]).toMatchObject({ action: "SUSPENDED", reason: REASON, decidedBy: "campusNorth" });
@@ -369,6 +376,13 @@ test.describe("a member of staff", () => {
     expect(stored.archivedAt).not.toBeNull();
     expect((await db.tenantMembership.findFirstOrThrow({ where: { tenantId: a.id, userId: user.id } })).deactivatedAt).not.toBeNull();
     expect((await suspend(staffUrl(record.id), "admin")).status).toBe(409);
+    // neither a plain restore of the record nor a reactivation of the membership undoes a termination
+    for (const url of [`${school()}/people/staff/${record.id}/restore`, `${school()}/members/${user.id}/reactivate`]) {
+      const res = await post(url, "admin", {});
+      expect(res.status, res.text).toBe(409);
+      expect(res.json.error.code).toBe("TERMINATED");
+    }
+    expect((await db.staffRecord.findUniqueOrThrow({ where: { id: record.id } })).archivedAt).not.toBeNull();
     expect((await post(staffUrl(record.id), "admin", { action: "reinstate", reason: "Cleared on review" })).status).toBe(200);
     const back = await db.staffRecord.findUniqueOrThrow({ where: { id: record.id } });
     expect(back).toMatchObject({ standing: "ACTIVE", archivedAt: null });

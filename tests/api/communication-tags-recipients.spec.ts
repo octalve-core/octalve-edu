@@ -154,7 +154,7 @@ test.describe("the tags of a broadcast are filled in, per recipient", () => {
     expect(rows.map((r) => r.recipientAddress)).toEqual(["08010000001", "08010000005"]);
   });
 
-  test("the subject is filled in too, and for Email the values are HTML-escaped", async () => {
+  test("the subject is filled in too, and for Email the queued words are the values as typed", async () => {
     const res = await broadcast({
       channel: NotificationChannel.EMAIL,
       audienceRole: "GUARDIAN",
@@ -165,9 +165,8 @@ test.describe("the tags of a broadcast are filled in, per recipient", () => {
     expect(res.status).toBe(201);
     const rows = await queued();
     const parent = rowFor(rows, "oneil.parent@example.com");
-    expect(parent.subject).toBe("About Sean O&#039;Neil at Crescent Test School");
-    expect(parent.body).toBe("Hello Sean O&#039;Neil");
-    expect(parent.body).not.toContain("O'Neil");
+    expect(parent.subject).toBe("About Sean O'Neil at Crescent Test School");
+    expect(parent.body).toBe("Hello Sean O'Neil");
   });
 
   test("staff and the whole community get the school's name and the date", async () => {

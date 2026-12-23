@@ -22,7 +22,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <AppShell
-      user={{ name: session.user.name, email: session.user.email }}
+      user={{ id: session.userId, name: session.user.name, email: session.user.email }}
       schools={schools}
       platform={isPlatformAdmin}
       support={support}

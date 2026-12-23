@@ -3,7 +3,7 @@ import { test, expect } from "../support/fixtures";
 import { Role, createUser, db, seedInstance, uniqueEmail, uniqueIp } from "../support/db";
 import { linkFrom, mailAfterGrace, waitForMail } from "../support/outbox";
 import { createEmailChangeToken } from "@/lib/auth/email-change";
-import { alerts, fillCredentials, signInButton, signInThroughUi, HOME_URL } from "./helpers";
+import { alerts, fillCredentials, signInButton, signInThroughUi, signInToSchool } from "./helpers";
 
 // Self-service on the account page, in a real browser (plan §0.5.E): edit your name, change your email address
 // (the link goes to the NEW address), and see / end the devices you're signed in on.
@@ -95,6 +95,8 @@ test.describe("edit your name", () => {
 
 // --- Change email ------------------------------------------------------------------------------------------
 
+/// A session that ended without the person choosing to sign out comes back to the page it was on (task 0082).
+const LOGIN_FOR_SCHOOL = /\/login\?next=%2Fschools%2F[a-z0-9-]+$/;
 const newEmailField = (page: Page) => page.getByLabel("New email address");
 // (Labelled "Your password", not "Current password": the Password card on the same page already has that label.)
 const currentPasswordField = (page: Page) => page.getByLabel("Your password");
@@ -119,7 +121,7 @@ test.describe("change your email address", () => {
     // Signed in on another device.
     const other = await browser.newContext({ extraHTTPHeaders: { "x-real-ip": uniqueIp() } });
     const otherPage = await other.newPage();
-    await signInThroughUi(otherPage, user);
+    await signInToSchool(otherPage, user);
     await signInThroughUi(page, user);
 
     await requestChange(page, user, newEmail);
@@ -146,10 +148,10 @@ test.describe("change your email address", () => {
 
     // Signed out everywhere: this browser…
     await page.goto("/account");
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login\?next=%2Faccount$/);
     // …and the other device.
     await otherPage.reload();
-    await expect(otherPage).toHaveURL(/\/login$/);
+    await expect(otherPage).toHaveURL(LOGIN_FOR_SCHOOL);
     await other.close();
 
     // The old address no longer signs in; the new one does, with the same password.
@@ -158,7 +160,7 @@ test.describe("change your email address", () => {
     await expect(alerts(page)).toContainText("incorrect");
     await fillCredentials(page, newEmail, user.password);
     await signInButton(page).click();
-    await expect(page).toHaveURL(HOME_URL);
+    await expect(page).toHaveURL(/\/account$/);
   });
 
   test("the success screen links to sign-in", async ({ page }) => {
@@ -276,7 +278,7 @@ test.describe("active sessions", () => {
   async function device(browser: import("@playwright/test").Browser, user: { email: string; password: string }, userAgent: string) {
     const context = await browser.newContext({ userAgent, extraHTTPHeaders: { "x-real-ip": uniqueIp() } });
     const page = await context.newPage();
-    await signInThroughUi(page, user);
+    await signInToSchool(page, user);
     return { context, page };
   }
   const list = (page: Page) => page.getByRole("list", { name: "Signed-in devices" });
@@ -312,7 +314,7 @@ test.describe("active sessions", () => {
     await expect(list(page)).not.toContainText("Safari on iPhone");
 
     await phone.page.reload();
-    await expect(phone.page).toHaveURL(/\/login$/); // that device is out…
+    await expect(phone.page).toHaveURL(LOGIN_FOR_SCHOOL); // that device is out…
     await laptop.page.reload();
     await expect(laptop.page).toHaveURL(/\/account$|\/dashboard$|\/schools\/[a-z0-9-]+$/); // …the other is not
     await phone.context.close();
@@ -335,7 +337,7 @@ test.describe("active sessions", () => {
 
     for (const other of [phone, laptop]) {
       await other.page.reload();
-      await expect(other.page).toHaveURL(/\/login$/);
+      await expect(other.page).toHaveURL(LOGIN_FOR_SCHOOL);
       await other.context.close();
     }
     await page.reload(); // this one is still signed in

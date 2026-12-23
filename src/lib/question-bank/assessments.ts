@@ -157,11 +157,16 @@ export interface OfferBackMetadata {
 
 export type OfferedBackPayload = Record<string, unknown>;
 
+/// Whether a stored quiz option (an `{ id, text }` or plain text) is the one the answer names.
+const optionIs = (option: unknown, answer: string): boolean =>
+  typeof option === "object" && option !== null && "id" in option ? (option as { id: unknown }).id === answer : option === answer;
+
 /**
  * Prepares an assessment question to be offered back to the Question Bank as a new item.
  * (Design Section 8.3: A copy that differs from its source can be offered as a new bank item,
  * never an overwrite).
- * Formats the question into a valid itemBody payload ready for parseItem.
+ * Formats the question as an itemBody for parseItem. Nothing is made up: a question whose answer is not one of its options, or that has no answer, stays without one, and parseItem
+ * refuses it with the reason.
  */
 export function prepareOfferBackPayload(
   question: {
@@ -193,48 +198,15 @@ export function prepareOfferBackPayload(
 
   switch (type) {
     case BankQuestionType.SINGLE: {
-      let correctIdx = 0;
-      if (Array.isArray(question.options)) {
-        const found = question.options.findIndex((opt: unknown) => {
-          if (typeof opt === "object" && opt !== null && "id" in opt) {
-            return (opt as { id: unknown }).id === question.correctAnswer;
-          }
-          if (typeof opt === "string") {
-            return opt === question.correctAnswer;
-          }
-          return false;
-        });
-        if (found >= 0) correctIdx = found;
-        else {
-          const num = parseInt(question.correctAnswer, 10);
-          if (!isNaN(num) && num >= 0 && num < optionTexts.length) correctIdx = num;
-        }
-      }
-      return {
-        ...base,
-        type: "SINGLE",
-        options: optionTexts.length >= 2 ? optionTexts : ["Option A", "Option B"],
-        correct: correctIdx,
-      };
+      const position = parseInt(question.correctAnswer, 10);
+      const byPosition = position >= 0 && position < optionTexts.length ? position : null;
+      const found = rawOptions.findIndex((opt) => optionIs(opt, question.correctAnswer));
+      return { ...base, type: "SINGLE", options: optionTexts, correct: found >= 0 ? found : byPosition };
     }
     case BankQuestionType.MULTI: {
-      const correctArr = question.correctAnswer.split(",").map((s) => s.trim());
-      const correctIndices: number[] = [];
-      if (Array.isArray(question.options)) {
-        question.options.forEach((opt: unknown, idx: number) => {
-          if (typeof opt === "object" && opt !== null && "id" in opt) {
-            if (correctArr.includes(String((opt as { id: unknown }).id))) correctIndices.push(idx);
-          } else if (typeof opt === "string" && correctArr.includes(opt)) {
-            correctIndices.push(idx);
-          }
-        });
-      }
-      return {
-        ...base,
-        type: "MULTI",
-        options: optionTexts.length >= 2 ? optionTexts : ["Option A", "Option B"],
-        correct: correctIndices.length > 0 ? correctIndices : [0],
-      };
+      const answers = question.correctAnswer.split(",").map((s) => s.trim());
+      const correct = rawOptions.flatMap((opt, index) => (answers.some((answer) => optionIs(opt, answer)) ? [index] : []));
+      return { ...base, type: "MULTI", options: optionTexts, correct };
     }
     case BankQuestionType.TRUE_FALSE: {
       const isTrue = question.correctAnswer.toLowerCase() === "true";
@@ -246,7 +218,7 @@ export function prepareOfferBackPayload(
     }
     case BankQuestionType.SHORT:
     default: {
-      const accepted = question.correctAnswer?.trim() ? [question.correctAnswer.trim()] : ["Correct answer"];
+      const accepted = question.correctAnswer?.trim() ? [question.correctAnswer.trim()] : [];
       return {
         ...base,
         type: "SHORT",

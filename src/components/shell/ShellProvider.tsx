@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { schoolFromPath, type ShellSchool } from "./nav";
 
 type ShellState = {
+  /// The signed-in person: whose the payments kept in this browser are (lib/offline). Display only, like everything here.
+  userId: string;
   schools: readonly ShellSchool[];
   /// The school the path names (and the person belongs to), if any.
   school: ShellSchool | null;
@@ -20,10 +22,12 @@ const Context = createContext<ShellState | null>(null);
 /// The shell's one piece of client state: which school this page is in. Derived from the path and the person's own
 /// memberships (passed down from the server layout); never from anything the page was asked for. Display only.
 export function ShellProvider({
+  userId,
   schools,
   platform = false,
   children,
 }: {
+  userId: string;
   schools: readonly ShellSchool[];
   platform?: boolean;
   children: ReactNode;
@@ -31,8 +35,8 @@ export function ShellProvider({
   const pathname = usePathname();
   const value = useMemo<ShellState>(() => {
     const school = schoolFromPath(pathname, schools);
-    return { schools, school, home: school ?? (schools.length === 1 ? schools[0] : null), platform };
-  }, [pathname, schools, platform]);
+    return { userId, schools, school, home: school ?? (schools.length === 1 ? schools[0] : null), platform };
+  }, [userId, pathname, schools, platform]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

@@ -303,6 +303,27 @@ export async function queryInvoices(tenantId: VerifiedTenantId, requester: Reque
   });
 }
 
+type PaymentRow = Prisma.PaymentGetPayload<object>;
+type DiscountRow = Prisma.InvoiceDiscountGetPayload<object>;
+
+/// What the payer (the pupil or their guardian) reads of the payments and discounts: how much, when, how, and the receipt. The bursary's note, who recorded a payment or gave a discount
+/// and the gateway's working data are the finance staff's.
+const forPayer = <T extends { payments: PaymentRow[]; discounts: DiscountRow[] }>(invoice: T) => ({
+  ...invoice,
+  payments: invoice.payments.map((p) => ({
+    id: p.id,
+    amount: p.amount,
+    provider: p.provider,
+    providerRef: p.providerRef,
+    status: p.status,
+    channel: p.channel,
+    paidAt: p.paidAt,
+    receiptNo: p.receiptNo,
+    createdAt: p.createdAt,
+  })),
+  discounts: invoice.discounts.map((d) => ({ id: d.id, amount: d.amount, reason: d.reason, createdAt: d.createdAt })),
+});
+
 /**
  * Retrieves a single student invoice with strict IDOR verification.
  * Only ADMIN/CAN_MANAGE_FINANCE, the student themselves, or verified linked guardians may view.
@@ -351,6 +372,7 @@ export async function getStudentInvoice(tenantId: VerifiedTenantId, invoiceId: s
         if (!isStudentHimself && !isLinkedGuardian) {
           throw new FinanceNotFound("Invoice not found.");
         }
+        return forPayer(invoice);
       }
     }
 
@@ -455,8 +477,10 @@ export async function initializePayment(
  */
 const RECEIPT_RETRY_LIMIT = 50;
 
-/// `SELECT ... FOR UPDATE` on the invoice, in the caller's transaction: the next reader of the row waits until this transaction ends. A row that is not there (or not this school's)
-/// locks nothing, and the read that follows says "not found" as it always did.
+/// `SELECT ... FOR UPDATE` on the invoice, in the caller's transaction: the next one to lock or change the row waits until this transaction ends. Whatever here changes an invoice's
+/// amounts or status takes it BEFORE reading them (the new value is worked out from the old one) and before any other row lock (the payment's, the receipt counter's), so two changes
+/// of one invoice follow each other and every path takes its locks in the same order (tasks 0029, 0088). A row that is not there (or not this school's) locks nothing, and the read
+/// that follows says "not found".
 async function lockInvoice(tx: Tx, tenantId: string, invoiceId: string): Promise<void> {
   await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "tenantId" = ${tenantId} AND "id" = ${invoiceId} FOR UPDATE`;
 }
@@ -480,7 +504,7 @@ export async function recordManualPayment(
   tenantId: VerifiedTenantId,
   schoolCode: string,
   invoiceId: string,
-  data: { amount: DecimalLike; channel: string; receiptNo?: string; note?: string },
+  data: { amount: DecimalLike; channel: string; receiptNo?: string; reference?: string; note?: string },
   actorUserId: string,
 ) {
   return forTenant(tenantId).transaction(async (tx) => {
@@ -533,7 +557,8 @@ export async function recordManualPayment(
         channel: data.channel,
         paidAt: new Date(),
         receiptNo,
-        metadata: { note: data.note, recordedByUserId: actorUserId },
+        // The bank's or teller's own reference is kept beside the payment, not as `providerRef`: that one is ours, is unique over every school, and is what a gateway looks a payment up by.
+        metadata: { note: data.note, reference: data.reference || undefined, recordedByUserId: actorUserId },
       },
     });
 
@@ -555,7 +580,13 @@ export async function recordManualPayment(
         action: "payment.manual_record",
         targetType: "Payment",
         targetId: payment.id,
-        afterValue: { invoiceId, amount: amountDecimal.toString(), channel: data.channel, newStatus },
+        afterValue: {
+          invoiceId,
+          amount: amountDecimal.toString(),
+          channel: data.channel,
+          reference: data.reference || undefined,
+          newStatus,
+        },
       },
     });
 
@@ -661,6 +692,11 @@ export async function fulfillPayment(
   }
 
   return forTenant(tenantId).transaction(async (tx) => {
+    // The invoice row first (see lockInvoice), so the money is added to what the invoice holds now, whatever other payment or discount was being made. A payment never moves to
+    // another invoice, so the one read that finds its invoice comes before the lock.
+    const { invoiceId } = await tx.payment.findFirstOrThrow({ where: { tenantId, providerRef: reference }, select: { invoiceId: true } });
+    await lockInvoice(tx, tenantId, invoiceId);
+
     // ATOMIC LOCK: updateMany where status = PENDING
     const lockResult = await tx.payment.updateMany({
       where: {
@@ -855,6 +891,9 @@ export async function applyInvoiceDiscount(
   actorUserId: string,
 ) {
   return forTenant(tenantId).transaction(async (tx) => {
+    // Locked from here to the end of the transaction (see lockInvoice): the status and balance checked below, and the new total, come from the invoice as it is now; a payment or
+    // another discount waits its turn.
+    await lockInvoice(tx, tenantId, invoiceId);
     const invoice = await tx.invoice.findFirstOrThrow({
       where: { tenantId, id: invoiceId },
       include: { discounts: true },
@@ -888,7 +927,8 @@ export async function applyInvoiceDiscount(
 
     // Net invoice total reduces by discount amount
     const newTotal = invoice.totalAmount.sub(discountAmount);
-    const newStatus = resolveInvoiceStatus(newTotal, invoice.amountPaid);
+    // A discount of the whole fee on an invoice nobody paid on leaves nothing to pay: it is waived, not unpaid. After a payment, a discount of the rest makes it paid.
+    const newStatus = resolveInvoiceStatus(newTotal, invoice.amountPaid, { isWaived: newTotal.lte(0) && invoice.amountPaid.lte(0) });
 
     await tx.invoice.update({
       where: { tenantId, id: invoiceId },

@@ -59,6 +59,8 @@ export function ServiceWorkerRegister({ schoolCode }: ServiceWorkerRegisterProps
     };
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reading the browser's connection state is exactly what this effect is for
     setIsOffline(!navigator.onLine);
+    // Payments this person left waiting on this device (a closed tab, a sign-out) are sent when they open a page of the school again; nothing is asked of the server when there are none.
+    if (schoolCode) syncPendingPayments(schoolCode).catch(() => {});
 
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);

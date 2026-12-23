@@ -184,6 +184,50 @@ A roll that was a mistake can be taken back as a whole. **What exists:** `POST /
 - **Rules that apply to new code:** a pupil-selecting query that must see "everyone placed" says what it does with a CANCELLED enrolment (the existing ones select by ACTIVE and are unaffected); a thing that records an undo is append-only and its test-cleanup entry goes in `PROGRAM_TABLES` (`tests/support/db.ts`) before the table it points at; the shared `Dialog` reports EVERY close through `onClose`, including the one a change of step causes, so a multi-step dialog guards its `onClose` by the step.
 - **Open:** no undo of one pupil (move the pupil with the people screens); a roll that has been used is refused until the school resolves why (the refusal names it); an undo and a roll of the same class at the same moment serialise on the same enrolment locks but that pair is not tested.
 
+### 6.49 Faults found while planning the port from AlEemaan, fixed on 14 local branches (tasks 0078 to 0092, 2026-12-23) - NOT pushed, NOT merged
+
+Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/octalve-faults-integration` holds all of them and these docs, merged as they were tested. Read this before changing coursework, e-mail, invoices, attendance, the timetable, guardians, results, notices or the Quick Tools: the fix may already be on a branch.
+
+| Task | Branch | What it says |
+|---|---|---|
+| 0078 | `claude/octalve-coursework-access` | Coursework is changed, read and marked by the people who answer for it |
+| 0079 | `claude/octalve-email-html` | An e-mail is words, and one function draws them as a page |
+| 0080 | `claude/octalve-picture-key` | A question picture is kept under a key that ends in its file extension |
+| 0081 | `claude/octalve-app-install` | The app can be installed |
+| 0082 | `claude/octalve-return-to` | After signing in, a person comes back to the page they asked for |
+| 0083 | `claude/octalve-press-and-load` | Small interface faults: the pointer, the loading state, white text on the strong brand fill |
+| 0084 | `claude/octalve-forms-reach` | A form is written for classes and with questions its writer can reach |
+| 0085 | `claude/octalve-higher-ed-reach` | Who may read and change a pupil's higher-education record |
+| 0086 | `claude/octalve-staff-authority` | Who may change the timetable, and standing on Reactivate, Restore and invitations |
+| 0087 | `claude/octalve-campus-people` | Guardians and class rolls stay within the reader's campus |
+| 0088 | `claude/octalve-invoice-lock` | One change of an invoice at a time |
+| 0089 | `claude/octalve-campus-people` | The roll of the right session, sent once |
+| 0090 | `claude/octalve-payment-tools` | Payment tools, finance dialogs and error pages |
+| 0091 | `claude/octalve-marks-and-schemes` | A person sends the marks they may send, a scheme that marks depend on stays, and the card says when it is not official |
+| 0092 | `claude/octalve-notice-audience` | A notice reaches the people it is addressed to |
+
+**Merging them one by one instead** conflicts in four source files and the docs catalogues. Keep both sides:
+- `lib/communication/event-triggers.ts`: `asDate` and `studentsSuspendedOn` (0089) with `SYSTEM_TEMPLATE_CODES`, `messageTemplates` and `renderTemplate` (0079); the `Promise.all` loads all of `tenant, classArm, toldAboutAbsence, studentsSuspendedOn, messageTemplates`.
+- `components/auth/useSignOut.ts`: `useSignOut(userId?: string)`, with both sentences of the doc comment.
+- `components/tools/QuickToolsDrawer.tsx`: the `wantedTool` / `activeTool` lines (0090) and the Escape comment (0079).
+- `components/tools/QuickToolsTrigger.tsx`: `key={initialTool}` (0081) with `userId={userId}` (0090).
+- `docs/functions`, `docs/components`, `docs/pages`: keep both rows; a row edited twice is kept once.
+
+**Behaviour that changes (for the maintainer to confirm):** teachers no longer write the timetable or record higher-education grades; result and invoice messages carry no link; an unpaid invoice discounted in full is `WAIVED`; Reactivate, Restore and invitation acceptance refuse a suspended or terminated person; a campus administrator cannot suspend an administrator or another campus administrator; the practice-set route no longer changes a paper work's classes.
+
+**Choices left to the maintainer:** who may address which notice audience; what a campus-bound teacher of a school-wide class sees; a limit on absence messages for past days; converting templates a school edited while they were HTML; whether a pupil sees every class's published work of their campus; a hand-over of draft marks to a new teacher.
+
+**Test state:** one full run of every Playwright project on the combined branches, 4768 passed, 6 failed, 57 skipped. Five of the failures were mistakes in three test files (a set-up that billed one pupil twice for a term, the old heading level of a dialog, a field name without its `body.` prefix); each file was corrected and passes when run on its own. The sixth, a two-step sign-in test that expects a second code of the same 30-second step to be refused, failed while the machine was heavily loaded; its file passes when run on its own (29 of 29). The whole suite was not run again after that (`lanes.mjs`, 3 lanes). The new behaviour tests were also run against the unchanged `dev` build, where they fail. An earlier run of the same branches found five other failures, each in a test as well (two wrong expectations, two sign-in tests that ended a session before the school's page was up, one accessibility check taken with the tabs under the top bar). Not run: the walkthrough project, a real phone, the real Cloudinary and mail services.
+
+**Rules these branches add for new code:**
+- A message about a change is queued in that change's transaction: `enqueueNotificationDispatch(params, tx)`.
+- `renderEmailHtml` (`lib/email/render.ts`) is the only code that makes e-mail markup; services hand it words.
+- Whatever changes an invoice's amounts or status calls `lockInvoice` before reading the invoice.
+- Every coursework route asks `lib/lms/authority.ts`; a return address is read by `safeReturnTo` only.
+- Test data: a `TERM` or `SEMESTER` period needs an `endDate` (database check), or the test fails before it reaches what it tests.
+
+**Open and next:** push and open pull requests only when the maintainer says so; then the open rows of `docs/issues/README.md` (ISS-0034 onwards), then the port itself (phase 2 onwards of the port plan, kept outside the repository).
+
 ### 6.48 A program person's history shows its dates in the shape of the rest of the page (task 0077, 2026-11-17) - on `claude/octalve-program-history-dates`, tested, PR into `dev`
 Found by the walkthrough's program-people chapter (C16, step 141): the history dialog of a person's place printed "11/17/2026, 2:24:00 PM" while the same page printed "17 Nov 2026". `ProgramPeopleTab.tsx` called `toLocaleString()` with no locale, so the shape followed the reader's browser (month before day for `en-US`, seconds included); every other Programs tab uses `when()` (`en-GB`). **Fixed:** the history prints `when(row.at)`. **Test:** `tests/unit/programs-date-format.spec.ts` reads `src/components/programs/` and fails on a bare `toLocaleString()`, `toLocaleDateString()` or `toLocaleTimeString()` (and tests its own detector); failing first (1 failed, naming `ProgramPeopleTab.tsx:396`), fixed tree unit 1271 passed. **No migration, no environment change.** **Open:** the same bare call is made in the finance invoice view (6), delivery logs (1), LMS (2), the sessions panel (2) and announcements (1): different screens, not changed. Details and the build record: `docs/tasks/0077-program-history-dates.md`.
 

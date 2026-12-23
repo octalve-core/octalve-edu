@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isMalformedPath } from "@/lib/api/malformed-path";
+import { RETURN_TO_HEADER } from "@/lib/auth/return-to";
 import { buildCsp, generateNonce } from "@/lib/security/csp";
 import { videoGuideMedia } from "@/lib/video-guide/media-base";
 
@@ -33,6 +34,9 @@ export function proxy(request: NextRequest) {
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(header, policy);
+  // The page being asked for, for a page that has to send the person to sign in (requirePageSession puts it in the sign-in address, task 0082). Always written here, over whatever the
+  // request carried. A prefetch does not come through this file (the matcher below), so the reader still passes the value through safeReturnTo.
+  requestHeaders.set(RETURN_TO_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set(header, policy);

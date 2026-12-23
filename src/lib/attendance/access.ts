@@ -1,4 +1,5 @@
-import { SessionStatus } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import { currentPlaces, openSessions } from "@/lib/academics/current-session";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { attendanceFailure } from "./http";
 
@@ -6,11 +7,12 @@ import { attendanceFailure } from "./http";
 // platform follow-ups"). Two rules for staff, both answering a plain 404 (the same body an unknown id gets - nothing is confirmed):
 //   CAMPUS - the arm's class group / the student must be school-wide (no campus) or in the member's own campus; a member with no campus is school-wide.
 //   ARM    - TEACHING_STAFF only: the arm must be one they are ASSIGNED to - a subject assignment or a timetable slot of their staff record - and a
-//            student's history needs an ACTIVE enrolment, in the active session, in such an arm. NON_TEACHING_STAFF have no arms by nature and get the
-//            campus rule only.
-// ADMIN is school-wide and CAMPUS_ADMIN is scoped by `armReadScope` / `studentReadScope` / `armScope` in lib/auth/campus-scope.ts, so every function
-// here returns at once for them (and for any role this module does not govern: the route's `roles` list already decides who gets this far).
+//            student's history needs the student's place now (an ACTIVE enrolment in the current session of the student's campus) to be in such an arm.
+//            NON_TEACHING_STAFF have no arms by nature and get the campus rule only.
+// ADMIN is school-wide and CAMPUS_ADMIN is scoped by `armReadScope` / `studentReadScope` / `armScope` in lib/auth/campus-scope.ts, so the access checks
+// here return at once for them (and for any role this module does not govern: the route's `roles` list already decides who gets this far).
 // A teacher with NO assignment therefore reads and writes no arm until an administrator gives them one.
+// WHICH PUPILS a class roll names is `rollPupilsOf`: a school-wide class has pupils of every campus.
 
 type Auth = TenantAuthContext;
 type Tx = Parameters<Auth["tenant"]["run"]>[0] extends (tx: infer T) => unknown ? T : never;
@@ -18,6 +20,15 @@ type Tx = Parameters<Auth["tenant"]["run"]>[0] extends (tx: infer T) => unknown 
 const GOVERNED = new Set(["TEACHING_STAFF", "NON_TEACHING_STAFF"]);
 const campusAllows = (own: string | null, rowCampus: string | null) => own === null || rowCampus === null || own === rowCampus;
 const notFound = () => attendanceFailure("NOT_FOUND");
+
+/// The pupils a class roll (the roll call, the class list and the class report-card file) names to this reader. A campus administrator, and non-teaching staff bound
+/// to a campus, are named the pupils of their campus and of none, the same pupils whose single report card they may open (task 0087). An ADMIN, a member bound to no
+/// campus and a teacher of the class are named the whole roll. A campus administrator with no campus owns nothing and is named no one.
+export function rollPupilsOf(role: string, campusId: string | null): Prisma.StudentRecordWhereInput {
+  if (role !== "CAMPUS_ADMIN" && role !== "NON_TEACHING_STAFF") return {};
+  if (campusId === null) return role === "CAMPUS_ADMIN" ? { id: { in: [] } } : {};
+  return { OR: [{ campusId: null }, { campusId }] };
+}
 
 /// The arms this person teaches: a subject assignment or a timetable slot of their (live) staff record. The results list uses the same definition.
 export async function assignedArmIds(tx: Tx, tenantId: string, userId: string): Promise<Set<string>> {
@@ -50,13 +61,8 @@ export async function studentAccess(auth: Auth, studentId: string): Promise<Resp
     if (role !== "TEACHING_STAFF") return true;
     const arms = await assignedArmIds(tx, tenantId, auth.userId);
     if (arms.size === 0) return false;
-    const active = await tx.academicSession.findFirst({
-      where: { tenantId, status: SessionStatus.ACTIVE, archivedAt: null },
-      select: { id: true },
-    });
-    if (!active) return false;
     const enrolment = await tx.studentEnrollment.findFirst({
-      where: { tenantId, studentId, sessionId: active.id, status: "ACTIVE", classArmId: { in: [...arms] } },
+      where: { tenantId, studentId, classArmId: { in: [...arms] }, ...currentPlaces(await openSessions(tx, tenantId)) },
       select: { id: true },
     });
     return enrolment !== null;

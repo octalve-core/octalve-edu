@@ -1,17 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/SelectField";
 import { sendJson } from "@/components/auth/postJson";
-import { LiveNotice, StatusPill, type Notice } from "@/components/academics/parts";
+import { ConfirmDialog, LiveNotice, StatusPill, useDialog, type Notice } from "@/components/academics/parts";
 import { failureText, useApi } from "@/components/academics/useApi";
 import { MarkImport } from "./MarkImport";
 import { FIELD, REGION, STATUS_LABEL, markProblem, statusTone, type Options, type Sheet, type SheetRow } from "./model";
 
 /// "Marks": enter the marks of one subject for one class and term. Pick the term, the class and the subject (only what the person may enter is offered), type the marks, save, and send the
-/// saved marks for review. A mark that has left DRAFT is shown, not editable. The server decides who may, what is valid and what a score is graded as; this screen is a convenience.
+/// saved marks for review: the ones the server says this person may send, and no others (task 0091). A mark that has left DRAFT is shown, not editable. The server decides who may, what is valid and
+/// what a score is graded as; this screen is a convenience.
 export function MarksPanel({ schoolCode, readOnly }: { schoolCode: string; readOnly: boolean }) {
   const base = `/api/v1/schools/${schoolCode}/academics/results`;
   const options = useApi(`${base}/options`);
@@ -121,6 +123,14 @@ export function MarksPanel({ schoolCode, readOnly }: { schoolCode: string; readO
   );
 }
 
+type SavedMark = NonNullable<SheetRow["result"]>;
+/// Whose marks these are, as a list of names; with several people, how many each of them entered.
+function whose(marks: readonly SavedMark[]): string {
+  const counts = new Map<string, number>();
+  for (const mark of marks) if (mark.enteredBy) counts.set(mark.enteredBy, (counts.get(mark.enteredBy) ?? 0) + 1);
+  return [...counts].map(([name, n]) => (counts.size > 1 ? `${name} (${n})` : name)).join(", ");
+}
+
 /// One loaded sheet. It is remounted for every sheet and after every save (a `key`), so what is typed always starts from what the server holds.
 function SheetEditor({
   sheet,
@@ -150,6 +160,7 @@ function SheetEditor({
   });
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
+  const confirming = useDialog();
 
   const editable = (status?: string) => !readOnly && (status === undefined || status === "DRAFT");
   const maxOf = (i: number) => (parts.length > 0 ? parts[i].maxScore : sheet.scheme.totalMax);
@@ -173,7 +184,11 @@ function SheetEditor({
       : Number(cells[0]) !== saved.score;
   };
   const dirty = sheet.rows.filter((r) => editable(r.result?.status) && changed(r));
-  const drafts = sheet.rows.filter((r) => r.result?.status === "DRAFT");
+  // Several people can enter marks on one sheet. Who may send a draft is the server's answer, on the draft itself; an administrator may send other people's, and confirms that first.
+  const drafts = sheet.rows.flatMap((r) => (r.result?.status === "DRAFT" ? [r.result] : []));
+  const sendable = drafts.filter((r) => r.submittable);
+  const staying = drafts.filter((r) => !r.submittable);
+  const ofOthers = sendable.filter((r) => r.enteredBy !== null);
   const totalOf = (cells: string[]) => (cells.some((c) => c.trim() === "") ? null : cells.reduce((sum, c) => sum + Number(c), 0));
 
   async function save() {
@@ -196,15 +211,18 @@ function SheetEditor({
     await onChanged(`Saved the marks of ${results.length} pupil${results.length === 1 ? "" : "s"}.`);
   }
 
+  const send = () => sendJson(`${base}/transition`, "POST", { resultIds: sendable.map((r) => r.id), toStatus: "SUBMITTED" });
+  const sentText = `Sent ${sendable.length} saved mark${sendable.length === 1 ? "" : "s"} for review.`;
+
   async function submit() {
-    const ids = drafts.map((r) => r.result!.id);
-    if (ids.length === 0) return;
-    setSaving(true);
+    if (sendable.length === 0) return;
     setNotice(null);
-    const answer = await sendJson(`${base}/transition`, "POST", { resultIds: ids, toStatus: "SUBMITTED" });
+    if (ofOthers.length > 0) return confirming.show(true);
+    setSaving(true);
+    const answer = await send();
     setSaving(false);
     if (!answer.ok) return setNotice({ variant: "error", text: failureText(answer.status, answer.message) });
-    await onChanged(`Sent ${ids.length} saved mark${ids.length === 1 ? "" : "s"} for review.`);
+    await onChanged(sentText);
   }
 
   return (
@@ -292,7 +310,12 @@ function SheetEditor({
                     <td className="px-3 py-3 text-fg-2">{row.result?.gradeLetter ?? "-"}</td>
                     <td className="px-3 py-3">
                       {row.result ? (
-                        <StatusPill tone={statusTone(row.result.status)}>{STATUS_LABEL[row.result.status]}</StatusPill>
+                        <>
+                          <StatusPill tone={statusTone(row.result.status)}>{STATUS_LABEL[row.result.status]}</StatusPill>
+                          {row.result.enteredBy && (
+                            <span className="mt-1 block text-xs text-fg-muted">Entered by {row.result.enteredBy}</span>
+                          )}
+                        </>
                       ) : (
                         <span className="text-xs text-fg-muted">Not entered</span>
                       )}
@@ -309,15 +332,41 @@ function SheetEditor({
           <Button onClick={() => void save()} loading={saving} disabled={dirty.length === 0 || Object.keys(rowProblems).length > 0}>
             Save marks
           </Button>
-          <Button variant="secondary" onClick={() => void submit()} disabled={saving || drafts.length === 0 || dirty.length > 0}>
-            Send {drafts.length} saved for review
+          <Button variant="secondary" onClick={() => void submit()} disabled={saving || sendable.length === 0 || dirty.length > 0}>
+            Send {sendable.length} saved for review
           </Button>
           {dirty.length > 0 && (
             <p className="text-sm text-fg-muted">
               {dirty.length} pupil{dirty.length === 1 ? " has" : "s have"} unsaved marks. Save before sending for review.
             </p>
           )}
+          {staying.length > 0 && (
+            <p className="basis-full text-sm text-fg-muted">
+              {staying.length === 1 ? "1 draft stays: it was" : `${staying.length} drafts stay: they were`} entered by {whose(staying)}, who
+              sends {staying.length === 1 ? "it" : "them"} for review. The school administrator can too.
+            </p>
+          )}
         </div>
+      )}
+      {confirming.n > 0 && (
+        <ConfirmDialog
+          key={`send-${confirming.n}`}
+          open={confirming.open}
+          onClose={confirming.hide}
+          title={`Send ${sendable.length} saved mark${sendable.length === 1 ? "" : "s"} for review?`}
+          confirmLabel="Send for review"
+          pendingLabel="Sending…"
+          onConfirm={send}
+          onDone={() => {
+            flushSync(confirming.hide);
+            void onChanged(sentText);
+          }}
+        >
+          <p>
+            {ofOthers.length} of {sendable.length} {ofOthers.length === 1 ? "was" : "were"} entered by {whose(ofOthers)}. Once sent, a mark
+            can&apos;t be changed unless it is sent back.
+          </p>
+        </ConfirmDialog>
       )}
       {!readOnly && sheet.rows.length > 0 && (
         <MarkImport
