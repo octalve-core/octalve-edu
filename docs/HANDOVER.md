@@ -184,6 +184,18 @@ A roll that was a mistake can be taken back as a whole. **What exists:** `POST /
 - **Rules that apply to new code:** a pupil-selecting query that must see "everyone placed" says what it does with a CANCELLED enrolment (the existing ones select by ACTIVE and are unaffected); a thing that records an undo is append-only and its test-cleanup entry goes in `PROGRAM_TABLES` (`tests/support/db.ts`) before the table it points at; the shared `Dialog` reports EVERY close through `onClose`, including the one a change of step causes, so a multi-step dialog guards its `onClose` by the step.
 - **Open:** no undo of one pupil (move the pupil with the people screens); a roll that has been used is refused until the school resolves why (the refusal names it); an undo and a roll of the same class at the same moment serialise on the same enrolment locks but that pair is not tested.
 
+### 6.50 Nineteen open rows of the register, fixed together (task 0093, 2026-12-23) - on `claude/octalve-faults-more`, NOT pushed, NOT merged
+
+The branch is on top of `claude/octalve-faults-integration` (6.49), so it cannot merge before it. It takes the open rows that have one reasonable answer: ISS-0050, 0051, 0052, 0054, 0056, 0057, 0058, 0059, 0060, 0061, 0062, 0066, 0068, 0071, 0072, 0073, 0075, 0082 and the first part of 0078. Task file: `docs/tasks/0093-open-problems-second-batch.md`.
+
+**Behaviour that changes (for the maintainer to confirm):** marks of a closed or archived session can no longer be saved; a pupil or guardian reads only their own classes' lessons through the timetable API; staff with a campus read their campus's, the whole school's and their own lessons; a class broadcast reaches nobody while no session is running; quick notes kept before this change are removed.
+
+**Rules this adds for new code:** a write of the timetable takes `lockTimetable` first; a payment gateway is never called inside a database transaction; a list that shows one class per pupil asks for the current places (`?current=true`), not one session.
+
+**Test state:** production build and type check clean, lint without errors, the file catalog complete. The whole suite in four lanes: 4800 passed, 3 failed, 57 skipped (87 minutes). The three failures were faults in the set-up of two test files (a removal that the application's database role may not make, and an older timetable test whose pupil was in no class); both were corrected and pass on the same build, 30 tests between them, and the whole suite was not run again for these test-only changes. The new tests were run against the build without the fixes and failed there. ISS-0075 has no test. `pnpm format:check` reports two files that these branches do not touch and that already fail on `dev`.
+
+**Still open:** ISS-0053, 0063, 0067 and 0077 need the maintainer's choice; ISS-0055, 0064, 0065, 0069, 0070, 0074, 0076, 0079, 0080 and the rest of 0078 are product gaps or larger changes.
+
 ### 6.49 Faults found while planning the port from AlEemaan, fixed on 14 local branches (tasks 0078 to 0092, 2026-12-23) - NOT pushed, NOT merged
 
 Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/octalve-faults-integration` holds all of them and these docs, merged as they were tested. Read this before changing coursework, e-mail, invoices, attendance, the timetable, guardians, results, notices or the Quick Tools: the fix may already be on a branch.

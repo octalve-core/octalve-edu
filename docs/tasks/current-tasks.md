@@ -990,3 +990,17 @@
 - [x] An expiry day counts whole, and a notice a person may not read is answered like one that does not exist
 - [x] Tests: new `api/announcements-audience` (11), `unit/announcements-rules` extended; 9 of the API tests fail on the old code, 2 are controls; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
 - [ ] Not done: who may address which audience (a choice for the maintainer)
+
+## TASK-0093: Nineteen open problems from the register, fixed together
+
+[Task file](0093-open-problems-second-batch.md). The open rows of 2026-12-23 that needed no decision (`docs/HANDOVER.md` 6.50). Built on `claude/octalve-faults-more`, on top of the first batch; not pushed or merged. No migration.
+
+- [x] A suspended or terminated staff record gets no sign-in, and an expelled pupil is not enrolled by the ordinary button
+- [x] The student list shows each pupil's class now, on their own campus's calendar
+- [x] Marks of a closed session stay as they are, two status changes at once cannot both apply, and the results screens show what is saved and why it came back
+- [x] The timetable cannot be double-booked by two saves, is read within the reader's campus or classes, and draws weekend lessons
+- [x] The payment gateway is asked with no invoice locked; retrying a message needs no Redis; a class broadcast reaches the pupils in the class now
+- [x] Smaller faults: quick notes per person, a refused picture is logged, two screens say why something cannot be done, a notice cannot cross campuses
+- [x] Tests: the whole suite in four lanes: 4800 passed, 3 failed, 57 skipped; the three failures were faults in the set-up of two test files, corrected and passing on the same build; the new tests fail on the build without the fixes. Type check and lint without errors
+- [ ] Not done: the rows that need the maintainer's choice (ISS-0053, 0063, 0067, 0077) and the product gaps and larger changes (ISS-0055, 0064, 0065, 0069, 0070, 0074, 0076, 0079, 0080)
+

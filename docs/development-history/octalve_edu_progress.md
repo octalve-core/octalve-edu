@@ -412,6 +412,12 @@ Record: `docs/tasks/0025-forms-screens.md` (section 5 has what ran and what was 
 ## The sidebar in sections (2026-11-03) - task 0026
 Record: `docs/tasks/0026-sidebar-sections.md` (section 7 has what ran and what was not run), `docs/HANDOVER.md` section 6.07. The desktop sidebar was one flat list. It is now in foldable sections (Administration, Learning; the Platform link alone at the end), the whole sidebar folds to a rail of icons with a round arrow on its right edge and opens over the page while an icon is hovered or focused (hovering the arrow does nothing, a finger never opens it), the school switcher keeps its height in the rail so nothing jumps, the signed-in person is pinned at the foot, and the phone's More sheet has the same headings. The two choices (folded to a rail; which sections are folded) are cookies read in the `(app)` layout, like the theme. No migration. Merged into `dev` as PR #88 (`e5549fc`, 2026-11-03). The same change in AlEemaan is its task 0042.
 
+## Open rows of the issues register, second batch (2026-12-23) - task 0093, one local branch, not pushed
+
+Record: `docs/HANDOVER.md` section 6.50 and the task file. Nineteen rows that needed no decision are fixed on `claude/octalve-faults-more`, on top of the first batch. Full suite on the branch: 4800 passed, 3 failed (test set-up faults, corrected and passing on the same build), 57 skipped.
+
+**Next action:** the maintainer says whether to push and open pull requests, confirms the behaviour changes, and decides ISS-0053, 0063, 0067 and 0077.
+
 ## Faults found while planning the port from AlEemaan (2026-12-23) - tasks 0078 to 0092, on 14 local branches, not pushed
 
 Record: `docs/HANDOVER.md` section 6.49 and the task files. Reading AlEemaan's updates against this code turned up faults here: who may change, read or see things across campuses, roles and audiences; money changed by two requests at once; e-mail text drawn as markup; and several smaller ones. They are fixed on 14 branches off `dev`. Test state: one full run of every Playwright project on the combined branches, 4768 passed, 6 failed, 57 skipped (five failures were mistakes in tests, since corrected; the sixth was timing and passed on its own).
