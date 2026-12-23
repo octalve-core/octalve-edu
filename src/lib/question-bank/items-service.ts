@@ -1,6 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import type { Tx } from "@/lib/tenant/for-tenant";
+import { findQuizQuestion } from "@/lib/lms/facts";
+import { prepareOfferBackPayload } from "@/lib/question-bank/assessments";
 import { parseItem, type StoredItem } from "@/lib/question-bank/item-input";
 import { writeBankAudit } from "@/lib/question-bank/audit";
 import { effectiveSettingsIn } from "@/lib/question-bank/settings-service";
@@ -309,8 +311,7 @@ export async function listItems(
   });
 }
 
-import { prepareOfferBackPayload } from "@/lib/question-bank/assessments";
-
+/// Offers a question of a quiz to the bank as a NEW question, waiting for review like any other: nobody has decided on it yet, so no decision is recorded.
 export async function offerBackItem(
   tenant: TenantCtx,
   input: {
@@ -333,9 +334,13 @@ export async function offerBackItem(
       return fail(403, "FORBIDDEN", ACCESS_OFF);
     }
 
-    const qq = await tx.quizQuestion.findFirst({
-      where: { tenantId, id: input.quizQuestionId },
-    });
+    // the copy comes back with its answer, so only a question the person may read on the quiz itself can be offered
+    const qq = await findQuizQuestion(
+      tx,
+      tenantId,
+      { userId: input.userId, role: tenant.role, campusId: tenant.campusId },
+      input.quizQuestionId,
+    );
     if (!qq) return NOT_FOUND;
 
     const payload = prepareOfferBackPayload(qq, {
@@ -370,16 +375,6 @@ export async function offerBackItem(
         actorUserId: viewer.userId,
       },
     });
-    await tx.questionBankReview.create({
-      data: {
-        tenantId,
-        itemId: row.id,
-        version: 1,
-        reviewerId: viewer.userId,
-        outcome: "APPROVED",
-        reason: "Offered back from assessment question",
-      },
-    });
     await writeBankAudit(tx, {
       tenantId,
       campusId: row.campusId,
@@ -387,7 +382,7 @@ export async function offerBackItem(
       actorUserId: viewer.userId,
       entity: "ITEM",
       action: "ITEM_SUBMITTED",
-      newValue: { status: "APPROVED", version: 1, offeredBackFrom: qq.id },
+      newValue: { status: "PENDING", version: 1, offeredBackFrom: qq.id },
     });
     await refreshOverlap(tx, row);
 

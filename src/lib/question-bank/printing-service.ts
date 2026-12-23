@@ -1,5 +1,6 @@
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { PrintTargetKind, Role } from "@prisma/client";
+import { keepsQuestionsFrom } from "@/lib/lms/facts";
 import { effectiveSettingsIn } from "@/lib/question-bank/settings-service";
 import { loadViewer } from "@/lib/question-bank/viewer";
 import { mayReachCampus, staffMaySee, mayAccessForm } from "@/lib/question-bank/rules";
@@ -244,11 +245,12 @@ export async function printTarget(
       const quiz = await tx.quiz.findFirst({
         where: { id: params.targetId, tenantId: params.tenantId },
         include: {
-          classGroup: { select: { name: true } },
+          classGroup: { select: { name: true, campusId: true } },
           questions: { orderBy: { sortOrder: "asc" } },
         },
       });
-      if (!quiz || !mayReachCampus(viewer, quiz.campusId)) {
+      // a quiz belongs to its class's campus, also when the row itself names none
+      if (!quiz || !mayReachCampus(viewer, quiz.classGroup?.campusId ?? quiz.campusId)) {
         throw new PrintingServiceError("Quiz not found.", 404, "NOT_FOUND");
       }
 
@@ -271,6 +273,14 @@ export async function printTarget(
       );
       if (!access.allowed) {
         throw new PrintingServiceError(access.reason || "Access denied.", 403, "EXAM_WINDOW_RESTRICTION");
+      }
+      // Until the exam is over its questions are for whoever set it, on paper as on the screen. An exam approver and an administrator (`isApprover`) print the paper of an exam.
+      if (!isApprover && (await keepsQuestionsFrom(tx, params.tenantId, { userId: user.id, role: userRole }, quiz))) {
+        throw new PrintingServiceError(
+          "Until this exam is over, only the person who set it, an exam approver or an administrator may print it.",
+          403,
+          "EXAM_WINDOW_RESTRICTION",
+        );
       }
 
       docTitle = quiz.title;

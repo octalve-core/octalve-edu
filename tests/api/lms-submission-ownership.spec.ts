@@ -13,10 +13,12 @@ import {
   type TestUser,
 } from "../support/db";
 import { api, cookieHeader, loginAs } from "../support/http";
+import { teachesTheClassOf } from "../support/qbank-world";
 
 // Whose work a submission or a quiz attempt is. A STUDENT submits for their OWN student record: a `studentId` in the body that is not theirs is refused and nothing is
 // written. Staff who may submit on a student's behalf (ADMIN, CAMPUS_ADMIN, TEACHING_STAFF) name the student, who must exist in this school (and, for a campus
-// administrator, on their campus). A missing assignment, quiz or student is a 404, never a 500. Both routes: assignment submissions and quiz attempts.
+// administrator, on their campus; for a teacher, a pupil whose work they mark: the teacher here teaches Mathematics to every pupil named, and who else may is
+// lms-authority.spec.ts). A missing assignment, quiz or student is a 404, never a 500. Both routes: assignment submissions and quiz attempts.
 
 let a: TestTenant;
 let b: TestTenant;
@@ -103,6 +105,17 @@ test.beforeAll(async () => {
   recOtherSchool = await student({ tenantId: b.id });
 
   subjectId = (await db.subject.create({ data: { tenantId: a.id, name: "Mathematics", code: "MTH101" } })).id;
+  for (const [campusId, records] of [
+    [north, [rec1, rec2, recNorth]],
+    [south, [recSouth]],
+  ] as const)
+    await teachesTheClassOf(
+      a,
+      user.teacher,
+      subjectId,
+      campusId,
+      records.map((record) => record.id),
+    );
 });
 test.afterAll(async () => {
   await removeCreatedTenants();
