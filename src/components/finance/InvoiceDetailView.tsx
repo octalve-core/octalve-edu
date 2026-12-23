@@ -44,6 +44,8 @@ export interface InvoiceDetailData {
     channel?: string | null;
     paidAt?: string | null;
     receiptNo?: string | null;
+    /// The bank's or teller's own reference of a payment the bursary recorded.
+    metadata?: { reference?: string } | null;
     createdAt: string;
   }>;
   discounts: Array<{
@@ -563,7 +565,7 @@ export function InvoiceDetailView({
                         </td>
                         <td className="py-3 px-4 font-mono font-medium text-fg">{p.receiptNo || "—"}</td>
                         <td className="py-3 px-4 text-xs font-medium uppercase text-fg-muted">{p.channel || p.provider}</td>
-                        <td className="py-3 px-4 font-mono text-xs text-fg-muted">{p.providerRef}</td>
+                        <td className="py-3 px-4 font-mono text-xs text-fg-muted">{p.metadata?.reference || p.providerRef}</td>
                         <td className="py-3 px-4">
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold ${
@@ -686,6 +688,7 @@ export function InvoiceDetailView({
             label="Bank / Transaction Reference (Optional)"
             type="text"
             placeholder="e.g. GTB/TRF/98124012"
+            maxLength={100}
             value={manualRef}
             onChange={(e) => setManualRef(e.target.value)}
           />
