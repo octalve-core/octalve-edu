@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 // Sends a broadcast's waiting messages in the background (task 0058). The database holds the queue; this only asks the server, again and again, to send "the next batch" and shows how far it
 // got. It starts when a broadcast has just been queued, and when the Communication screen opens with messages due (a broadcast cut off by a closed tab or a lost connection). Two screens doing
 // it at once is safe: the server hands each row to one call only. Same hook as AlEemaan's (task 0063), for this app's routes, with the "will be tried again" count its senders have.
+// Quick Alert uses it too, held by the Quick Tools drawer; there only an alert just queued starts it (`resumeOnOpen: false`), so opening a screen does not.
 
 export type Progress = { total: number; done: number; sent: number; failed: number; retrying: number };
 export type PumpState =
@@ -49,14 +50,19 @@ async function dueCount(schoolCode: string): Promise<number> {
   }
 }
 
-export function useQueuePump(schoolCode: string) {
+export function useQueuePump(schoolCode: string, { resumeOnOpen = true }: { resumeOnOpen?: boolean } = {}) {
   const [state, setState] = useState<PumpState>({ phase: "idle" });
   const running = useRef(false);
+  /// More was queued while a call was under way: what that call says is left may not count it, so one more call is made.
+  const more = useRef(false);
   const schoolRef = useRef(schoolCode);
   const alive = useRef(true);
 
   const run = useCallback(async (start: Progress) => {
-    if (running.current) return;
+    if (running.current) {
+      more.current = true;
+      return;
+    }
     running.current = true;
     const school = schoolRef.current;
     const totals = { ...start };
@@ -65,6 +71,7 @@ export function useQueuePump(schoolCode: string) {
     let idle = 0;
     setState({ phase: "sending", ...totals });
     while (alive.current && schoolRef.current === school) {
+      more.current = false;
       const batch = await nextBatch(school);
       if (!alive.current || schoolRef.current !== school) break;
       if (!batch) {
@@ -83,7 +90,7 @@ export function useQueuePump(schoolCode: string) {
       totals.done += batch.claimed;
       totals.total = Math.max(totals.total, totals.done + batch.remaining);
       firstError = firstError ?? batch.firstError;
-      if (batch.remaining === 0) {
+      if (batch.remaining === 0 && !more.current) {
         setState({ phase: "done", firstError, ...totals });
         break;
       }
@@ -113,11 +120,11 @@ export function useQueuePump(schoolCode: string) {
     schoolRef.current = schoolCode;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a new school starts from nothing, then looks for what is due
     setState({ phase: "idle" });
-    void resume();
+    if (resumeOnOpen) void resume();
     return () => {
       alive.current = false;
     };
-  }, [schoolCode, resume]);
+  }, [schoolCode, resume, resumeOnOpen]);
 
   const dismiss = useCallback(() => setState({ phase: "idle" }), []);
   return { state, begin, resume, dismiss };

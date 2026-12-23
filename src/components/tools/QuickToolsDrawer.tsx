@@ -7,6 +7,7 @@ import { PaymentRecorderTool } from "./payments/PaymentRecorderTool";
 import { PaymentLinkTool } from "./payments/PaymentLinkTool";
 import { QuickBroadcastTool } from "./broadcast/QuickBroadcastTool";
 import { QuickNotesTool } from "./QuickNotesTool";
+import { useQueuePump } from "@/components/communication/useQueuePump";
 import { CalculatorIcon, ReceiptIcon, QrCodeIcon, MegaphoneIcon, FileTextIcon, XIcon } from "@/components/ui/icons";
 import type { QuickToolId } from "./types";
 
@@ -34,6 +35,9 @@ export function QuickToolsDrawer({ open, onClose, userRole, schoolCode, initialT
 
   const [selectedTool, setSelectedTool] = useState<QuickToolId | null>(null);
   const activeTool = selectedTool ?? resolvedInitialTool;
+
+  // Sends what Quick Alert queues. It lives here and not in the tool, so that closing the drawer or changing tool does not stop an alert half-way.
+  const pump = useQueuePump(schoolCode ?? "", { resumeOnOpen: false });
 
   const tools = [
     {
@@ -68,11 +72,11 @@ export function QuickToolsDrawer({ open, onClose, userRole, schoolCode, initialT
     },
   ].filter((t) => t.available);
 
-  // Close on Escape key
+  // Close on Escape key, unless a dialog is open over the drawer: then the key closes that dialog only
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
         onClose();
       }
     };
@@ -142,7 +146,9 @@ export function QuickToolsDrawer({ open, onClose, userRole, schoolCode, initialT
           {activeTool === "calculator" && <CalculatorTool />}
           {activeTool === "payment-recorder" && <PaymentRecorderTool schoolCode={schoolCode} />}
           {activeTool === "payment-link" && <PaymentLinkTool schoolCode={schoolCode} />}
-          {activeTool === "broadcast" && <QuickBroadcastTool schoolCode={schoolCode} />}
+          {activeTool === "broadcast" && (
+            <QuickBroadcastTool schoolCode={schoolCode} ownCampusOnly={userRole === Role.CAMPUS_ADMIN} pump={pump} />
+          )}
           {activeTool === "scratchpad" && <QuickNotesTool />}
         </div>
       </div>

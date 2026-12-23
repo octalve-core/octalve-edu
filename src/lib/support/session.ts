@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/db";
 import { forTenant, forUser } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
@@ -88,19 +89,22 @@ export async function openSupport(userId: string, sessionId: string, code: strin
     }),
   ]);
 
-  for (const admin of admins) {
-    if (admin.user?.email) {
-      await sendEmailQuietly(
-        supportOpenedNotice({
-          to: admin.user.email,
-          schoolName: school.name,
-          adminName: platformAdmin?.name ?? null,
-          areas: view.areas,
-          endsAt: view.endsAt,
-        }),
-      );
+  // After the response, like every account e-mail: the sender may pause and try again (lib/email/transport.ts).
+  after(async () => {
+    for (const admin of admins) {
+      if (admin.user?.email) {
+        await sendEmailQuietly(
+          supportOpenedNotice({
+            to: admin.user.email,
+            schoolName: school.name,
+            adminName: platformAdmin?.name ?? null,
+            areas: view.areas,
+            endsAt: view.endsAt,
+          }),
+        );
+      }
     }
-  }
+  });
 
   return { ok: true, view, school: { code: school.code, name: school.name } };
 }

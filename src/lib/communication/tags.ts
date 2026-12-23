@@ -28,7 +28,8 @@ export function tagsFor(audienceRole: string): BroadcastTag[] {
   return BROADCAST_TAGS.filter((tag) => groups.every((group) => tag.groups.includes(group)));
 }
 
-const TOKEN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g; // the same shape `interpolateTokens` replaces
+/// A tag as it is written in a text: the same shape `interpolateTokens` replaces.
+export const TOKEN = /\{\{\s*([a-zA-Z0-9_]+)\s*\}\}/g;
 
 /// The names of the tags a text holds, once each, in the order they first appear.
 export function tagsIn(text: string | null | undefined): string[] {

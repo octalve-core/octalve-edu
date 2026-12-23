@@ -1,5 +1,5 @@
 import { NotificationChannel, NotificationDispatchStatus } from "@prisma/client";
-import { forTenant } from "../tenant/for-tenant";
+import { forTenant, type Tx } from "../tenant/for-tenant";
 import { trustedTenantId } from "../tenant/verified-tenant";
 
 export interface EnqueueDispatchParams {
@@ -29,15 +29,16 @@ export interface EnqueueDispatchResult {
  * sends them (lib/queue/dispatch-drain.ts). It used to push a BullMQ job to Redis as well; nothing took that job off, and where no Redis was reachable the push threw AFTER the row was written, so a
  * broadcast failed half-way with some messages queued. The BullMQ definitions and the worker stay in the tree for option B (a worker host); this function does not use them.
  * Uses forTenant to respect multi-tenant RLS.
+ * `within` is the school's transaction of the change the message is about: the row then exists only if that change is kept. Without it the row is written in a transaction of its own.
  */
-export async function enqueueNotificationDispatch(params: EnqueueDispatchParams): Promise<EnqueueDispatchResult> {
+export async function enqueueNotificationDispatch(params: EnqueueDispatchParams, within?: Tx): Promise<EnqueueDispatchResult> {
   const { tenantId, channel, recipientAddress, recipientUserId, templateId, subject, body, metadata } = params;
 
   const verifiedTenant = trustedTenantId(tenantId);
 
   // Create the dispatch row under tenant context
-  const dispatch = await forTenant(verifiedTenant).transaction(async (tx) => {
-    return tx.notificationDispatch.create({
+  const write = (tx: Tx) =>
+    tx.notificationDispatch.create({
       data: {
         tenantId,
         channel,
@@ -50,7 +51,7 @@ export async function enqueueNotificationDispatch(params: EnqueueDispatchParams)
         status: NotificationDispatchStatus.QUEUED,
       },
     });
-  });
+  const dispatch = within ? await write(within) : await forTenant(verifiedTenant).transaction(write);
 
   return {
     dispatchId: dispatch.id,

@@ -10,6 +10,7 @@ import { EyeIcon, PencilIcon } from "@/components/ui/icons";
 import { useApi } from "@/components/academics/useApi";
 import { reasonOf, sendJson } from "@/components/auth/postJson";
 import type { TemplateListItem } from "@/lib/communication/service";
+import { TOKEN, tagsIn } from "@/lib/communication/tags";
 
 interface TemplatesManagerProps {
   schoolCode: string;
@@ -21,9 +22,13 @@ const SAMPLE_DATA: Record<string, string> = {
   term_name: "First Term 2026/2027",
   date: "16 Oct 2026",
   school_name: "Octalve Academy",
-  magic_link: "https://octalve.school/verify/magic-token-demo",
   invoice_number: "INV-2026-0012",
   amount_formatted: "₦85,000.00",
+  invoice_amount: "₦85,000.00",
+  balance_due: "₦35,000.00",
+  due_date: "30 Oct 2026",
+  announcement_title: "Mid-term break",
+  announcement_body: "School closes on Friday at noon and opens again on Tuesday.",
 };
 
 export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
@@ -87,17 +92,19 @@ export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
     await reload(true);
   };
 
+  // What the message would read like, with samples: a placeholder that is not filled in for this template is left out, as it is when it is sent.
   const renderSimulatedPreview = (t: TemplateListItem) => {
-    let bodyText = t.bodyTemplate;
-    let subjText = t.subjectTemplate || "";
-
-    for (const [key, val] of Object.entries(SAMPLE_DATA)) {
-      bodyText = bodyText.replaceAll(`{{${key}}}`, val);
-      subjText = subjText.replaceAll(`{{${key}}}`, val);
-    }
-
-    return { subject: subjText, body: bodyText };
+    const fill = (text: string) =>
+      text.replace(TOKEN, (tag: string, name: string) => (t.variables.includes(name) ? (SAMPLE_DATA[name] ?? tag) : ""));
+    return { subject: fill(t.subjectTemplate ?? ""), body: fill(t.bodyTemplate) };
   };
+
+  // The placeholders in the text being edited that this template cannot fill in.
+  const leftOut = editingTemplate
+    ? tagsIn(`${editingTemplate.channel === NotificationChannel.EMAIL ? editSubject : ""} ${editBody}`).filter(
+        (name) => !editingTemplate.variables.includes(name),
+      )
+    : [];
 
   return (
     <div className="space-y-6">
@@ -231,6 +238,10 @@ export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
         )}
 
         <div className="space-y-4 py-2">
+          {editingTemplate && !editingTemplate.sentAutomatically && (
+            <p className="text-xs text-fg-muted">No message is sent from this template yet, so a change here reaches nobody.</p>
+          )}
+
           <TextField label="Template Name" value={editName} onChange={(e) => setEditName(e.target.value)} required />
 
           {editingTemplate?.channel === NotificationChannel.EMAIL && (
@@ -266,7 +277,14 @@ export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
                   </button>
                 ))}
               </div>
+              <p className="mt-1.5 text-xs text-fg-muted">Only these are filled in. Any other placeholder is left out of the message.</p>
             </div>
+          )}
+
+          {leftOut.length > 0 && (
+            <p className="text-xs font-medium text-warn-fg">
+              {`Left out of the message, because nothing fills it in here: ${leftOut.map((name) => `{{${name}}}`).join(", ")}. Check that the words around it still read well.`}
+            </p>
           )}
 
           <div className="flex justify-end gap-2 border-t border-line pt-3">
@@ -299,10 +317,7 @@ export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
                 <div className="border-b border-line pb-2 font-medium text-fg">
                   Subject: {renderSimulatedPreview(previewTemplate).subject}
                 </div>
-                <div
-                  className="mt-3 whitespace-pre-wrap text-fg"
-                  dangerouslySetInnerHTML={{ __html: renderSimulatedPreview(previewTemplate).body }}
-                />
+                <p className="mt-3 break-words whitespace-pre-wrap text-fg">{renderSimulatedPreview(previewTemplate).body}</p>
               </div>
             ) : (
               <div className="rounded-2xl border-2 border-line bg-canvas p-4">

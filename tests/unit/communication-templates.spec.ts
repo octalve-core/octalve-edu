@@ -1,8 +1,8 @@
 import "../support/env";
 import { NotificationChannel } from "@prisma/client";
 import { test, expect } from "@playwright/test";
+import { escapeHtml, renderEmailHtml } from "@/lib/email/render";
 import {
-  escapeHtml,
   extractTemplateVariables,
   validateTemplateVariables,
   interpolateTokens,
@@ -21,7 +21,7 @@ test.describe("Communication Template Engine (Unit)", () => {
   test("escapeHtml escapes HTML dangerous characters", () => {
     const raw = `<script>alert('xss') & "test"</script>`;
     const escaped = escapeHtml(raw);
-    expect(escaped).toBe("&lt;script&gt;alert(&#039;xss&#039;) &amp; &quot;test&quot;&lt;/script&gt;");
+    expect(escaped).toBe("&lt;script&gt;alert(&#39;xss&#39;) &amp; &quot;test&quot;&lt;/script&gt;");
   });
 
   test("extractTemplateVariables extracts unique tokens ignoring whitespace", () => {
@@ -50,9 +50,9 @@ test.describe("Communication Template Engine (Unit)", () => {
     expect(validRes.missing).toEqual([]);
   });
 
-  test("interpolateTokens escapes HTML in EMAIL channel to prevent XSS", () => {
-    const template = "<p>Notice for {{student_name}} in {{school_name}}</p>";
-    const rendered = interpolateTokens(
+  test("an EMAIL keeps values as typed in its words, and its drawn page shows them as words", () => {
+    const template = "Notice for {{student_name}} in {{school_name}}";
+    const text = interpolateTokens(
       template,
       {
         student_name: "<img src=x onerror=alert(1)>",
@@ -60,10 +60,12 @@ test.describe("Communication Template Engine (Unit)", () => {
       },
       NotificationChannel.EMAIL,
     );
+    expect(text).toBe("Notice for <img src=x onerror=alert(1)> in Al-Eemaan & Sons");
 
-    expect(rendered).toContain("&lt;img src=x onerror=alert(1)&gt;");
-    expect(rendered).toContain("Al-Eemaan &amp; Sons");
-    expect(rendered).not.toContain("<img src=x");
+    const page = renderEmailHtml({ subject: "Notice", text });
+    expect(page).toContain("&lt;img src=x onerror=alert(1)&gt;");
+    expect(page).toContain("Al-Eemaan &amp; Sons");
+    expect(page).not.toContain("<img src=x");
   });
 
   test("interpolateTokens handles SMS channel and strips control characters", () => {
