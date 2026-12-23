@@ -51,10 +51,8 @@ export function TimetableCanvas({ schoolCode, slots, classArms, subjects, teache
     return true;
   });
 
-  // Group filtered slots by day (1 to 5 weekdays or 1 to 6)
-  const daysToShow = [1, 2, 3, 4, 5]; // Mon to Fri default
-  const hasWeekend = filteredSlots.some((s) => s.dayOfWeek === 6 || s.dayOfWeek === 7);
-  const activeDays = hasWeekend ? [1, 2, 3, 4, 5, 6] : daysToShow;
+  // Monday to Friday, and Saturday or Sunday when a lesson is there
+  const activeDays = [1, 2, 3, 4, 5, ...[6, 7].filter((day) => filteredSlots.some((s) => s.dayOfWeek === day))];
 
   const handleOpenAdd = (day?: number) => {
     if (readOnly) return;

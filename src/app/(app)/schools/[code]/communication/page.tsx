@@ -57,6 +57,7 @@ export default async function CommunicationPage({ params }: { params: Promise<{ 
           campuses={campuses}
           classArms={classArms}
           ownCampusOnly={tenant.role === "CAMPUS_ADMIN"}
+          canEditTemplates={tenant.role === "ADMIN"}
         />
       </fieldset>
     </div>

@@ -2,7 +2,7 @@ import "../support/env";
 import { test, expect } from "@playwright/test";
 import { NotificationChannel, Role } from "@prisma/client";
 import { SAAS_URL } from "../support/env";
-import { addMembership, createTenant, createUser, removeCreatedTenants, seedInstance, type TestTenant } from "../support/db";
+import { addMembership, createTenant, createUser, removeCreatedTenants, seedInstance, type TestTenant, db } from "../support/db";
 import { api, cookieHeader, loginAs } from "../support/http";
 import { forTenant } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
@@ -152,6 +152,34 @@ test.describe("the tags of a broadcast are filled in, per recipient", () => {
     expect(rowFor(rows, "08010000001").body).toBe("Amina Bello is in Year 1 A.");
     expect(rowFor(rows, "08010000005").body).toBe("Sean O'Neil is in Year 1 A.");
     expect(rows.map((r) => r.recipientAddress)).toEqual(["08010000001", "08010000005"]);
+  });
+
+  test("a class arm does not reach the family of a pupil whose enrolment there is from a session that has closed", async () => {
+    const made = await forTenant(trustedTenantId(school.id)).transaction(async (tx) => {
+      const closed = await tx.academicSession.findFirstOrThrow({ where: { tenantId: school.id, status: "CLOSED" } });
+      const pupil = await tx.studentRecord.create({
+        data: { tenantId: school.id, admissionNo: "ADM/TAGS/6", firstName: "Bola", lastName: "Past", dateOfBirth: day("2014-05-15") },
+      });
+      const guardian = await tx.guardianRecord.create({
+        data: { tenantId: school.id, firstName: "Past", lastName: "Parent", phone: "08010000006" },
+      });
+      await tx.guardianLink.create({
+        data: { tenantId: school.id, studentId: pupil.id, guardianId: guardian.id, relationship: "FATHER", status: "APPROVED" },
+      });
+      // never closed off: the row still says ACTIVE, in last year's session
+      await tx.studentEnrollment.create({
+        data: { tenantId: school.id, studentId: pupil.id, sessionId: closed.id, classArmId: year1A, status: "ACTIVE" },
+      });
+      return { pupil: pupil.id, guardian: guardian.id };
+    });
+    const res = await broadcast({ channel: NotificationChannel.SMS, audienceRole: "GUARDIAN", classArmId: year1A, body: "Class news." });
+    expect(res.status).toBe(201);
+    expect((await queued()).map((row) => row.recipientAddress)).toEqual(["08010000001", "08010000005"]);
+    // taken out again for the tests after this one, by the database's owner: the app's own role archives a guardian and does not delete one
+    await db.studentEnrollment.deleteMany({ where: { studentId: made.pupil } });
+    await db.guardianLink.deleteMany({ where: { studentId: made.pupil } });
+    await db.guardianRecord.delete({ where: { id: made.guardian } });
+    await db.studentRecord.delete({ where: { id: made.pupil } });
   });
 
   test("the subject is filled in too, and for Email the queued words are the values as typed", async () => {

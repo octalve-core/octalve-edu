@@ -215,3 +215,25 @@ test.describe("what a discount and a recorded payment leave behind", () => {
     expect(staff).toContain("TRF-000078");
   });
 });
+
+test("the gateway is asked with the invoice free, and a gateway that fails leaves no pending payment behind", async () => {
+  const invoice = await invoiceIn(school);
+  const original = mockPaystack.initializePayment.bind(mockPaystack);
+  let free = false;
+  mockPaystack.initializePayment = async () => {
+    // another change of the same invoice must not have to wait for the gateway
+    await db.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '2s'`);
+      await tx.$queryRaw`SELECT "id" FROM "Invoice" WHERE "id" = ${invoice.id} FOR UPDATE`;
+    });
+    free = true;
+    throw new Error("the gateway is down");
+  };
+  try {
+    await expect(initializePayment(trustedTenantId(school.id), invoice.id, parent.email, 10000)).rejects.toThrow("the gateway is down");
+  } finally {
+    mockPaystack.initializePayment = original;
+  }
+  expect(free).toBe(true);
+  expect(await db.payment.count({ where: { invoiceId: invoice.id } })).toBe(0);
+});

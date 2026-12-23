@@ -294,3 +294,24 @@ test.describe("dates", () => {
     expect(cleared.json.data.expiresAt).toBeNull();
   });
 });
+
+test.describe("a campus and a class", () => {
+  const write = (body: Record<string, unknown>) =>
+    api(base(), as("admin", { method: "POST", body: { title: uniq("Placed "), body: "A placed notice.", ...body } }));
+  const change = (id: string, body: object) => api(`${base()}/${id}`, as("admin", { method: "PATCH", body }));
+
+  test("a notice cannot name a campus and a class of another campus, when writing or changing it", async () => {
+    const crossed = await write({ campusId: south, classArmId: arm.a });
+    expect(crossed.status).toBe(400);
+    expect(crossed.json.error.message).toBe("That class is at another campus than the one chosen.");
+
+    const made = await write({ campusId: north, classArmId: arm.a, status: AnnouncementStatus.DRAFT });
+    expect(made.status).toBe(201);
+    const id = made.json.data.id as string;
+    expect((await change(id, { classArmId: arm.b })).status).toBe(400);
+    expect((await change(id, { campusId: south })).status).toBe(400);
+    expect((await db.announcement.findUniqueOrThrow({ where: { id } })).classArmId).toBe(arm.a);
+    expect((await change(id, { campusId: south, classArmId: arm.b })).status).toBe(200);
+    await db.announcement.delete({ where: { id } });
+  });
+});

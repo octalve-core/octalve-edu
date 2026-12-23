@@ -2,7 +2,6 @@ import { NotificationChannel, NotificationDispatchStatus, Prisma, type Notificat
 import { forTenant } from "../tenant/for-tenant";
 import { trustedTenantId } from "../tenant/verified-tenant";
 import { currentPlaces, openSessions } from "../academics/current-session";
-import { getNotificationDispatchQueue, type NotificationDispatchJobData } from "../queue/definitions";
 import { enqueueBulkNotificationDispatches, type EnqueueDispatchParams } from "../queue/dispatch-service";
 import { readSchoolTimeZone } from "../school-settings/read";
 import { ensureSystemTemplates, interpolateSubject, interpolateTokens, isSentAutomatically, placeholdersOf } from "./templates";
@@ -220,42 +219,15 @@ export async function listDispatches(tenantId: string, query: QueryDispatchesInp
  * Retries a failed notification dispatch of the caller's scope: a message outside it answers as an unknown id does.
  */
 export async function retryDispatch(tenantId: string, dispatchId: string, scope: DispatchScope): Promise<boolean> {
-  const verifiedTenant = trustedTenantId(tenantId);
-  return forTenant(verifiedTenant).transaction(async (tx) => {
-    const dispatch = await tx.notificationDispatch.findFirst({
-      where: { tenantId, id: dispatchId, ...inScope(scope) },
-    });
-
-    if (!dispatch || dispatch.status !== NotificationDispatchStatus.FAILED) {
-      return false;
-    }
-
-    const updated = await tx.notificationDispatch.update({
-      where: { tenantId_id: { tenantId, id: dispatchId } },
-      data: {
-        status: NotificationDispatchStatus.QUEUED,
-        lastError: null,
-      },
-    });
-
-    const jobData: NotificationDispatchJobData = {
-      dispatchId: updated.id,
-      tenantId,
-      channel: updated.channel,
-      recipientAddress: updated.recipientAddress,
-      recipientUserId: updated.recipientUserId,
-      subject: updated.subject ?? undefined,
-      body: updated.body,
-      metadata: (updated.metadata as Record<string, unknown>) ?? undefined,
-    };
-
-    const queue = getNotificationDispatchQueue();
-    await queue.add(`retry:${updated.channel}:${updated.id}:${Date.now()}`, jobData, {
-      priority: 2,
-    });
-
-    return true;
-  });
+  // The row is the queue (lib/queue/dispatch-service.ts), so making it QUEUED again is the whole retry: there is nothing else to reach. Only a FAILED row changes, in one statement,
+  // so a retry asked for twice queues the message once.
+  const changed = await forTenant(trustedTenantId(tenantId)).transaction((tx) =>
+    tx.notificationDispatch.updateMany({
+      where: { tenantId, id: dispatchId, status: NotificationDispatchStatus.FAILED, ...inScope(scope) },
+      data: { status: NotificationDispatchStatus.QUEUED, lastError: null },
+    }),
+  );
+  return changed.count === 1;
 }
 
 interface TargetRecipient {
@@ -294,8 +266,14 @@ export async function createBroadcast(
       let armStudentIds: string[] | null = null;
 
       if (input.classArmId) {
+        // the class as it is now: each pupil's place in the current session of their campus, so families of past years' pupils are not written to
         const enrolments = await tx.studentEnrollment.findMany({
-          where: { tenantId, classArmId: input.classArmId, status: "ACTIVE" },
+          where: {
+            tenantId,
+            classArmId: input.classArmId,
+            ...currentPlaces(await openSessions(tx, tenantId)),
+            student: { archivedAt: null },
+          },
           select: { studentId: true },
         });
         const studentIds = enrolments.map((e) => e.studentId);

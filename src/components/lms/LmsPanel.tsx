@@ -547,6 +547,11 @@ export function LmsPanel({
       >
         <form onSubmit={handleCreateAssignment} className="space-y-4">
           {createError && <Alert variant="error">{createError}</Alert>}
+          {subjects.length === 0 && (
+            <Alert variant="info">
+              This school has no subjects yet, and an assignment needs one. A school administrator adds them under Academics.
+            </Alert>
+          )}
           <div>
             <label htmlFor="assignment-title" className="text-xs font-semibold text-fg">
               Title
@@ -648,7 +653,7 @@ export function LmsPanel({
             <Button variant="ghost" type="button" onClick={() => setIsAssignmentModalOpen(false)}>
               Cancel
             </Button>
-            <Button variant="primary" type="submit" disabled={isPending}>
+            <Button variant="primary" type="submit" disabled={isPending || subjects.length === 0}>
               Publish Assignment
             </Button>
           </div>

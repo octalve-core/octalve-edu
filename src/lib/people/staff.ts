@@ -571,6 +571,11 @@ export async function linkAccount(
       if (record.archivedAt) return refuse("ARCHIVED");
       if (record.userId) return refuse("ALREADY_LINKED_ACCOUNT");
       await lockStaff(tx, tenantId);
+      // A suspended or terminated person is given no way in. The lock is the one a standing change takes for a record with no sign-in.
+      await tx.$queryRaw`SELECT "id" FROM "StaffRecord" WHERE "tenantId" = ${tenantId} AND "id" = ${staffId} FOR UPDATE`;
+      const stored = await tx.staffRecord.findUniqueOrThrow({ where: { id: staffId }, select: { standing: true, standingUntil: true } });
+      const hold = staffHold(dayOf(now), null, stored);
+      if (hold) return refuse(hold);
       const member = await tx.tenantMembership.findFirst({
         where: {
           tenantId,
@@ -635,6 +640,8 @@ export async function staffInviteDetails(
     if (!record) return refuse("NOT_FOUND");
     if (record.archivedAt) return refuse("ARCHIVED");
     if (record.userId) return refuse("ALREADY_LINKED_ACCOUNT");
+    const hold = staffHold(dayOf(now), null, record);
+    if (hold) return refuse(hold);
     if (!record.email) return refuse("EMAIL_REQUIRED");
     return { ok: true, email: record.email, role: roleForCategory(record.category), campusId: record.campusId };
   });

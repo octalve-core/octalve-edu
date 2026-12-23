@@ -73,7 +73,9 @@ export type CreateInvitationResult =
         /// A campus administrator asked for an administrator-level role, another campus, or no campus (the whole school).
         | "ADMIN_ONLY"
         /// The role needs a campus (a campus administrator) and none was given.
-        | "CAMPUS_REQUIRED";
+        | "CAMPUS_REQUIRED"
+        /// The staff record the invitation is for is suspended or terminated (task 0028).
+        | StandingHold;
     };
 
 /// Invites `input.email` to the school. One live invitation per (school, address): an earlier open one is revoked (and audited)
@@ -110,9 +112,11 @@ export async function createInvitation(
     if (input.staffRecordId) {
       const record = await tx.staffRecord.findFirst({
         where: { id: input.staffRecordId, tenantId, archivedAt: null, userId: null },
-        select: { id: true },
+        select: { standing: true, standingUntil: true },
       });
       if (!record) return { ok: false, reason: "INVALID_STAFF_RECORD" };
+      const hold = staffHold(dayOf(new Date()), null, record);
+      if (hold) return { ok: false, reason: hold };
     }
 
     const member = await tx.tenantMembership.findFirst({
@@ -373,6 +377,16 @@ export async function acceptInvitation(input: AcceptInvitationInput): Promise<Ac
           orderBy: { createdAt: "desc" },
         });
         const hold = staffHold(dayOf(now), existing, record);
+        if (hold) throw new Abort(hold);
+      }
+      // The record this invitation is for holds its person back the same way, member already or not: the standing may have changed since the invitation was sent.
+      if (found.staffRecordId) {
+        await tx.$queryRaw`SELECT "id" FROM "StaffRecord" WHERE "tenantId" = ${found.tenantId} AND "id" = ${found.staffRecordId} FOR UPDATE`;
+        const invited = await tx.staffRecord.findFirst({
+          where: { id: found.staffRecordId, tenantId: found.tenantId },
+          select: { standing: true, standingUntil: true },
+        });
+        const hold = staffHold(dayOf(now), existing, invited);
         if (hold) throw new Abort(hold);
       }
 

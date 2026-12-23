@@ -2,6 +2,7 @@ import "../support/env";
 import { NotificationChannel, NotificationDispatchStatus } from "@prisma/client";
 import { test, expect } from "@playwright/test";
 import { createTenant, db, removeCreatedTenants, seedInstance, type TestTenant } from "../support/db";
+import { retryDispatch } from "@/lib/communication/service";
 import { enqueueNotificationDispatch } from "@/lib/queue/dispatch-service";
 
 // Task 0057: queuing a message writes its row and nothing else. It used to push a BullMQ job to Redis as well, and where no Redis is reachable (a Vercel deployment with no REDIS_URL, or a
@@ -43,6 +44,35 @@ test("queuing a message returns at once, with the row QUEUED, when no Redis can 
     expect(result.jobId).toBeUndefined();
     const row = await db.notificationDispatch.findUniqueOrThrow({ where: { id: result.dispatchId } });
     expect([row.status, row.attempts, row.body]).toEqual([NotificationDispatchStatus.QUEUED, 0, "No Redis needed"]);
+  } finally {
+    if (previous === undefined) delete process.env.REDIS_URL;
+    else process.env.REDIS_URL = previous;
+  }
+});
+
+test("retrying a failed message needs no Redis either, and queues it once", async () => {
+  test.setTimeout(30_000);
+  previous = process.env.REDIS_URL;
+  process.env.REDIS_URL = "redis://127.0.0.1:1";
+  try {
+    const failed = await db.notificationDispatch.create({
+      data: {
+        tenantId: school.id,
+        channel: NotificationChannel.SMS,
+        recipientAddress: "+2348011113333",
+        body: "Try me again",
+        status: NotificationDispatchStatus.FAILED,
+        attempts: 3,
+        lastError: "The provider refused it",
+      },
+    });
+    const deadline = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("retryDispatch did not return within 8 seconds (it is waiting for Redis)")), 8_000),
+    );
+    expect(await Promise.race([retryDispatch(school.id, failed.id, { kind: "school" }), deadline])).toBe(true);
+    const row = await db.notificationDispatch.findUniqueOrThrow({ where: { id: failed.id } });
+    expect([row.status, row.lastError, row.attempts]).toEqual([NotificationDispatchStatus.QUEUED, null, 3]);
+    expect(await retryDispatch(school.id, failed.id, { kind: "school" }), "it is no longer failed").toBe(false);
   } finally {
     if (previous === undefined) delete process.env.REDIS_URL;
     else process.env.REDIS_URL = previous;

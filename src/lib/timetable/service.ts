@@ -1,5 +1,6 @@
-import type { Prisma } from "@prisma/client";
-import { forTenant } from "@/lib/tenant/for-tenant";
+import { Role, type Prisma } from "@prisma/client";
+import { currentPlaces, openSessions } from "@/lib/academics/current-session";
+import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import {
   findSlotClashes,
@@ -100,12 +101,44 @@ function formatSlotDto(slot: SlotWithIncludes): TimetableSlotDto {
   };
 }
 
+/// Who is reading a timetable.
+export interface TimetableReader {
+  userId: string;
+  role: Role;
+  campusId: string | null;
+}
+
+/**
+ * The lessons a reader sees (task 0068's campus rule, applied to reading). A school administrator: all of them. Other staff: those of their own campus's class arms and of
+ * the whole school's, and their own lessons wherever they are; staff with no campus see every class, except a campus administrator, who then sees the whole school's only.
+ * A pupil and a guardian: the lessons of the class arms they, or their children, are in now.
+ */
+async function timetableReach(tx: Tx, tenantId: string, reader: TimetableReader): Promise<Prisma.TimetableSlotWhereInput> {
+  if (reader.role === Role.ADMIN) return {};
+  if (reader.role === Role.STUDENT || reader.role === Role.PARENT) {
+    const whose: Prisma.StudentRecordWhereInput =
+      reader.role === Role.STUDENT
+        ? { userId: reader.userId, archivedAt: null }
+        : { archivedAt: null, guardians: { some: { status: "APPROVED", guardian: { userId: reader.userId, archivedAt: null } } } };
+    const places = await tx.studentEnrollment.findMany({
+      where: { tenantId, AND: [currentPlaces(await openSessions(tx, tenantId)), { student: whose }] },
+      select: { classArmId: true },
+    });
+    return { classArmId: { in: places.map((place) => place.classArmId) } };
+  }
+  if (reader.campusId === null && reader.role !== Role.CAMPUS_ADMIN) return {};
+  const ofCampus = reader.campusId === null ? [{ campusId: null }] : [{ campusId: null }, { campusId: reader.campusId }];
+  return { OR: [{ classArm: { classGroup: { OR: ofCampus } } }, { staffRecord: { userId: reader.userId } }] };
+}
+
 /**
  * Queries timetable slots filtered by class arm, teacher, day of week, or room.
+ * With a `reader`, only the lessons that person sees; without one, the school's (the caller has its own reason to read them all).
  */
 export async function queryTimetableSlots(
   tenantId: string,
   query: QueryTimetableInput,
+  reader?: TimetableReader,
 ): Promise<{ slots: TimetableSlotDto[]; groupedByDay: Record<number, TimetableSlotDto[]> }> {
   const tId = trustedTenantId(tenantId);
 
@@ -116,7 +149,9 @@ export async function queryTimetableSlots(
       staffRecordId?: string;
       dayOfWeek?: number;
       room?: string;
+      AND?: Prisma.TimetableSlotWhereInput;
     } = { tenantId };
+    if (reader) where.AND = await timetableReach(tx, tenantId, reader);
 
     if (query.classArmId) where.classArmId = query.classArmId;
     if (query.staffRecordId) where.staffRecordId = query.staffRecordId;
@@ -139,6 +174,10 @@ export async function queryTimetableSlots(
   });
 }
 
+/// One write of a school's timetable at a time: the clash check reads the lessons already there, so two saves must not both read before either has written.
+const lockTimetable = (tx: Tx, tenantId: string) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`timetable:${tenantId}`}::text))`;
+
 /**
  * Creates a single timetable slot, ensuring zero teacher/class/room conflicts.
  *
@@ -153,6 +192,7 @@ export async function createTimetableSlot(
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
+    await lockTimetable(tx, tenantId);
     // 1. Verify foreign keys in this tenant
     const [arm, subject, staff] = await Promise.all([
       tx.classArm.findFirst({ where: { id: input.classArmId, tenantId, archivedAt: null } }),
@@ -221,6 +261,7 @@ export async function updateTimetableSlot(
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
+    await lockTimetable(tx, tenantId);
     const existing = await tx.timetableSlot.findFirst({
       where: { id, tenantId },
     });
@@ -358,6 +399,7 @@ export async function batchSaveTimetable(
   }
 
   return forTenant(tId).transaction(async (tx) => {
+    await lockTimetable(tx, tenantId);
     // 2. Every class arm, subject and teacher the batch names must be in this school, and an archived class arm is not one: the same rule createTimetableSlot applies
     const armIds = [...new Set([...(input.classArmId ? [input.classArmId] : []), ...input.slots.map((s) => s.classArmId)])];
     const subjectIds = [...new Set(input.slots.map((s) => s.subjectId))];

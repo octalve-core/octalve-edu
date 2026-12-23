@@ -13,6 +13,7 @@ import {
   type TestUser,
 } from "../support/db";
 import { api, cookieHeader, loginAs } from "../support/http";
+import { activeSession } from "../support/qbank-world";
 
 let a: TestTenant;
 let b: TestTenant;
@@ -67,6 +68,21 @@ test.beforeAll(async () => {
 
   classArmA2 = await db.classArm.create({
     data: { tenantId: a.id, classGroupId: cg.id, name: "10B" },
+  });
+
+  // A pupil reads the lessons of the class they are in now, so this one is placed in 10A.
+  const pupilRecord = await db.studentRecord.create({
+    data: {
+      tenantId: a.id,
+      userId: studentA.id,
+      firstName: "Sade",
+      lastName: "Bello",
+      dateOfBirth: new Date("2011-03-03"),
+      admissionNo: "TT/001",
+    },
+  });
+  await db.studentEnrollment.create({
+    data: { tenantId: a.id, sessionId: await activeSession(a), classArmId: classArmA1.id, studentId: pupilRecord.id, status: "ACTIVE" },
   });
 
   subjectMath = await db.subject.create({

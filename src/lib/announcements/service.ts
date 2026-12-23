@@ -231,6 +231,14 @@ export async function getAnnouncementById(
 /**
  * Creates a new announcement within this tenant.
  */
+/// A notice may narrow a whole-school class to one campus, but not name a campus and a class of another: nobody is in both.
+async function audienceProblem(tx: Tx, tenantId: string, campusId: string | null, classArmId: string | null): Promise<string | null> {
+  if (!campusId || !classArmId) return null;
+  const arm = await tx.classArm.findFirst({ where: { id: classArmId, tenantId }, select: { classGroup: { select: { campusId: true } } } });
+  const of = arm?.classGroup.campusId;
+  return of && of !== campusId ? "That class is at another campus than the one chosen." : null;
+}
+
 export async function createAnnouncement(
   tenantId: string,
   authorUserId: string,
@@ -257,6 +265,8 @@ export async function createAnnouncement(
         return { ok: false, failure: "INVALID_AUDIENCE", detail: "Specified class arm does not exist." };
       }
     }
+    const mismatch = await audienceProblem(tx, tenantId, input.campusId ?? null, input.classArmId ?? null);
+    if (mismatch) return { ok: false, failure: "INVALID_AUDIENCE", detail: mismatch };
 
     const publishedAt = input.publishedAt ? new Date(input.publishedAt) : new Date();
     const expiresAt = input.expiresAt ? expiryInstant(input.expiresAt) : null;
@@ -346,6 +356,13 @@ export async function updateAnnouncement(
     if (input.classArmId) {
       const arm = await tx.classArm.findFirst({ where: { id: input.classArmId, tenantId, archivedAt: null } });
       if (!arm) return { ok: false, failure: "INVALID_AUDIENCE", detail: "Specified class arm does not exist." };
+    }
+    // only a change of who the notice is for is judged: a title can still be put right on a notice written before this rule
+    if (input.campusId !== undefined || input.classArmId !== undefined) {
+      const campusId = input.campusId === undefined ? existing.campusId : input.campusId;
+      const classArmId = input.classArmId === undefined ? existing.classArmId : input.classArmId;
+      const mismatch = await audienceProblem(tx, tenantId, campusId, classArmId);
+      if (mismatch) return { ok: false, failure: "INVALID_AUDIENCE", detail: mismatch };
     }
 
     const publishedAt = input.publishedAt !== undefined ? new Date(input.publishedAt) : existing.publishedAt;

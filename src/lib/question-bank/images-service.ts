@@ -47,8 +47,9 @@ function storeOrNull(which?: StoreName): ImageStore | null {
   try {
     return getImageStore(which);
   } catch (error) {
-    if (error instanceof StorageNotConfiguredError) return null;
-    throw error;
+    if (!(error instanceof StorageNotConfiguredError)) throw error;
+    console.error("question bank: no image store is configured", { error: error.message });
+    return null;
   }
 }
 
@@ -104,9 +105,10 @@ export async function addImage(
   try {
     await store.put(key, processed.bytes, processed.contentType);
   } catch (error) {
-    if (error instanceof StorageError || error instanceof StorageNotConfiguredError)
-      return fail(502, "STORAGE_FAILED", "The picture could not be saved. Try again in a moment.");
-    throw error;
+    if (!(error instanceof StorageError || error instanceof StorageNotConfiguredError)) throw error;
+    // The person is told to try again; whoever runs the server needs the store's answer. The stores' messages carry no address, key or secret.
+    console.error("question bank: a picture could not be saved", { store: store.name, error: error.message });
+    return fail(502, "STORAGE_FAILED", "The picture could not be saved. Try again in a moment.");
   }
 
   let result: ImageResult;

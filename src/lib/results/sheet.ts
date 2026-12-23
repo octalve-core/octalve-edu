@@ -166,6 +166,8 @@ export interface SheetRow {
     submittable: boolean;
     /// Who entered a draft that is someone else's; null for the reader's own and for a mark that has left DRAFT.
     enteredBy: string | null;
+    /// Why a draft was last sent back (the reason an approver gives, which the teacher is told they will see); null for one never returned and for a mark that has left DRAFT.
+    returnedBecause: string | null;
   } | null;
 }
 
@@ -259,6 +261,17 @@ export async function getSheet(
     saved.flatMap((r) => (isOthers(r) && r.enteredByStaffId ? [r.enteredByStaffId] : [])),
   );
 
+  // why each draft that was sent back was sent back: the latest return wins (a save of a draft is not a return)
+  const draftIds = saved.filter((r) => r.status === ResultStatus.DRAFT).map((r) => r.id);
+  const returns = draftIds.length
+    ? await tx.resultAudit.findMany({
+        where: { tenantId, resultId: { in: draftIds }, toStatus: ResultStatus.DRAFT, fromStatus: { not: ResultStatus.DRAFT } },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { resultId: true, reason: true },
+      })
+    : [];
+  const returnedBecause = new Map(returns.map((row) => [row.resultId, row.reason]));
+
   const scheme = await schemeForClassGroup(tx, tenantId, arm.classGroup.id);
 
   return {
@@ -289,6 +302,7 @@ export async function getSheet(
                 gradeRemark: r.gradeRemark,
                 submittable: maySendForReview(r, caller),
                 enteredBy: isOthers(r) ? (names.get(r.enteredByStaffId ?? "") ?? "another person") : null,
+                returnedBecause: returnedBecause.get(r.id) ?? null,
               }
             : null,
         };

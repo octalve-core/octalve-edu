@@ -136,6 +136,23 @@ test.describe("sending marks for review", () => {
     expect((await sending.sheet("tola"))[0]).toMatchObject({ submittable: false, enteredBy: null });
   });
 
+  test("a mark that was sent back says why on the sheet, until it is sent again", async () => {
+    const ada = sending.pupils[0];
+    await sending.save("tola", { studentId: ada, score: 55 }); // refused when the test before has already sent it
+    const mark = await db.result.findFirstOrThrow({ where: { tenantId: sending.school.id, studentId: ada } });
+    await db.result.update({ where: { id: mark.id }, data: { status: "SUBMITTED" } });
+    const shown = async () => (await sending.sheet("tola"))[0] as unknown as { returnedBecause: string | null };
+
+    const back = await api(
+      `/api/v1/schools/${sending.school.code}/academics/results/transition`,
+      as("admin", { method: "POST", body: { resultIds: [mark.id], toStatus: "DRAFT", reason: "The exam score is missing" } }),
+    );
+    expect(back.status, back.text).toBe(200);
+    expect(await shown()).toMatchObject({ returnedBecause: "The exam score is missing" });
+    expect((await sending.send("tola", [mark.id])).status).toBe(200);
+    expect(await shown()).toMatchObject({ returnedBecause: null });
+  });
+
   test("a mark saved again as one figure keeps no parts of the earlier save", async () => {
     const bayo = sending.pupils[1];
     const parts = [

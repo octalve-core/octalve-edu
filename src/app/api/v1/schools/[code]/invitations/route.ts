@@ -66,7 +66,9 @@ export const POST = withAuth(
             { path: "body.campusId", message: "Choose the campus they will administer." },
           ]);
         case "INVALID_STAFF_RECORD":
-          // This route never names a staff record (the body is strict); the staff page has its own route for that.
+        case "SUSPENDED":
+        case "TERMINATED":
+          // This route never names a staff record (the body is strict), so none of these happens here; the staff page has its own route for that.
           return fail("That can't be done.", 400, "VALIDATION");
       }
     }

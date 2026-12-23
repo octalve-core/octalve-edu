@@ -15,14 +15,16 @@ export const failureText = (status: number, message?: string) =>
 
 /// Loads one URL and keeps the answer. `reload(true)` resolves when the new answer is IN THE DOM (so an action can wait for its own refresh
 /// instead of guessing with a timer). `path = null` loads nothing. An answer to an earlier URL that arrives after the URL has changed is dropped. Until the new answer arrives the last one is
-/// still in `reply` (a list keeps its rows while the next page loads): a screen that must not show it under a new choice compares it with the choice, as MarksPanel and AttendancePanel do.
+/// still in `reply` (a list keeps its rows while the next page loads): a screen that must not show it under a new choice compares it with the choice, as MarksPanel and AttendancePanel do, or
+/// asks `fresh`, which says whether `reply` is the answer to the current `path`.
 export function useApi(path: string | null): {
   reply: Reply | null;
   error: string | null;
   loading: boolean;
+  fresh: boolean;
   reload: (flush?: boolean) => Promise<void>;
 } {
-  const [reply, setReply] = useState<Reply | null>(null);
+  const [answered, setAnswered] = useState<{ path: string; reply: Reply } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const wanted = useRef(path);
   useEffect(() => {
@@ -35,7 +37,7 @@ export function useApi(path: string | null): {
       if (signal?.aborted || wanted.current !== path) return;
       const apply = () => {
         if (answer.ok) {
-          setReply(answer);
+          setAnswered({ path, reply: answer });
           setError(null);
         } else {
           setError(failureText(answer.status, answer.message));
@@ -52,7 +54,14 @@ export function useApi(path: string | null): {
     return () => controller.abort();
   }, [load]);
   const reload = useCallback((flush = true) => load(undefined, flush), [load]);
-  return { reply, error, loading: reply === null && error === null && path !== null, reload };
+  const reply = answered?.reply ?? null;
+  return {
+    reply,
+    error,
+    loading: reply === null && error === null && path !== null,
+    fresh: answered !== null && answered.path === path,
+    reload,
+  };
 }
 
 /// After a change that may have removed the control that had focus (an archived row, the closed dialog's opener): wait until the list has

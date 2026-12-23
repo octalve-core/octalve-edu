@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "../support/fixtures";
 import { SAAS_URL } from "../support/env";
 import { Role, addMembership, createTenant, createUser, removeCreatedTenants, type TestTenant } from "../support/db";
-import { signInThroughUi } from "./helpers";
+import { signInThroughUi, signInToSchool } from "./helpers";
 
 test.use({ baseURL: SAAS_URL });
 
@@ -28,6 +28,32 @@ test.describe("Global Quick Tools Floating Dock & PWA Shortcuts", () => {
 
   test.afterEach(async () => {
     await removeCreatedTenants();
+  });
+
+  test("the scratchpad is each person's own on a shared computer", async ({ page }) => {
+    const first = await createUser({ name: "First Writer" });
+    const second = await createUser({ name: "Second Reader" });
+    for (const user of [first, second]) await addMembership(user.id, school.id, Role.ADMIN);
+    const scratchpad = async () => {
+      await page.goto(`/schools/${school.code}`);
+      await page.getByRole("button", { name: /Open Quick Tools/i }).click();
+      const drawer = page.getByRole("dialog", { name: "Quick Tools" });
+      await drawer.getByRole("button", { name: "Scratchpad" }).click();
+      return drawer.getByLabel("Scratchpad notes");
+    };
+
+    await signInToSchool(page, first);
+    await page.evaluate(() => localStorage.setItem("octalve_quick_notes", "written under the one shared key"));
+    await (await scratchpad()).fill("Phone the bursar about Ada.");
+
+    await page.context().clearCookies();
+    await signInToSchool(page, second);
+    await expect(await scratchpad()).toHaveValue("");
+    expect(await page.evaluate(() => localStorage.getItem("octalve_quick_notes"))).toBeNull();
+
+    await page.context().clearCookies();
+    await signInToSchool(page, first);
+    await expect(await scratchpad()).toHaveValue("Phone the bursar about Ada.");
   });
 
   test("admin opens floating Quick Tools, uses calculator, tests scratchpad, and verifies Axe accessibility", async ({ page }) => {

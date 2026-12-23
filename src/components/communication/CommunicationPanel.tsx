@@ -25,11 +25,13 @@ interface CommunicationPanelProps {
   classArms: ClassArmOption[];
   /// A campus administrator addresses their own campus only (task 0068): the composer offers no "All Campuses" and opens on their campus.
   ownCampusOnly?: boolean;
+  /// May this person save notification templates? Only a school administrator may.
+  canEditTemplates: boolean;
 }
 
 type TabKey = "broadcast" | "templates" | "logs";
 
-export function CommunicationPanel({ schoolCode, campuses, classArms, ownCampusOnly = false }: CommunicationPanelProps) {
+export function CommunicationPanel({ schoolCode, campuses, classArms, ownCampusOnly = false, canEditTemplates }: CommunicationPanelProps) {
   const [activeTab, setActiveTab] = useState<TabKey>("broadcast");
   // messages that are due (a broadcast just queued, or one that was cut off) are sent in the background, whichever tab is open
   const pump = useQueuePump(schoolCode);
@@ -84,9 +86,9 @@ export function CommunicationPanel({ schoolCode, campuses, classArms, ownCampusO
           />
         )}
 
-        {activeTab === "templates" && <TemplatesManager schoolCode={schoolCode} />}
+        {activeTab === "templates" && <TemplatesManager schoolCode={schoolCode} canEdit={canEditTemplates} />}
 
-        {activeTab === "logs" && <DispatchLogsView schoolCode={schoolCode} />}
+        {activeTab === "logs" && <DispatchLogsView schoolCode={schoolCode} onRetried={() => void pump.resume()} />}
       </div>
     </div>
   );

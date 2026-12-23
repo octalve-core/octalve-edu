@@ -390,9 +390,9 @@ export async function initializePayment(
   amountInNaira?: DecimalLike,
   callbackUrl?: string,
 ) {
-  return forTenant(tenantId).transaction(async (tx) => {
-    // The invoice row is locked from here to the end of the transaction (task 0029): two payments started at the same moment cannot both pass the balance and the part-payment
-    // rule on the numbers they each read.
+  // Judged and written as PENDING with the invoice row locked, so that no number judged is half-way through another change. The gateway is asked afterwards, with nothing
+  // locked and no transaction held: it may take seconds, or not answer at all.
+  const started = await forTenant(tenantId).transaction(async (tx) => {
     await lockInvoice(tx, tenantId, invoiceId);
     const invoice = await tx.invoice.findFirstOrThrow({
       where: { tenantId, id: invoiceId },
@@ -448,28 +448,34 @@ export async function initializePayment(
       },
     });
 
-    const gateway = getPaystackClient();
-    const gatewayInit = await gateway.initializePayment({
+    return { paymentId: payment.id, studentId: invoice.studentId, reference, amountToPay, amountInKobo };
+  });
+  const { paymentId, studentId, reference, amountToPay, amountInKobo } = started;
+
+  let gatewayInit;
+  try {
+    gatewayInit = await getPaystackClient().initializePayment({
       email: userEmail,
       amountInKobo,
       reference,
       callbackUrl,
-      metadata: {
-        tenantId,
-        invoiceId: invoice.id,
-        paymentId: payment.id,
-        studentId: invoice.studentId,
-      },
+      metadata: { tenantId, invoiceId, paymentId, studentId },
     });
+  } catch (error) {
+    // No checkout was handed out, so nothing can be paid under this reference: the row goes, as if the payment had never been started.
+    await forTenant(tenantId).transaction((tx) =>
+      tx.payment.deleteMany({ where: { tenantId, id: paymentId, status: PaymentStatus.PENDING } }),
+    );
+    throw error;
+  }
 
-    return {
-      paymentId: payment.id,
-      reference,
-      authorizationUrl: gatewayInit.authorizationUrl,
-      accessCode: gatewayInit.accessCode,
-      amount: amountToPay.toString(),
-    };
-  });
+  return {
+    paymentId,
+    reference,
+    authorizationUrl: gatewayInit.authorizationUrl,
+    accessCode: gatewayInit.accessCode,
+    amount: amountToPay.toString(),
+  };
 }
 
 /**

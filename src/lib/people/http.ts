@@ -85,6 +85,8 @@ export function peopleFailure(reason: PeopleFailure, detail?: Record<string, unk
       ]);
     case "SESSION_CLOSED":
       return fail("That session is closed or archived, so nobody can be enrolled in it.", 409, "SESSION_CLOSED");
+    case "EXPELLED":
+      return fail("This pupil was expelled. A school administrator can bring them back with Reinstate, under Standing.", 409, "EXPELLED");
     case "INVALID_ARM":
       return fail("Choose a class that belongs to this student's campus or to the whole school.", 400, "VALIDATION", [
         { path: "body.classArmId", message: "Choose a class for this student." },

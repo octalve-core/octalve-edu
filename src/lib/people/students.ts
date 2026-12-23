@@ -1,7 +1,8 @@
 import type { EnrollmentStatus, Gender, Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
-import { cleanReason, currentSessionFor, effectiveStatus, fromIsoDate, toIsoDate } from "@/lib/academics/rules";
+import { currentPlaces, openSessions } from "@/lib/academics/current-session";
+import { cleanReason, currentSessionFor, effectiveStatus, fromIsoDate, toIsoDate, type SessionLike } from "@/lib/academics/rules";
 import { visibleTo as sessionsVisibleTo } from "@/lib/academics/sessions";
 import { groupsVisibleTo } from "@/lib/academics/classes";
 import {
@@ -15,6 +16,7 @@ import {
 } from "@/lib/people/rules";
 import { ACCOUNT_SELECT, toPersonAccount, type PersonAccount } from "@/lib/people/person-account";
 import { auditPeople, invalid, refuse, refuseAndRollBack, rollingBack, type PeopleResult } from "@/lib/people/results";
+import { dayOf, studentStandingNow } from "@/lib/standing/rules";
 
 // Students and their enrolment (plan "Build design — Phase 1.2", decisions P2–P4 and P7).
 //
@@ -120,10 +122,16 @@ export type StudentFilters = {
   sessionId?: string;
   classArmId?: string;
   notEnrolled?: boolean;
+  /// Instead of `sessionId`: each student's place now, in the current session of their own campus (lib/academics/current-session.ts).
+  current?: boolean;
 };
 
-/// The `where` of a student list. Exported so the CSV export applies exactly the same filter as the screen.
-export function studentWhere(tenant: TenantCtx, filters: StudentFilters): Prisma.StudentRecordWhereInput {
+/// The `where` of a student list. Exported so the CSV export applies exactly the same filter as the screen. `open` is the sessions running now, for `current`.
+export function studentWhere(
+  tenant: TenantCtx,
+  filters: StudentFilters,
+  open: readonly SessionLike[] = [],
+): Prisma.StudentRecordWhereInput {
   const and: Prisma.StudentRecordWhereInput[] = [studentsVisibleTo(tenant)];
   for (const token of (filters.q ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 5)) {
     and.push({
@@ -135,12 +143,13 @@ export function studentWhere(tenant: TenantCtx, filters: StudentFilters): Prisma
       ],
     });
   }
-  if (filters.sessionId && filters.classArmId) {
-    and.push({ enrollments: { some: { sessionId: filters.sessionId, classArmId: filters.classArmId, status: "ACTIVE" } } });
-  }
-  if (filters.sessionId && filters.notEnrolled) {
-    and.push({ enrollments: { none: { sessionId: filters.sessionId, status: "ACTIVE" } } });
-  }
+  const placed: Prisma.StudentEnrollmentWhereInput | null = filters.current
+    ? currentPlaces(open)
+    : filters.sessionId
+      ? { sessionId: filters.sessionId, status: "ACTIVE" }
+      : null;
+  if (placed && filters.classArmId) and.push({ enrollments: { some: { AND: [placed, { classArmId: filters.classArmId }] } } });
+  if (placed && filters.notEnrolled) and.push({ enrollments: { none: placed } });
   return {
     tenantId: tenant.tenantId,
     AND: and,
@@ -161,15 +170,18 @@ export async function listStudents(
   filters: StudentFilters,
   page: { skip: number; take: number },
 ): Promise<{ students: StudentView[]; total: number }> {
-  const where = studentWhere(tenant, filters);
   return tenant.run(async (tx) => {
+    const open = filters.current ? await openSessions(tx, tenant.tenantId) : [];
+    const where = studentWhere(tenant, filters, open);
+    // whose enrolment each student carries: their place now, or the one in the session asked about
+    const shown = filters.current ? currentPlaces(open) : filters.sessionId ? { sessionId: filters.sessionId } : null;
     const [total, rows] = await Promise.all([
       tx.studentRecord.count({ where }),
       tx.studentRecord.findMany({
         where,
         include: {
           ...STUDENT_INCLUDE,
-          ...(filters.sessionId ? { enrollments: { where: { sessionId: filters.sessionId }, include: ENROLMENT_INCLUDE, take: 1 } } : {}),
+          ...(shown ? { enrollments: { where: shown, include: ENROLMENT_INCLUDE, take: 1 } } : {}),
         },
         orderBy: STUDENT_ORDER,
         skip: page.skip,
@@ -584,6 +596,10 @@ export async function enrolWithin(
   const arm = await armForEnrolment(tx, tenant, student.campusId, input.classArmId);
   if (!arm.ok) return arm;
   await lockStudent(tx, tenantId, studentId);
+  // An expelled pupil is not placed again by enrolling them: the way back is Reinstate, under Standing (task 0028).
+  await tx.$queryRaw`SELECT "id" FROM "StudentRecord" WHERE "tenantId" = ${tenantId} AND "id" = ${studentId} FOR UPDATE`; // the row an expulsion changes
+  const held = await tx.studentRecord.findUniqueOrThrow({ where: { id: studentId }, select: { standing: true, standingUntil: true } });
+  if (studentStandingNow(held, dayOf(now)) === "EXPELLED") return refuse("EXPELLED");
   const existing = await tx.studentEnrollment.findFirst({
     where: { tenantId, studentId, sessionId: input.sessionId },
     include: ENROLMENT_INCLUDE,

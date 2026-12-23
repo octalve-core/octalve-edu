@@ -14,6 +14,8 @@ import { TOKEN, tagsIn } from "@/lib/communication/tags";
 
 interface TemplatesManagerProps {
   schoolCode: string;
+  /// Only a school administrator may save a template (the API's rule); anyone else who gets here reads and previews them.
+  canEdit: boolean;
 }
 
 const SAMPLE_DATA: Record<string, string> = {
@@ -31,7 +33,7 @@ const SAMPLE_DATA: Record<string, string> = {
   announcement_body: "School closes on Friday at noon and opens again on Tuesday.",
 };
 
-export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
+export function TemplatesManager({ schoolCode, canEdit }: TemplatesManagerProps) {
   const { reply, loading, error, reload } = useApi(`/api/v1/schools/${schoolCode}/communication/templates`);
   const [selectedChannel, setSelectedChannel] = useState<string>("ALL");
   const [search, setSearch] = useState("");
@@ -155,6 +157,8 @@ export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
         </div>
       </div>
 
+      {!canEdit && <p className="text-xs text-fg-muted">Only a school administrator can change a template. You can preview them.</p>}
+
       {/* Loading state */}
       {loading && <div className="py-12 text-center text-sm text-fg-muted">Loading notification templates catalogue...</div>}
 
@@ -208,10 +212,12 @@ export function TemplatesManager({ schoolCode }: TemplatesManagerProps) {
                   <EyeIcon className="h-3.5 w-3.5 mr-1" />
                   Preview
                 </Button>
-                <Button variant="primary" className="min-h-9 px-3 py-1.5 text-xs" onClick={() => handleOpenEdit(tmpl)}>
-                  <PencilIcon className="h-3.5 w-3.5 mr-1" />
-                  Customize
-                </Button>
+                {canEdit && (
+                  <Button variant="primary" className="min-h-9 px-3 py-1.5 text-xs" onClick={() => handleOpenEdit(tmpl)}>
+                    <PencilIcon className="h-3.5 w-3.5 mr-1" />
+                    Customize
+                  </Button>
+                )}
               </div>
             </div>
           ))}

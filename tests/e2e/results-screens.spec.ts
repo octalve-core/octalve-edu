@@ -348,3 +348,73 @@ test("a teacher with no assignment is told so instead of being shown an empty sh
   await expect(page.getByText(/No subject is assigned to you for any class yet/)).toBeVisible();
   await checkBothThemes(page, "the marks tab of an unassigned teacher");
 });
+
+test("a draft saved under other parts says what it holds, and takes the parts the scheme asks for now", async ({ page }) => {
+  const { pupils, teacher, maths, term } = await arrange();
+  const saved = await db.result.create({
+    data: {
+      tenantId: school.id,
+      studentId: pupils.Ada,
+      subjectId: maths.id,
+      periodId: term.id,
+      score: 70,
+      maxScore: 100,
+      status: "DRAFT",
+      componentScores: [
+        { name: "Test", score: 20, maxScore: 30 },
+        { name: "Exam", score: 50, maxScore: 70 },
+      ],
+      verificationToken: "1".repeat(32),
+    },
+  });
+  await signInThroughUi(page, teacher.user);
+  await page.goto(results("marks"));
+  const ada = marks(page)
+    .getByRole("row")
+    .filter({ hasText: `${tag}Ada` });
+  await expect(ada).toContainText("Saved as 70 of 100 (Test 20/30, Exam 50/70) under an earlier marking scheme.");
+  await expect(ada.getByLabel(`Exam for ${tag}Ada Marks`)).toHaveValue("");
+
+  await ada.getByLabel(`CA for ${tag}Ada Marks`).fill("20");
+  await ada.getByLabel(`Exam for ${tag}Ada Marks`).fill("50");
+  await page.getByRole("button", { name: "Save marks", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Saved the marks of 1 pupil." })).toBeVisible();
+  await expect(ada).not.toContainText("earlier marking scheme");
+  expect((await db.result.findUniqueOrThrow({ where: { id: saved.id } })).componentScores).toEqual([
+    { name: "CA", score: 20, maxScore: 40 },
+    { name: "Exam", score: 50, maxScore: 60 },
+  ]);
+});
+
+test("while the review list of a new filter is on its way, the marks of the old one cannot be ticked", async ({ page }) => {
+  const { pupils, maths, term } = await arrange();
+  await db.result.create({
+    data: {
+      tenantId: school.id,
+      studentId: pupils.Ada,
+      subjectId: maths.id,
+      periodId: term.id,
+      score: 70,
+      maxScore: 100,
+      status: "SUBMITTED",
+      verificationToken: "2".repeat(32),
+    },
+  });
+  const admin = await member(school, Role.ADMIN, null, `${tag} Admin`);
+  await signInThroughUi(page, admin.user);
+  await page.goto(results("review"));
+  const boxes = page.getByRole("checkbox", { name: /^Select/ });
+  await expect(boxes).toHaveCount(2); // the one mark, and "all"
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/academics\/results\?.*status=APPROVED/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByLabel("Status").selectOption("APPROVED");
+  await expect(page.getByText("Loading…")).toBeVisible();
+  await expect(boxes).toHaveCount(0);
+  release();
+  await expect(page.getByText("No marks with this status.")).toBeVisible();
+});

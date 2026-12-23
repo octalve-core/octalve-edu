@@ -144,17 +144,30 @@ function SheetEditor({
   onChanged: (text: string) => Promise<void>;
 }) {
   const parts = sheet.scheme.parts; // the components, then the exam (task 0032): without it a real scheme's exam mark could not be entered
+  /// A saved mark the boxes cannot show: it was entered under other parts than the marking scheme asks for now (or before there were any).
+  const underOtherParts = (result: SheetRow["result"]) => {
+    if (!result || parts.length === 0) return false;
+    const saved = result.components ?? [];
+    return (
+      saved.length !== parts.length ||
+      parts.some((part) => {
+        const mine = saved.find((x) => x.name === part.name);
+        return mine === undefined || mine.score > part.maxScore;
+      })
+    );
+  };
   const [typed, setTyped] = useState<Record<string, string[]>>(() => {
     // What each input starts with: the saved parts (or the saved total when the school has no parts).
     const start: Record<string, string[]> = {};
     for (const row of sheet.rows) {
-      start[row.studentId] = row.result
-        ? parts.length > 0
-          ? parts.map((c) => String(row.result?.components?.find((x) => x.name === c.name)?.score ?? ""))
-          : [String(row.result.score)]
-        : parts.length > 0
-          ? parts.map(() => "")
-          : [""];
+      start[row.studentId] =
+        row.result && !underOtherParts(row.result)
+          ? parts.length > 0
+            ? parts.map((c) => String(row.result?.components?.find((x) => x.name === c.name)?.score ?? ""))
+            : [String(row.result.score)]
+          : parts.length > 0
+            ? parts.map(() => "")
+            : [""];
     }
     return start;
   });
@@ -167,6 +180,7 @@ function SheetEditor({
 
   const rowProblems: Record<string, string> = {};
   for (const row of sheet.rows) {
+    if (!editable(row.result?.status)) continue; // nothing to put right in a row that cannot be typed into
     const cells = typed[row.studentId] ?? [];
     const bad = cells.map((c, i) => markProblem(c, maxOf(i))).find(Boolean);
     const filled = cells.filter((c) => c.trim() !== "").length;
@@ -178,7 +192,7 @@ function SheetEditor({
     const cells = typed[row.studentId] ?? [];
     if (cells.every((c) => c.trim() === "")) return false;
     const saved = row.result;
-    if (!saved) return true;
+    if (!saved || underOtherParts(saved)) return true;
     return parts.length > 0
       ? parts.some((c, i) => Number(cells[i]) !== (saved.components?.find((x) => x.name === c.name)?.score ?? NaN))
       : Number(cells[0]) !== saved.score;
@@ -314,6 +328,20 @@ function SheetEditor({
                           <StatusPill tone={statusTone(row.result.status)}>{STATUS_LABEL[row.result.status]}</StatusPill>
                           {row.result.enteredBy && (
                             <span className="mt-1 block text-xs text-fg-muted">Entered by {row.result.enteredBy}</span>
+                          )}
+                          {underOtherParts(row.result) && (
+                            <span className="mt-1 block max-w-64 text-xs whitespace-normal text-fg-2">
+                              Saved as {row.result.score} of {row.result.maxScore}
+                              {row.result.components?.length
+                                ? ` (${row.result.components.map((c) => `${c.name} ${c.score}/${c.maxScore}`).join(", ")})`
+                                : ""}{" "}
+                              under an earlier marking scheme.{open ? " Enter every part again to replace it." : ""}
+                            </span>
+                          )}
+                          {row.result.returnedBecause && (
+                            <span className="mt-1 block max-w-64 text-xs break-words whitespace-normal text-fg-2">
+                              Returned: {row.result.returnedBecause}
+                            </span>
                           )}
                         </>
                       ) : (

@@ -5,6 +5,7 @@ import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { reserveAttempt } from "@/lib/auth/rate-limit";
 import { mailInvitation } from "@/lib/invitations/deliver";
 import { createInvitation } from "@/lib/invitations/service";
+import { STAFF_HOLD_MESSAGE } from "@/lib/standing/rules";
 import { CAMPUS_WRITE_ROLES, isPlausibleId, notFound, peopleFailure } from "@/lib/people/http";
 import { staffInviteDetails } from "@/lib/people/staff";
 
@@ -58,6 +59,9 @@ export const POST = withAuth(
           return fail("Only a school administrator can do that.", 403, "FORBIDDEN");
         case "CAMPUS_REQUIRED":
           return fail("That can't be done.", 400, "VALIDATION"); // (a staff record's role is never a campus administrator)
+        case "SUSPENDED":
+        case "TERMINATED":
+          return fail(STAFF_HOLD_MESSAGE[result.reason], 409, result.reason);
       }
     }
     after(() =>
