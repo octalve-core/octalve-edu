@@ -26,7 +26,8 @@ type Session = {
   subjectLabel: string | null;
   topic: string | null;
   totalAttempted: number;
-  totalCorrect: number;
+  /// Null while a session that shows its answers at the end is still open.
+  totalCorrect: number | null;
   attempts: (PracticedAnswer & { archivedAt: string | null })[];
 };
 type Summary = {

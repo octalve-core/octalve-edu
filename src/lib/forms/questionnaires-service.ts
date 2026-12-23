@@ -326,7 +326,18 @@ export async function updateQuestionnaire(
     data.instructions = params.instructions ? params.instructions.trim() : null;
   }
 
-  if (params.isAnonymous !== undefined) {
+  // Whether answers carry names is told to everyone who is asked, and decides how an answer is tied to its person: it is settled once the questionnaire is out.
+  if (params.isAnonymous !== undefined && params.isAnonymous !== form.isAnonymous) {
+    const where = { tenantId: params.tenantId, formId: form.id };
+    const out =
+      form.status !== FormStatus.DRAFT || (await tx.formResponse.count({ where })) + (await tx.formParticipation.count({ where })) > 0;
+    if (out) {
+      throw new FormsServiceError(
+        "Whether answers are anonymous can only be changed while the questionnaire is a draft that nobody has answered.",
+        409,
+        "WRONG_STATE",
+      );
+    }
     data.isAnonymous = params.isAnonymous;
   }
 

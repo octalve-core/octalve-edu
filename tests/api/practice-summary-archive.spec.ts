@@ -109,3 +109,48 @@ test("the guardian's summary does not change when an attempt is restored either"
   const summary = (await history(guardian.cookie)).json.data.summary;
   expect(summary).toMatchObject({ totalAttempted: 4, totalCorrect: 1 });
 });
+
+test("a session that shows its answers at the end sends none of them until it is finished", async () => {
+  const { bankItemId } = await db.practiceAttempt.findUniqueOrThrow({ where: { id: attemptIds[0]! } });
+  const session = await db.practiceSession.create({
+    data: {
+      tenantId: school.id,
+      campusId: school.campuses[0]!.id,
+      studentId: pupilN.student.id,
+      subjectLabel: "Mathematics",
+      subjectKey: "mathematics",
+      topic: "Fractions",
+      size: 2,
+      itemIds: [bankItemId],
+      feedbackMode: "END",
+    },
+  });
+  await db.practiceAttempt.create({
+    data: {
+      tenantId: school.id,
+      sessionId: session.id,
+      studentId: pupilN.student.id,
+      bankItemId,
+      version: 1,
+      answer: "a",
+      correct: true,
+    },
+  });
+  const mine = async () => {
+    const res = await api(`${base}/portal/practice/history`, { cookie: pupilN.cookie });
+    return (res.json.data.sessions as { id: string; attempts: object[] }[]).find((s) => s.id === session.id)!;
+  };
+
+  try {
+    expect(await mine()).toMatchObject({ totalAttempted: 1, totalCorrect: null, attempts: [] });
+
+    await db.practiceSession.update({ where: { id: session.id }, data: { finishedAt: new Date() } });
+    const finished = await mine();
+    expect(finished).toMatchObject({ totalAttempted: 1, totalCorrect: 1 });
+    expect(finished.attempts[0]).toMatchObject({ correct: true });
+    expect(finished.attempts[0]).toHaveProperty("correctAnswer");
+  } finally {
+    await db.practiceAttempt.deleteMany({ where: { sessionId: session.id } });
+    await db.practiceSession.delete({ where: { id: session.id } });
+  }
+});

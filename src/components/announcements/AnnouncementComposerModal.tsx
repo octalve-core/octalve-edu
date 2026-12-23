@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { Role, AnnouncementStatus } from "@prisma/client";
 import type { AnnouncementDto } from "@/lib/announcements/service";
+import { Dialog } from "@/components/ui/Dialog";
 
 export interface AnnouncementComposerModalProps {
   schoolCode: string;
@@ -123,202 +124,181 @@ export function AnnouncementComposerModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={`${uid}-title`}
-    >
-      <div className="w-full max-w-lg rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-line pb-4">
-          <h2 id={`${uid}-title`} className="text-lg font-semibold text-fg">
-            {initialAnnouncement ? "Edit Announcement" : "Create Broadcast Notice"}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-fg-muted hover:bg-surface-2 hover:text-fg"
-            aria-label="Close dialog"
-          >
-            ✕
-          </button>
+    <Dialog open={isOpen} onClose={onClose} title={initialAnnouncement ? "Edit Announcement" : "Create Broadcast Notice"}>
+      {error && <div className="mt-4 rounded-xl border border-danger-line bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
+
+      <form onSubmit={handleSave} className="mt-4 space-y-4">
+        <div>
+          <label htmlFor={`${uid}-title-field`} className="block text-xs font-medium text-fg-muted">
+            Announcement Title
+          </label>
+          <input
+            id={`${uid}-title-field`}
+            type="text"
+            required
+            maxLength={200}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g. End of Term Examination Schedule Released"
+            className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+          />
         </div>
 
-        {error && <div className="mt-4 rounded-xl border border-danger-line bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
+        <div>
+          <label htmlFor={`${uid}-body`} className="block text-xs font-medium text-fg-muted">
+            Notice Content
+          </label>
+          <textarea
+            id={`${uid}-body`}
+            required
+            rows={4}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Enter the full message for students, parents, or staff..."
+            className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+          />
+        </div>
 
-        <form onSubmit={handleSave} className="mt-4 space-y-4">
+        <div>
+          <p id={`${uid}-roles`} className="block text-xs font-medium text-fg-muted mb-1.5">
+            Target Audience Roles (Empty = School-wide Broadcast)
+          </p>
+          <div role="group" aria-labelledby={`${uid}-roles`} className="flex flex-wrap gap-2">
+            {TARGETABLE_ROLES.map(({ role, label }) => {
+              const checked = targetRoles.includes(role);
+              return (
+                <button
+                  key={role}
+                  type="button"
+                  aria-pressed={checked}
+                  onClick={() => toggleRole(role)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                    checked ? "bg-brand-strong text-white shadow-xs" : "border border-line bg-field text-fg-muted hover:text-fg"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
           <div>
-            <label htmlFor={`${uid}-title-field`} className="block text-xs font-medium text-fg-muted">
-              Announcement Title
+            <label htmlFor={`${uid}-campus`} className="block text-xs font-medium text-fg-muted">
+              Campus{campusRequired ? "" : " (Optional)"}
+            </label>
+            <select
+              id={`${uid}-campus`}
+              value={campusId}
+              onChange={(e) => setCampusId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+            >
+              {!campusRequired && <option value="">All Campuses</option>}
+              {campuses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor={`${uid}-arm`} className="block text-xs font-medium text-fg-muted">
+              Class Arm (Optional)
+            </label>
+            <select
+              id={`${uid}-arm`}
+              value={classArmId}
+              onChange={(e) => setClassArmId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+            >
+              <option value="">All Class Arms</option>
+              {classArms.map((arm) => (
+                <option key={arm.id} value={arm.id}>
+                  {arm.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${uid}-status`} className="block text-xs font-medium text-fg-muted">
+              Status
+            </label>
+            <select
+              id={`${uid}-status`}
+              value={status}
+              onChange={(e) => setStatus(e.target.value as AnnouncementStatus)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+            >
+              <option value={AnnouncementStatus.PUBLISHED}>Published</option>
+              <option value={AnnouncementStatus.DRAFT}>Draft</option>
+              <option value={AnnouncementStatus.ARCHIVED}>Archived</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor={`${uid}-expires`} className="block text-xs font-medium text-fg-muted">
+              Expires On (Optional)
             </label>
             <input
-              id={`${uid}-title-field`}
-              type="text"
-              required
-              maxLength={200}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. End of Term Examination Schedule Released"
+              id={`${uid}-expires`}
+              type="date"
+              value={expiresAt}
+              onChange={(e) => setExpiresAt(e.target.value)}
               className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
             />
           </div>
+        </div>
 
-          <div>
-            <label htmlFor={`${uid}-body`} className="block text-xs font-medium text-fg-muted">
-              Notice Content
-            </label>
-            <textarea
-              id={`${uid}-body`}
-              required
-              rows={4}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-              placeholder="Enter the full message for students, parents, or staff..."
-              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-            />
+        <div className="flex items-center gap-2 pt-1">
+          <input
+            type="checkbox"
+            id={`${uid}-pinned`}
+            checked={isPinned}
+            onChange={(e) => setIsPinned(e.target.checked)}
+            className="h-4 w-4 rounded border-line"
+          />
+          <label htmlFor={`${uid}-pinned`} className="text-xs font-medium text-fg">
+            Pin to top of school feed
+          </label>
+        </div>
+
+        <div className="mt-6 flex items-center justify-between border-t border-line pt-4">
+          {initialAnnouncement ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting || saving}
+              className="rounded-xl border border-danger-line px-4 py-2 text-xs font-medium text-danger-text hover:bg-danger-bg disabled:opacity-50"
+            >
+              {deleting ? "Deleting..." : "Delete Notice"}
+            </button>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-line px-4 py-2 text-xs font-medium text-fg hover:bg-surface-2"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || deleting}
+              className="rounded-xl bg-brand-strong px-4 py-2 text-xs font-medium text-white hover:bg-brand-strong-hover disabled:opacity-50"
+            >
+              {saving ? "Saving..." : initialAnnouncement ? "Update Notice" : "Broadcast Notice"}
+            </button>
           </div>
-
-          <div>
-            <p id={`${uid}-roles`} className="block text-xs font-medium text-fg-muted mb-1.5">
-              Target Audience Roles (Empty = School-wide Broadcast)
-            </p>
-            <div role="group" aria-labelledby={`${uid}-roles`} className="flex flex-wrap gap-2">
-              {TARGETABLE_ROLES.map(({ role, label }) => {
-                const checked = targetRoles.includes(role);
-                return (
-                  <button
-                    key={role}
-                    type="button"
-                    aria-pressed={checked}
-                    onClick={() => toggleRole(role)}
-                    className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                      checked ? "bg-brand-strong text-white shadow-xs" : "border border-line bg-field text-fg-muted hover:text-fg"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={`${uid}-campus`} className="block text-xs font-medium text-fg-muted">
-                Campus{campusRequired ? "" : " (Optional)"}
-              </label>
-              <select
-                id={`${uid}-campus`}
-                value={campusId}
-                onChange={(e) => setCampusId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-              >
-                {!campusRequired && <option value="">All Campuses</option>}
-                {campuses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor={`${uid}-arm`} className="block text-xs font-medium text-fg-muted">
-                Class Arm (Optional)
-              </label>
-              <select
-                id={`${uid}-arm`}
-                value={classArmId}
-                onChange={(e) => setClassArmId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-              >
-                <option value="">All Class Arms</option>
-                {classArms.map((arm) => (
-                  <option key={arm.id} value={arm.id}>
-                    {arm.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={`${uid}-status`} className="block text-xs font-medium text-fg-muted">
-                Status
-              </label>
-              <select
-                id={`${uid}-status`}
-                value={status}
-                onChange={(e) => setStatus(e.target.value as AnnouncementStatus)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-              >
-                <option value={AnnouncementStatus.PUBLISHED}>Published</option>
-                <option value={AnnouncementStatus.DRAFT}>Draft</option>
-                <option value={AnnouncementStatus.ARCHIVED}>Archived</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor={`${uid}-expires`} className="block text-xs font-medium text-fg-muted">
-                Expires On (Optional)
-              </label>
-              <input
-                id={`${uid}-expires`}
-                type="date"
-                value={expiresAt}
-                onChange={(e) => setExpiresAt(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-1">
-            <input
-              type="checkbox"
-              id={`${uid}-pinned`}
-              checked={isPinned}
-              onChange={(e) => setIsPinned(e.target.checked)}
-              className="h-4 w-4 rounded border-line"
-            />
-            <label htmlFor={`${uid}-pinned`} className="text-xs font-medium text-fg">
-              Pin to top of school feed
-            </label>
-          </div>
-
-          <div className="mt-6 flex items-center justify-between border-t border-line pt-4">
-            {initialAnnouncement ? (
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleting || saving}
-                className="rounded-xl border border-danger-line px-4 py-2 text-xs font-medium text-danger-text hover:bg-danger-bg disabled:opacity-50"
-              >
-                {deleting ? "Deleting..." : "Delete Notice"}
-              </button>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-line px-4 py-2 text-xs font-medium text-fg hover:bg-surface-2"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving || deleting}
-                className="rounded-xl bg-brand-strong px-4 py-2 text-xs font-medium text-white hover:bg-brand-strong-hover disabled:opacity-50"
-              >
-                {saving ? "Saving..." : initialAnnouncement ? "Update Notice" : "Broadcast Notice"}
-              </button>
-            </div>
-          </div>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </Dialog>
   );
 }

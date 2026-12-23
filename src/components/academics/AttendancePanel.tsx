@@ -206,7 +206,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
       </div>
 
       {/* Control Bar: Arm Selector & Date Navigation */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end bg-surface-1 p-4 rounded-xl border border-line">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 items-end bg-surface p-4 rounded-xl border border-line">
         <div>
           <SelectField
             label="Class Arm"
@@ -240,7 +240,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                 setOverrides({});
               }
             }}
-            className="w-full rounded-md border border-line bg-surface-base px-3 py-2 text-sm text-fg focus:outline-none focus:ring-2 focus:ring-brand"
+            className="w-full rounded-md border border-line bg-field px-3 py-2 text-sm text-fg focus:outline-none focus:ring-2 focus:ring-brand"
           />
         </div>
 
@@ -281,7 +281,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
 
         <div className="text-right">
           {!isEditable && (readOnly || date > today || roll) && (
-            <span className="inline-block text-xs font-semibold px-2.5 py-1.5 rounded-md bg-warn-bg text-warn-fg border border-warn-border">
+            <span className="inline-block text-xs font-semibold px-2.5 py-1.5 rounded-md bg-warn-bg text-warn-fg border border-warn-line">
               {readOnly ? "Read-Only Access" : date > today ? "Future Date" : "Edit Window Locked (> 7 days)"}
             </span>
           )}
@@ -291,23 +291,23 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
       {/* Summary KPI Strip */}
       {entries.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          <div className="p-3 bg-surface-1 rounded-lg border border-line text-center">
+          <div className="p-3 bg-surface rounded-lg border border-line text-center">
             <div className="text-xs text-fg-muted uppercase tracking-wider font-semibold">Enrolled</div>
             <div className="text-2xl font-bold text-fg mt-1">{summary.total}</div>
           </div>
-          <div className="p-3 bg-ok-bg/30 rounded-lg border border-ok-border text-center">
+          <div className="p-3 bg-ok-bg/30 rounded-lg border border-ok-line text-center">
             <div className="text-xs text-ok-fg uppercase tracking-wider font-semibold">Present</div>
             <div className="text-2xl font-bold text-ok-fg mt-1">{summary.present}</div>
           </div>
-          <div className="p-3 bg-warn-bg/30 rounded-lg border border-warn-border text-center">
+          <div className="p-3 bg-warn-bg/30 rounded-lg border border-warn-line text-center">
             <div className="text-xs text-warn-fg uppercase tracking-wider font-semibold">Late</div>
             <div className="text-2xl font-bold text-warn-fg mt-1">{summary.late}</div>
           </div>
-          <div className="p-3 bg-danger-bg/30 rounded-lg border border-danger-border text-center">
+          <div className="p-3 bg-danger-bg/30 rounded-lg border border-danger-line text-center">
             <div className="text-xs text-danger-fg uppercase tracking-wider font-semibold">Absent</div>
             <div className="text-2xl font-bold text-danger-fg mt-1">{summary.absent}</div>
           </div>
-          <div className="p-3 bg-info-bg/30 rounded-lg border border-info-border text-center">
+          <div className="p-3 bg-info-bg/30 rounded-lg border border-info-line text-center">
             <div className="text-xs text-info-fg uppercase tracking-wider font-semibold">Excused</div>
             <div className="text-2xl font-bold text-info-fg mt-1">{summary.excused}</div>
           </div>
@@ -339,7 +339,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
             return (
               <div
                 key={student.studentId}
-                className="flex flex-col md:flex-row items-start md:items-center justify-between p-4 bg-surface-1 rounded-xl border border-line gap-4 transition-colors hover:border-brand/40"
+                className="flex flex-col md:flex-row items-start md:items-center justify-between p-4 bg-surface rounded-xl border border-line gap-4 transition-colors hover:border-brand/40"
               >
                 {/* Student Info */}
                 <div className="min-w-50 flex-1">
@@ -353,15 +353,20 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                 </div>
 
                 {/* Touch Segment Controls (>= 44px touch targets) */}
-                <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto">
+                <div
+                  role="group"
+                  aria-label={`Attendance of ${student.firstName} ${student.lastName}`}
+                  className="flex flex-wrap items-center gap-1.5 w-full md:w-auto"
+                >
                   <button
                     type="button"
                     disabled={locked}
+                    aria-pressed={student.status === AttendanceStatus.PRESENT}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.PRESENT)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.PRESENT
-                        ? "bg-green-600 text-white shadow-sm ring-2 ring-green-500/50"
-                        : "bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg"
+                        ? "bg-green-700 text-white shadow-sm ring-2 ring-green-500/50"
+                        : "bg-surface-2 text-fg-muted hover:bg-brand-tint hover:text-fg"
                     } disabled:opacity-60 disabled:cursor-not-allowed`}
                   >
                     PRESENT
@@ -370,11 +375,12 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                   <button
                     type="button"
                     disabled={locked}
+                    aria-pressed={student.status === AttendanceStatus.LATE}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.LATE)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.LATE
-                        ? "bg-amber-600 text-white shadow-sm ring-2 ring-amber-500/50"
-                        : "bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg"
+                        ? "bg-amber-700 text-white shadow-sm ring-2 ring-amber-500/50"
+                        : "bg-surface-2 text-fg-muted hover:bg-brand-tint hover:text-fg"
                     } disabled:opacity-60 disabled:cursor-not-allowed`}
                   >
                     LATE
@@ -383,11 +389,12 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                   <button
                     type="button"
                     disabled={locked}
+                    aria-pressed={student.status === AttendanceStatus.ABSENT}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.ABSENT)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.ABSENT
-                        ? "bg-rose-600 text-white shadow-sm ring-2 ring-rose-500/50"
-                        : "bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg"
+                        ? "bg-rose-700 text-white shadow-sm ring-2 ring-rose-500/50"
+                        : "bg-surface-2 text-fg-muted hover:bg-brand-tint hover:text-fg"
                     } disabled:opacity-60 disabled:cursor-not-allowed`}
                   >
                     ABSENT
@@ -396,11 +403,12 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                   <button
                     type="button"
                     disabled={locked}
+                    aria-pressed={student.status === AttendanceStatus.EXCUSED}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.EXCUSED)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.EXCUSED
-                        ? "bg-sky-600 text-white shadow-sm ring-2 ring-sky-500/50"
-                        : "bg-surface-2 text-fg-muted hover:bg-surface-3 hover:text-fg"
+                        ? "bg-sky-700 text-white shadow-sm ring-2 ring-sky-500/50"
+                        : "bg-surface-2 text-fg-muted hover:bg-brand-tint hover:text-fg"
                     } disabled:opacity-60 disabled:cursor-not-allowed`}
                   >
                     EXCUSED
@@ -412,11 +420,12 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                   <input
                     type="text"
                     disabled={locked}
+                    aria-label={`Remarks for ${student.firstName} ${student.lastName}`}
                     placeholder="Remarks (e.g. sick note)..."
                     value={student.remarks}
                     onChange={(e) => handleRemarksChange(student.studentId, e.target.value)}
                     maxLength={500}
-                    className="w-full text-xs rounded-lg border border-line bg-surface-base px-3 py-2 text-fg placeholder:text-fg-muted/60 focus:outline-none focus:ring-1 focus:ring-brand disabled:opacity-50"
+                    className="w-full text-xs rounded-lg border border-line bg-field px-3 py-2 text-fg placeholder:text-fg-muted/60 focus:outline-none focus:ring-1 focus:ring-brand disabled:opacity-50"
                   />
                 </div>
               </div>
@@ -427,7 +436,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
 
       {/* Floating Save Bar for long lists on mobile/desktop */}
       {isEditable && entries.length > 5 && (
-        <div className="sticky bottom-4 z-10 flex justify-end p-3 bg-surface-base/90 backdrop-blur border border-line rounded-xl shadow-lg">
+        <div className="sticky bottom-4 z-10 flex justify-end p-3 bg-surface/95 backdrop-blur border border-line rounded-xl shadow-lg">
           <Button type="button" onClick={handleSave} disabled={saving} className="min-h-11 px-6">
             {saving ? "Saving..." : "Save Roll Call"}
           </Button>

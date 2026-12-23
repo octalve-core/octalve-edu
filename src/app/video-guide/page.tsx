@@ -61,7 +61,7 @@ export default function VideoGuidePage() {
       <header className="border-b border-line bg-surface/80 backdrop-blur-md sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <Link href="/" className="flex items-center gap-2 text-sm font-semibold text-fg hover:text-brand transition-colors">
+            <Link href="/" className="flex items-center gap-2 text-sm font-semibold text-fg hover:text-brand-fg transition-colors">
               <svg className="w-5 h-5 text-brand" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
@@ -69,7 +69,9 @@ export default function VideoGuidePage() {
             </Link>
             <span className="text-line-strong font-light">|</span>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-brand/10 text-brand">Product Guide</span>
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-brand/10 text-brand-fg">
+                Product Guide
+              </span>
               <h1 className="text-sm font-semibold tracking-tight text-fg sm:text-base">End-to-End Walkthrough & Tour</h1>
             </div>
           </div>
@@ -204,7 +206,7 @@ export default function VideoGuidePage() {
                               {ch.role}
                             </span>
                           </div>
-                          <p className={`text-xs font-semibold truncate ${isActive ? "text-brand" : "text-fg"}`}>{ch.title}</p>
+                          <p className={`text-xs font-semibold truncate ${isActive ? "text-brand-fg" : "text-fg"}`}>{ch.title}</p>
                         </div>
                         <span className="font-mono text-xs text-fg-muted shrink-0 mt-1">{ch.formattedTime}</span>
                       </button>
@@ -238,7 +240,7 @@ export default function VideoGuidePage() {
                     <p className="text-[11px] text-fg-muted">1 page per step with screenshots</p>
                   </div>
                 </div>
-                <a href={`${MEDIA.base}/walkthrough.pdf`} download className="text-xs font-medium text-brand hover:underline">
+                <a href={`${MEDIA.base}/walkthrough.pdf`} download className="text-xs font-medium text-brand-fg hover:underline">
                   Download
                 </a>
               </div>
@@ -259,7 +261,7 @@ export default function VideoGuidePage() {
                     <p className="text-[11px] text-fg-muted">Timestamped step captions</p>
                   </div>
                 </div>
-                <a href={`${MEDIA.base}/walkthrough.vtt`} download className="text-xs font-medium text-brand hover:underline">
+                <a href={`${MEDIA.base}/walkthrough.vtt`} download className="text-xs font-medium text-brand-fg hover:underline">
                   Download
                 </a>
               </div>
