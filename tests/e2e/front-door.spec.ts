@@ -99,8 +99,8 @@ test.describe("changing the code in the address bar", () => {
 
   test("signed out: the school pages send you to sign in, and say nothing about whether the school exists", async ({ page }) => {
     await page.goto(`/schools/${a.code}`);
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(new RegExp(`/login\\?next=%2Fschools%2F${a.code}$`));
     await page.goto("/schools/no-such-school");
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login\?next=%2Fschools%2Fno-such-school$/);
   });
 });

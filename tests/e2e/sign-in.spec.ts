@@ -9,6 +9,7 @@ import {
   passwordField,
   signInButton,
   signInThroughUi,
+  signInToSchool,
   signOut,
   trackLoginRequests,
   waitForHydration,
@@ -20,6 +21,8 @@ test.beforeAll(async () => {
 });
 
 const SESSION_COOKIE = "octalve.session-token";
+/// A session that ended without the person choosing to sign out comes back to the page it was on (task 0082).
+const LOGIN_FOR_SCHOOL = /\/login\?next=%2Fschools%2F[a-z0-9-]+$/;
 
 test.describe("signing in", () => {
   test("valid credentials land on the dashboard, showing who and which school; the cookie is HttpOnly", async ({ page, context }) => {
@@ -450,7 +453,7 @@ test.describe("staying signed in, and signing out", () => {
     await expect(other).toHaveURL(/\/login$/);
 
     await page.goBack(); // whether restored from the back/forward cache or re-fetched…
-    await expect(page).toHaveURL(/\/login$/); // …it must end at sign-in
+    await expect(page).toHaveURL(LOGIN_FOR_SCHOOL); // …it must end at sign-in
     await expect(page.getByRole("heading", { name: /Welcome, / })).toHaveCount(0);
   });
 
@@ -461,7 +464,7 @@ test.describe("staying signed in, and signing out", () => {
     // be provoked here; this drives the same code path a bfcache-happy browser
     // would (a `pageshow` with persisted=true) against a genuinely dead session.
     const user = await createUser({ role: Role.ADMIN });
-    await signInThroughUi(page, user);
+    await signInToSchool(page, user);
     await expect(page.getByRole("heading", { name: /Welcome/ })).toBeVisible();
 
     await db.session.deleteMany({ where: { userId: user.id } }); // signed out elsewhere
@@ -471,7 +474,7 @@ test.describe("staying signed in, and signing out", () => {
     // listening. Re-dispatch until the page reacts (no arbitrary sleeps).
     await expect(async () => {
       await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })));
-      await expect(page).toHaveURL(/\/login$/, { timeout: 1000 });
+      await expect(page).toHaveURL(LOGIN_FOR_SCHOOL, { timeout: 1000 });
     }).toPass({ timeout: 15_000 });
     await expect(page.getByRole("heading", { name: /Welcome, / })).toHaveCount(0);
   });
@@ -498,27 +501,27 @@ test.describe("staying signed in, and signing out", () => {
 
     await signOut(page);
     await expect(page).toHaveURL(/\/login$/);
-    await expect(other).toHaveURL(/\/login$/);
+    await expect(other).toHaveURL(LOGIN_FOR_SCHOOL);
     await expect(other.getByRole("heading", { name: /Welcome, / })).toHaveCount(0);
   });
 
   test("a session revoked on the server (e.g. 'sign out everywhere') is honoured at the next navigation", async ({ page }) => {
     const user = await createUser({ role: Role.ADMIN });
-    await signInThroughUi(page, user);
+    await signInToSchool(page, user);
     await db.session.deleteMany({ where: { userId: user.id } });
 
     await page.reload();
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(LOGIN_FOR_SCHOOL);
   });
 
   test("an idle-expired session sends the user back to sign in", async ({ page, context }) => {
     const user = await createUser({ role: Role.ADMIN });
-    await signInThroughUi(page, user);
+    await signInToSchool(page, user);
     const token = (await context.cookies()).find((c) => c.name === SESSION_COOKIE)!.value;
     await db.session.update({ where: { tokenHash: sha256Hex(token) }, data: { expires: new Date(Date.now() - 1000) } });
 
     await page.reload();
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(LOGIN_FOR_SCHOOL);
   });
 
   test("a signed-out visitor is sent to /login from /dashboard, is shown the landing page (with the way in) at /, and never sees protected content", async ({

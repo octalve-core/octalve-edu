@@ -8,7 +8,10 @@ import { TextField } from "@/components/ui/TextField";
 import { SelectField } from "@/components/ui/SelectField";
 import { Alert } from "@/components/ui/Alert";
 import { ArrowLeftIcon, CheckCircleIcon, PrinterIcon } from "@/components/ui/icons";
+import { failureText } from "@/components/academics/useApi";
+import { reasonOf, sendJson, type Reply } from "@/components/auth/postJson";
 import { formatNaira } from "@/lib/finance/format";
+import { balanceOf } from "@/lib/finance/open-invoice";
 import { PaystackMockModal } from "./PaystackMockModal";
 
 export interface InvoiceDetailData {
@@ -44,6 +47,8 @@ export interface InvoiceDetailData {
     channel?: string | null;
     paidAt?: string | null;
     receiptNo?: string | null;
+    /// The bank's or teller's own reference of a payment the bursary recorded.
+    metadata?: { reference?: string } | null;
     createdAt: string;
   }>;
   discounts: Array<{
@@ -59,10 +64,17 @@ export interface InvoiceDetailData {
 /// What the school's rule says about paying this invoice in parts (task 0029): the sentence, the smallest part in naira and whether the invoice is marked "pay in full".
 export type PartPaymentInfo = { text: string; minimum: string; payInFull: boolean };
 
+/// Why the server refused, in its own words where it gave them.
+const refusalText = (reply: Reply, fallback: string): string => failureText(reply.status, reasonOf(reply, fallback));
+
 interface InvoiceDetailViewProps {
   schoolCode: string;
   invoice: InvoiceDetailData;
+  /// May apply a discount.
   canManageFinance: boolean;
+  /// May start an online payment, and may record one taken at the school: the rules of the two routes (lib/finance/payment-access.ts). The API checks again.
+  canPayOnline: boolean;
+  canRecordPayment: boolean;
   /// May mark the invoice "pay in full" (the school's administrator only; the API checks again).
   canChangeRules?: boolean;
   partPayment?: PartPaymentInfo;
@@ -74,6 +86,8 @@ export function InvoiceDetailView({
   schoolCode,
   invoice: initialInvoice,
   canManageFinance,
+  canPayOnline,
+  canRecordPayment,
   canChangeRules = false,
   partPayment: initialPartPayment,
   onRefresh,
@@ -87,6 +101,8 @@ export function InvoiceDetailView({
   // Paystack online payment modal state
   const [isPayModalOpen, setIsPayModalOpen] = useState(false);
   const [payAmount, setPayAmount] = useState<string>("");
+  // Each dialog says its own refusal: the page behind an open dialog cannot be seen or read out.
+  const [payError, setPayError] = useState<string | null>(null);
   const [isInitializingPayment, setIsInitializingPayment] = useState(false);
   const [mockPaymentRef, setMockPaymentRef] = useState<string | null>(null);
   const [mockFormattedAmount, setMockFormattedAmount] = useState<string>("");
@@ -97,6 +113,7 @@ export function InvoiceDetailView({
   const [manualChannel, setManualChannel] = useState<string>("bank_transfer");
   const [manualRef, setManualRef] = useState<string>("");
   const [manualNote, setManualNote] = useState<string>("");
+  const [manualError, setManualError] = useState<string | null>(null);
   const [isSubmittingManual, setIsSubmittingManual] = useState(false);
 
   // Discount modal state
@@ -104,12 +121,13 @@ export function InvoiceDetailView({
   const [discountAmount, setDiscountAmount] = useState<string>("");
   const [discountReason, setDiscountReason] = useState<string>("");
   const [discountMode, setDiscountMode] = useState<string>("MANUAL_OVERRIDE");
+  const [discountError, setDiscountError] = useState<string | null>(null);
   const [isSubmittingDiscount, setIsSubmittingDiscount] = useState(false);
 
   // Derived financials
   const totalAmountNum = Number(invoice.totalAmount);
   const amountPaidNum = Number(invoice.amountPaid);
-  const remainingBalance = Math.max(0, totalAmountNum - amountPaidNum);
+  const remainingBalance = balanceOf(invoice.totalAmount, invoice.amountPaid);
   const isFullySettled = invoice.status === "PAID" || remainingBalance === 0;
   const isWaived = invoice.status === "WAIVED";
 
@@ -163,49 +181,40 @@ export function InvoiceDetailView({
   // 1. Initialize Online Paystack Payment
   const handleStartOnlinePayment = () => {
     setPayAmount(remainingBalance.toString());
+    setPayError(null);
     setIsPayModalOpen(true);
   };
 
   const handleProceedToPaystack = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsInitializingPayment(true);
     setNotification(null);
+    setPayError(null);
 
     const amountNum = Number(payAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
-      setNotification({ type: "error", message: "Please enter a valid payment amount." });
-      setIsInitializingPayment(false);
+      setPayError("Please enter a valid payment amount.");
       return;
     }
 
-    try {
-      const res = await fetch(`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/pay`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ amount: amountNum }),
-      });
+    setIsInitializingPayment(true);
+    const res = await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/pay`, "POST", { amount: amountNum });
+    setIsInitializingPayment(false);
+    if (!res.ok) {
+      setPayError(refusalText(res, "The payment could not be started."));
+      setIsPayModalOpen(true); // closed while it was being sent: the reason is still told
+      return;
+    }
 
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error?.message || "Failed to initialize payment.");
-      }
+    const { reference, authorizationUrl } = res.data as { reference: string; authorizationUrl?: string };
+    setIsPayModalOpen(false);
 
-      const { reference, authorizationUrl } = json.data;
-      setIsPayModalOpen(false);
-
-      // Dual-mode handling: in dev/test, open interactive mock modal
-      if (authorizationUrl?.startsWith("mock://") || !authorizationUrl) {
-        setMockPaymentRef(reference);
-        setMockFormattedAmount(formatNaira(amountNum));
-      } else {
-        // In real gateway mode, redirect to Paystack checkout URL
-        window.location.href = authorizationUrl;
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error initializing checkout.";
-      setNotification({ type: "error", message: msg });
-    } finally {
-      setIsInitializingPayment(false);
+    // Dual-mode handling: in dev/test, open interactive mock modal
+    if (authorizationUrl?.startsWith("mock://") || !authorizationUrl) {
+      setMockPaymentRef(reference);
+      setMockFormattedAmount(formatNaira(amountNum));
+    } else {
+      // In real gateway mode, redirect to Paystack checkout URL
+      window.location.href = authorizationUrl;
     }
   };
 
@@ -239,50 +248,45 @@ export function InvoiceDetailView({
     setManualRef("");
     setManualNote("");
     setManualChannel("bank_transfer");
+    setManualError(null);
     setIsManualModalOpen(true);
   };
 
   const handleSubmitManualPayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmittingManual(true);
     setNotification(null);
+    setManualError(null);
 
     const amountNum = Number(manualAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
-      setNotification({ type: "error", message: "Please specify a valid payment amount." });
-      setIsSubmittingManual(false);
+      setManualError("Please specify a valid payment amount.");
       return;
     }
 
-    try {
-      const res = await fetch(`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/manual-payment`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: amountNum,
-          channel: manualChannel,
-          reference: manualRef || undefined,
-          note: manualNote || undefined,
-        }),
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error?.message || "Failed to record manual payment.");
-      }
-
+    setIsSubmittingManual(true);
+    const res = await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/manual-payment`, "POST", {
+      amount: amountNum,
+      channel: manualChannel,
+      reference: manualRef || undefined,
+      note: manualNote || undefined,
+    });
+    if (!res.ok) {
+      // With no answer, nobody knows yet whether it was recorded, and the form has no receipt number that would stop a second one.
+      setManualError(
+        res.status === 0
+          ? "The connection dropped before an answer came. Once you are connected, check the payment ledger before you record it again."
+          : refusalText(res, "The payment could not be recorded."),
+      );
+      setIsManualModalOpen(true);
+    } else {
       setNotification({
         type: "success",
-        message: `Manual payment of ${formatNaira(amountNum)} recorded. Receipt: ${json.data?.receiptNo || "Generated"}`,
+        message: `Manual payment of ${formatNaira(amountNum)} recorded. Receipt: ${res.data?.receiptNo || "Generated"}`,
       });
       setIsManualModalOpen(false);
       await refreshInvoice();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error saving manual payment.";
-      setNotification({ type: "error", message: msg });
-    } finally {
-      setIsSubmittingManual(false);
     }
+    setIsSubmittingManual(false);
   };
 
   // 3. Submit Discount
@@ -290,49 +294,39 @@ export function InvoiceDetailView({
     setDiscountAmount("");
     setDiscountReason("");
     setDiscountMode("MANUAL_OVERRIDE");
+    setDiscountError(null);
     setIsDiscountModalOpen(true);
   };
 
   const handleSubmitDiscount = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmittingDiscount(true);
     setNotification(null);
+    setDiscountError(null);
 
     const amountNum = Number(discountAmount);
     if (isNaN(amountNum) || amountNum <= 0) {
-      setNotification({ type: "error", message: "Please enter a valid discount amount." });
-      setIsSubmittingDiscount(false);
+      setDiscountError("Please enter a valid discount amount.");
       return;
     }
 
-    try {
-      const res = await fetch(`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/discount`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          amount: amountNum,
-          reason: discountReason,
-          mode: discountMode,
-        }),
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error?.message || "Failed to apply discount.");
-      }
-
+    setIsSubmittingDiscount(true);
+    const res = await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/discount`, "POST", {
+      amount: amountNum,
+      reason: discountReason,
+      mode: discountMode,
+    });
+    if (!res.ok) {
+      setDiscountError(refusalText(res, "The discount could not be applied."));
+      setIsDiscountModalOpen(true);
+    } else {
       setNotification({
         type: "success",
         message: `Discount of ${formatNaira(amountNum)} applied successfully.`,
       });
       setIsDiscountModalOpen(false);
       await refreshInvoice();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Error applying discount.";
-      setNotification({ type: "error", message: msg });
-    } finally {
-      setIsSubmittingDiscount(false);
     }
+    setIsSubmittingDiscount(false);
   };
 
   const studentFullName = [invoice.student.firstName, invoice.student.middleName, invoice.student.lastName].filter(Boolean).join(" ");
@@ -363,17 +357,18 @@ export function InvoiceDetailView({
           </Button>
 
           {canManageFinance && !isFullySettled && !isWaived && (
-            <>
-              <Button type="button" variant="secondary" onClick={handleOpenDiscountModal}>
-                Apply Discount
-              </Button>
-              <Button type="button" variant="secondary" onClick={handleOpenManualModal}>
-                Record Payment
-              </Button>
-            </>
+            <Button type="button" variant="secondary" onClick={handleOpenDiscountModal}>
+              Apply Discount
+            </Button>
           )}
 
-          {!isFullySettled && !isWaived && (
+          {canRecordPayment && !isFullySettled && !isWaived && (
+            <Button type="button" variant="secondary" onClick={handleOpenManualModal}>
+              Record Payment
+            </Button>
+          )}
+
+          {canPayOnline && !isFullySettled && !isWaived && (
             <Button
               type="button"
               variant="primary"
@@ -563,7 +558,7 @@ export function InvoiceDetailView({
                         </td>
                         <td className="py-3 px-4 font-mono font-medium text-fg">{p.receiptNo || "—"}</td>
                         <td className="py-3 px-4 text-xs font-medium uppercase text-fg-muted">{p.channel || p.provider}</td>
-                        <td className="py-3 px-4 font-mono text-xs text-fg-muted">{p.providerRef}</td>
+                        <td className="py-3 px-4 font-mono text-xs text-fg-muted">{p.metadata?.reference || p.providerRef}</td>
                         <td className="py-3 px-4">
                           <span
                             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold ${
@@ -636,6 +631,8 @@ export function InvoiceDetailView({
             hint="You can pay the full balance or make a partial instalment."
           />
 
+          {payError && <Alert variant="error">{payError}</Alert>}
+
           <div className="flex items-center justify-end gap-3 pt-3">
             <Button type="button" variant="secondary" onClick={() => setIsPayModalOpen(false)} disabled={isInitializingPayment}>
               Cancel
@@ -686,6 +683,7 @@ export function InvoiceDetailView({
             label="Bank / Transaction Reference (Optional)"
             type="text"
             placeholder="e.g. GTB/TRF/98124012"
+            maxLength={100}
             value={manualRef}
             onChange={(e) => setManualRef(e.target.value)}
           />
@@ -697,6 +695,8 @@ export function InvoiceDetailView({
             value={manualNote}
             onChange={(e) => setManualNote(e.target.value)}
           />
+
+          {manualError && <Alert variant="error">{manualError}</Alert>}
 
           <div className="flex items-center justify-end gap-3 pt-3">
             <Button type="button" variant="secondary" onClick={() => setIsManualModalOpen(false)} disabled={isSubmittingManual}>
@@ -745,6 +745,8 @@ export function InvoiceDetailView({
               { value: "APPROVAL_REQUIRED", label: "Require Principal Approval" },
             ]}
           />
+
+          {discountError && <Alert variant="error">{discountError}</Alert>}
 
           <div className="flex items-center justify-end gap-3 pt-3">
             <Button type="button" variant="secondary" onClick={() => setIsDiscountModalOpen(false)} disabled={isSubmittingDiscount}>

@@ -31,7 +31,7 @@ export default function OfflinePage() {
         <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
           <Link
             href="/"
-            className="inline-flex items-center justify-center rounded-xl bg-brand px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-brand/90 transition-colors"
+            className="inline-flex items-center justify-center rounded-xl bg-brand-strong px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-brand-strong-hover transition-colors"
           >
             Try Reconnecting
           </Link>

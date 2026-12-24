@@ -1,6 +1,6 @@
 import { Prisma, StandingEventAction, StandingSubject } from "@prisma/client";
 import type { ErrorDetail } from "@/lib/api/envelope";
-import { dayOf, type StandingAction } from "./rules";
+import { dayOf, effectiveStanding, type StandingAction } from "./rules";
 
 // Shared by the standing services: the result type, the history write, and the day.
 
@@ -79,6 +79,30 @@ export async function writeEvent(
       reason: event.reason,
     },
   });
+}
+
+/// Which of these students were suspended on `day`: the last decision taken by then is a suspension that had not ended (its last day counts). Read from the history, because the
+/// record holds only the standing of today.
+export async function studentsSuspendedOn(
+  tx: Pick<Prisma.TransactionClient, "standingEvent">,
+  tenantId: string,
+  day: string,
+  studentIds: string[],
+): Promise<Set<string>> {
+  const rows = await tx.standingEvent.findMany({
+    where: { tenantId, subject: StandingSubject.STUDENT, studentId: { in: studentIds }, startsOn: { lte: asDate(day) } },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: { studentId: true, action: true, endsOn: true },
+  });
+  const last = new Map(rows.map((row) => [row.studentId, row]));
+  return new Set(
+    studentIds.filter((id) => {
+      const row = last.get(id);
+      return (
+        row !== undefined && effectiveStanding(row.action, row.endsOn ? dayOf(row.endsOn) : null, day) === StandingEventAction.SUSPENDED
+      );
+    }),
+  );
 }
 
 export type HistoryEntry = {

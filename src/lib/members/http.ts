@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { Permission, Role } from "@prisma/client";
 import { fail } from "@/lib/api/envelope";
+import { STAFF_HOLD_MESSAGE } from "@/lib/standing/rules";
 import type { MemberFailure } from "./service";
 
 // The HTTP face of the members/invitations rules: one place that turns a refusal into a status, a stable `code` and words a
@@ -53,5 +54,8 @@ export function memberFailure(reason: MemberFailure): Response {
       return fail("A campus administrator needs a campus. Choose one.", 400, "VALIDATION", [
         { path: "body.campusId", message: "Choose the campus they will administer." },
       ]);
+    case "SUSPENDED":
+    case "TERMINATED":
+      return fail(STAFF_HOLD_MESSAGE[reason], 409, reason);
   }
 }

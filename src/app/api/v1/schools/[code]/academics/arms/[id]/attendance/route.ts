@@ -31,9 +31,9 @@ export const GET = withAuth(
     if (noAccess) return noAccess;
 
     const dateStr = query.date ?? new Date().toISOString().split("T")[0];
-    const role = auth.tenant.role;
+    const { role, campusId } = auth.tenant;
 
-    const result = await auth.tenant.run((tx) => getArmRollCall(tx, auth.tenant.tenantId, id, dateStr, role));
+    const result = await auth.tenant.run((tx) => getArmRollCall(tx, auth.tenant.tenantId, id, dateStr, role, campusId));
 
     if (!result.ok) {
       return attendanceFailure(result.failure);
@@ -51,8 +51,8 @@ export const POST = withAuth(
     const { id } = await ctx.params;
     if (!isPlausibleId(id)) return notFound("arm");
 
-    // A campus administrator takes the roll only of their own campus's arms (404 for another campus, 403 for a school-wide arm). Teachers keep
-    // the behaviour they had; reads follow row-level security, which already hides another campus's arm.
+    // A campus administrator takes the roll only of their own campus's arms (404 for another campus, 403 for a school-wide arm). Row-level security
+    // separates schools, not campuses, so every campus rule is checked here or in the service.
     if (auth.tenant.role === "CAMPUS_ADMIN") {
       const outOfScope = await armScope(auth, id);
       if (outOfScope) return outOfScope;

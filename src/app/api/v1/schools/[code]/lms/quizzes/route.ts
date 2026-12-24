@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { ok } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
+import { actorOf, lmsAnswer } from "@/lib/lms/http";
 import { createQuizSchema } from "@/lib/lms/validation";
 import { listQuizzes, createQuiz } from "@/lib/lms/service";
 import { z } from "zod";
@@ -14,8 +15,8 @@ const querySchema = z.object({
 // GET /api/v1/schools/[code]/lms/quizzes
 export const GET = withAuth(
   validate({ query: querySchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { query }) => {
-    // what the caller may see depends on their role: drafts are for staff (the service decides)
-    const quizzes = await listQuizzes(auth.tenant.tenantId, { userId: auth.userId, role: auth.tenant.role }, query);
+    // what the caller sees depends on their role and their campus (the service decides)
+    const quizzes = await listQuizzes(auth.tenant.tenantId, actorOf(auth), query);
     return ok(quizzes);
   }),
   {
@@ -28,8 +29,7 @@ export const GET = withAuth(
 // POST /api/v1/schools/[code]/lms/quizzes
 export const POST = withAuth(
   validate({ body: createQuizSchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { body }) => {
-    const quiz = await createQuiz(auth.tenant.tenantId, auth.userId, body);
-    return ok(quiz, {}, 201);
+    return lmsAnswer(await createQuiz(auth.tenant.tenantId, actorOf(auth), body), 201);
   }),
   {
     tenant: true,

@@ -163,7 +163,7 @@ export function emailChangeTakenNotice(to: string) {
 // --- Invitations (plan §0.5.4) --------------------------------------------------------------------------------
 
 /// A name goes into a header (the subject) and a line of text: never let it break either.
-const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
+export const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ").trim();
 
 /// The token travels in the URL FRAGMENT, like a reset link: no server log, no Referer.
 export function invitationLink(token: string): string {

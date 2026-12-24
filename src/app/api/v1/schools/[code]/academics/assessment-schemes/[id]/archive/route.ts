@@ -4,6 +4,7 @@ import { WRITE_ROLES, academicFailure, isPlausibleId, notFound, writeLimited } f
 import { archiveScheme } from "@/lib/academics/assessment";
 
 // POST /api/v1/schools/[code]/academics/assessment-schemes/[id]/archive — ADMIN only. Archived schemes stay forever (results may reference them).
+// 409 SCHEME_IN_USE while marks depend on it, naming the classes, the sessions and the number of marks (task 0091).
 type Ctx = { params: Promise<{ code: string; id: string }> };
 
 export const POST = withAuth(

@@ -849,3 +849,144 @@
 - [x] Fixed: the history prints `when(row.at)` (two lines)
 - [x] Test, failing first: `tests/unit/programs-date-format.spec.ts` (a source-level guard over `src/components/programs/`, and a test of its own detector): 1 failed, naming `ProgramPeopleTab.tsx:396`; fixed tree: unit 1271 passed
 - [ ] Not done: the same bare call in other modules is listed in the task file (finance invoice view 6, delivery logs 1, LMS 2, sessions 2, announcements 1); not run: api, integration and https, the browser suite, mutation passes (deferred)
+
+## TASK-0078: Coursework is changed, read and marked by the people who answer for it
+
+[Task file](0078-coursework-authority.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-coursework-access`, not pushed or merged. No schema or migration change.
+
+- [x] One rule says who may change a piece of coursework and who may read, mark and record a pupil's work; every coursework route goes through it
+- [x] A subject or class named in a write is a live one of the school within the writer's reach (ISS-0028)
+- [x] A partial edit changes only what it names, and a mark is never above the work's total
+- [x] "Create Assignment" is the shared dialog
+- [x] Tests: new `api/lms-authority` (18), `api/quiz-question-secrecy` (7), `unit/lms-authority` (21) and `e2e/lms-submissions` (3, desktop and phone), three older specs and `e2e/lms-a11y` (the shared dialog) adjusted; the tests of the new rules fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: a pupil still sees every class's published work of their campus (a choice for the maintainer)
+
+## TASK-0079: An e-mail is words, and one function draws them as a page
+
+[Task file](0079-email-drawn-from-words.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-email-html`, not pushed or merged. No migration.
+
+- [x] What a person or a template writes reaches the reader as those words; `lib/email/render.ts` is the only code that makes e-mail markup
+- [x] Account mail that the mail service asks to slow down is tried again, three tries in all
+- [x] A message to a family names only pages that exist, uses the school's own wording where the school changed it, and is queued in the same transaction as the change it is about
+- [x] The sender of a Quick Alert is told what happened to it
+- [x] Tests: new `integration/communication-own-wording` (3) and `unit/email-render` (5), the tags, event-trigger and template specs extended; the behaviour tests fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: templates a school edited while they were HTML are not converted; see the register for what stays open in the sending queue
+
+## TASK-0080: A question picture is kept under a key that ends in its file extension
+
+[Task file](0080-question-picture-keys.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-picture-key`, not pushed or merged. No migration; saved rows are unchanged.
+
+- [x] A picture can be saved, shown and removed whichever image store the deployment uses
+- [x] Tests: `api/question-bank-images` and `unit/question-bank-images` extended, a Cloudinary store included; they fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: no request was made to the real Cloudinary service (it needs an account's credentials)
+
+## TASK-0081: The app can be installed
+
+[Task file](0081-installable-app.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-app-install`, not pushed or merged. No migration.
+
+- [x] The manifest has the icons Chrome asks for, and each launcher shortcut opens its tool inside the person's own school
+- [x] The offline pre-cache lists only addresses that are served (cache name `octalve-edu-v2`)
+- [x] Tests: new `api/pwa-install` (3) and `unit/pwa-manifest` (5); the API tests fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: not tried on a phone (needs a deployment)
+
+## TASK-0082: After signing in, a person comes back to the page they asked for
+
+[Task file](0082-return-to-the-page-after-sign-in.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-return-to`, not pushed or merged. No migration.
+
+- [x] `safeReturnTo` is the one reader of the address to come back to, and only a page of this site is followed
+- [x] The query is kept; pages that are part of signing in are never returned to
+- [x] Tests: new `unit/return-to` (10); the sign-in, front-door, landing, password-reset and account specs now expect the way back and fail on the old code (the HTTPS cookie spec was not run there); they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+
+## TASK-0083: Small interface faults: the pointer, the loading state, white text on the strong brand fill
+
+[Task file](0083-pointer-loading-and-brand-fill.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-press-and-load`, not pushed or merged. No migration.
+
+- [x] What can be pressed shows a pointer, a press on a link is answered at once, and white text sits on the strong brand fill
+- [x] The header, the phone tab bar and the Quick Tools button are not printed, and the button sits above the tab bar
+- [x] Tests: new `unit/shell-guards` (3) and `unit/pointer-cursor` (2); the three behaviour guards fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: a browser test of the loading placeholder; the contrast items in the register
+
+## TASK-0084: A form is written for classes and with questions its writer can reach
+
+[Task file](0084-forms-within-reach.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-forms-reach`, not pushed or merged. No migration.
+
+- [x] A practice set, questionnaire or paper work is written for classes of the writer's campus or of the whole school, and a roll call holds only pupils of the paper's campus
+- [x] A practice set copies only questions the bank shows its writer, and the practice-set route answers for practice sets only
+- [x] Tests: new `api/forms-reach` (16); 11 fail on the old code, the others are controls or skipped; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: paper work has no route that changes it (no screen offered one)
+
+## TASK-0085: Who may read and change a pupil's higher-education record
+
+[Task file](0085-higher-education-record-reach.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-higher-ed-reach`, not pushed or merged. No migration.
+
+- [x] The higher-education routes follow the campus and pupil rules of the rest of the school, and an unexpected error carries no program or database text
+- [x] Teachers no longer record grades, because nothing says who teaches which course
+- [x] Tests: new `api/higher-ed-access` (8), all failing on the old code; the route guard list follows; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: the semester credit-load rule, a course assignment for staff, an approval step for grades, rate limits
+
+## TASK-0086: Who may change the timetable, and standing on Reactivate, Restore and invitations
+
+[Task file](0086-timetable-writers-and-staff-standing.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-staff-authority`, not pushed or merged. No migration.
+
+- [x] The timetable is written by administrators only
+- [x] A suspended or terminated member of staff comes back only by the standing actions
+- [x] Tests: new `api/timetable-writers` (2) and `unit/staff-hold` (3), `api/standing` extended; the API tests fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: linking a sign-in to a staff record does not read its standing; see the register for the timetable items
+
+## TASK-0087: Guardians and class rolls stay within the reader's campus
+
+[Task file](0087-guardians-and-class-rolls-within-the-campus.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-campus-people`, not pushed or merged. No migration.
+
+- [x] Someone bound to one campus finds, links and adds only the guardians they may see
+- [x] The class list, the class report-card file and the roll call of a school-wide class name only the pupils they may read
+- [x] Tests: `api/campus-admin-academics` and `api/campus-admin-people` extended; they fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: a teacher of a school-wide class still reads its whole roll (a choice for the maintainer)
+
+## TASK-0088: One change of an invoice at a time
+
+[Task file](0088-one-change-of-an-invoice-at-a-time.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-invoice-lock`, not pushed or merged. No migration.
+
+- [x] Every path that changes an invoice's amounts or status reads it under its row lock
+- [x] An unpaid invoice whose whole fee is discounted becomes `WAIVED`
+- [x] The bank's reference typed with a recorded payment is kept and shown; a pupil or guardian reads amounts and receipts, not the bursary's notes
+- [x] Tests: new `integration/finance-invoice-lock` (9) and `api/finance-invoice-changes` (3); all 12 fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: the payment gateway is still called while the invoice row is locked (register)
+
+## TASK-0089: The roll of the right session, sent once
+
+[Task file](0089-the-roll-of-the-right-session-sent-once.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-campus-people`, not pushed or merged. No migration.
+
+- [x] Every campus takes the roll of its own calendar
+- [x] A guardian is told at most once a day about an absence
+- [x] The roll on the screen, the one Save sends, is always the one of the chosen class and date
+- [x] Tests: new `api/attendance-day` (5) and `unit/current-session` (3); the 5 API tests fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: no limit on messages for a corrected past day (a choice for the maintainer)
+
+## TASK-0090: Payment tools, finance dialogs and error pages
+
+[Task file](0090-payment-tools-and-error-pages.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-payment-tools`, not pushed or merged. No migration.
+
+- [x] A payment can be recorded, or a payment link made, from the Quick Tools
+- [x] A payment kept without a connection belongs to the person who took it and never fails in silence
+- [x] A refusal is shown inside the open dialog, and a page that breaks or does not exist is answered in the app's own look
+- [x] Tests: new `unit/payment-tools` (7); no browser test of the tools, the dialogs or the error pages; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: the Quick Tools are still offered by role only, not by a member's permissions
+
+## TASK-0091: A person sends the marks they may send, a scheme that marks depend on stays, and the card says when it is not official
+
+[Task file](0091-sending-marks-and-schemes-in-use.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-marks-and-schemes`, not pushed or merged. No migration.
+
+- [x] On a marks sheet several people work on, each sends what is theirs, and an administrator confirms sending other people's
+- [x] An assessment scheme is archived only when no marks depend on it, and can be restored
+- [x] A report card says on screen and in print when a mark on it is not published, and lists subjects in one order
+- [x] Tests: new `api/results-sending-and-schemes` (4) and `unit/results-sending` (3); the API tests fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: a teacher who takes over a class does not send the drafts left by the one before (a choice for the maintainer)
+
+## TASK-0092: A notice reaches the people it is addressed to
+
+[Task file](0092-notice-audience.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-notice-audience`, not pushed or merged. No migration.
+
+- [x] A notice addressed to a class arm or a campus is read by that arm's or campus's pupils, guardians and teachers and by nobody else
+- [x] An expiry day counts whole, and a notice a person may not read is answered like one that does not exist
+- [x] Tests: new `api/announcements-audience` (11), `unit/announcements-rules` extended; 9 of the API tests fail on the old code, 2 are controls; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
+- [ ] Not done: who may address which audience (a choice for the maintainer)

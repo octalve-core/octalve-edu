@@ -8,7 +8,7 @@ import {
   computeRollCallSummary,
   RollCallSummary,
 } from "./paper-work";
-import { campusFilter, reachForm } from "./access";
+import { WRONG_CLASSES, campusFilter, classesFit, reachForm } from "./access";
 
 export class PaperWorkError extends Error {
   constructor(
@@ -27,6 +27,21 @@ async function requirePaperWork(tx: Tx, tenantId: string, userId: string, formId
   }
 }
 
+/// The pupils a roll call holds: those on the roll of these classes now. Paper work of one campus holds no pupil of another, also when a class is the whole school's.
+async function pupilsOnRoll(tx: Tx, tenantId: string, campusId: string | null, classGroupIds: string[]): Promise<string[]> {
+  const enrollments = await tx.studentEnrollment.findMany({
+    where: {
+      tenantId,
+      status: "ACTIVE",
+      classArm: { classGroupId: { in: classGroupIds } },
+      ...(campusId ? { student: { OR: [{ campusId }, { campusId: null }] } } : {}),
+    },
+    select: { studentId: true },
+    distinct: ["studentId"],
+  });
+  return enrollments.map((enrollment) => enrollment.studentId);
+}
+
 /**
  * Creates a new paper work assignment and auto-provisions the roll-call roster
  * for all active pupils in the targeted class groups.
@@ -36,6 +51,7 @@ export async function createPaperWork(tx: Tx, tenantId: string, campusId: string
   if (!validation.valid) {
     throw new PaperWorkError(validation.errors.join(" "), 400);
   }
+  if (!(await classesFit(tx, { tenantId, campusId, classGroupIds: input.classGroupIds }))) throw new PaperWorkError(WRONG_CLASSES, 400);
 
   const form = await tx.form.create({
     data: {
@@ -63,27 +79,15 @@ export async function createPaperWork(tx: Tx, tenantId: string, campusId: string
   });
 
   // Query all active enrolled students in targeted class groups
-  const enrollments = await tx.studentEnrollment.findMany({
-    where: {
-      tenantId,
-      status: "ACTIVE",
-      classArm: {
-        classGroupId: { in: input.classGroupIds },
-      },
-    },
-    select: {
-      studentId: true,
-    },
-    distinct: ["studentId"],
-  });
+  const roster = await pupilsOnRoll(tx, tenantId, campusId, input.classGroupIds);
 
-  if (enrollments.length > 0) {
+  if (roster.length > 0) {
     await tx.formTurnIn.createMany({
-      data: enrollments.map((e) => ({
+      data: roster.map((studentId) => ({
         tenantId,
         campusId,
         formId: form.id,
-        studentId: e.studentId,
+        studentId,
         status: TurnInStatus.PENDING,
       })),
       skipDuplicates: true,
@@ -115,7 +119,7 @@ export async function createPaperWork(tx: Tx, tenantId: string, campusId: string
     id: form.id,
     title: form.title,
     status: form.status,
-    rosterCount: enrollments.length,
+    rosterCount: roster.length,
   };
 }
 
@@ -399,15 +403,7 @@ export async function syncRosterForPaperWork(tx: Tx, tenantId: string, userId: s
     return { addedCount: 0 };
   }
 
-  const enrollments = await tx.studentEnrollment.findMany({
-    where: {
-      tenantId,
-      status: "ACTIVE",
-      classArm: { classGroupId: { in: classGroupIds } },
-    },
-    select: { studentId: true },
-    distinct: ["studentId"],
-  });
+  const roster = await pupilsOnRoll(tx, tenantId, form.campusId, classGroupIds);
 
   const existingTurnIns = await tx.formTurnIn.findMany({
     where: { tenantId, formId },
@@ -415,7 +411,7 @@ export async function syncRosterForPaperWork(tx: Tx, tenantId: string, userId: s
   });
 
   const existingStudentIds = new Set(existingTurnIns.map((t) => t.studentId));
-  const newStudentIds = enrollments.map((e) => e.studentId).filter((id) => !existingStudentIds.has(id));
+  const newStudentIds = roster.filter((id) => !existingStudentIds.has(id));
 
   if (newStudentIds.length > 0) {
     await tx.formTurnIn.createMany({

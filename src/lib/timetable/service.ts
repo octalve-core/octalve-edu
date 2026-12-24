@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { forTenant } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import {
@@ -140,10 +141,14 @@ export async function queryTimetableSlots(
 
 /**
  * Creates a single timetable slot, ensuring zero teacher/class/room conflicts.
+ *
+ * The staff record named in a write is a live one, and one the writer reaches: `staffInReach` is the route's `staffVisibleTo` (a campus administrator: their campus's staff and
+ * the whole school's). The same holds for the change and the batch below.
  */
 export async function createTimetableSlot(
   tenantId: string,
   input: CreateTimetableSlotInput,
+  staffInReach: Prisma.StaffRecordWhereInput = {},
 ): Promise<TimetableServiceResult<TimetableSlotDto>> {
   const tId = trustedTenantId(tenantId);
 
@@ -152,7 +157,7 @@ export async function createTimetableSlot(
     const [arm, subject, staff] = await Promise.all([
       tx.classArm.findFirst({ where: { id: input.classArmId, tenantId, archivedAt: null } }),
       tx.subject.findFirst({ where: { id: input.subjectId, tenantId } }),
-      tx.staffRecord.findFirst({ where: { id: input.staffRecordId, tenantId } }),
+      tx.staffRecord.findFirst({ where: { id: input.staffRecordId, tenantId, archivedAt: null, ...staffInReach } }),
     ]);
 
     if (!arm || !subject || !staff) {
@@ -211,6 +216,7 @@ export async function updateTimetableSlot(
   tenantId: string,
   id: string,
   input: UpdateTimetableSlotInput,
+  staffInReach: Prisma.StaffRecordWhereInput = {},
 ): Promise<TimetableServiceResult<TimetableSlotDto>> {
   const tId = trustedTenantId(tenantId);
 
@@ -232,8 +238,10 @@ export async function updateTimetableSlot(
       const subj = await tx.subject.findFirst({ where: { id: input.subjectId, tenantId } });
       if (!subj) return { ok: false, failure: "INVALID_FOREIGN_KEY", detail: "Subject not found." };
     }
-    if (input.staffRecordId && input.staffRecordId !== existing.staffRecordId) {
-      const staff = await tx.staffRecord.findFirst({ where: { id: input.staffRecordId, tenantId } });
+    // Checked whenever the change puts a teacher somewhere new (another teacher, or another arm). A lesson's room or time can still be corrected under the teacher it already has.
+    const staffId = input.staffRecordId ?? existing.staffRecordId;
+    if (staffId !== existing.staffRecordId || (input.classArmId ?? existing.classArmId) !== existing.classArmId) {
+      const staff = await tx.staffRecord.findFirst({ where: { id: staffId, tenantId, archivedAt: null, ...staffInReach } });
       if (!staff) return { ok: false, failure: "INVALID_FOREIGN_KEY", detail: "Staff record not found." };
     }
 
@@ -334,6 +342,7 @@ export async function deleteTimetableSlot(tenantId: string, id: string): Promise
 export async function batchSaveTimetable(
   tenantId: string,
   input: BatchSaveTimetableInput,
+  staffInReach: Prisma.StaffRecordWhereInput = {},
 ): Promise<TimetableServiceResult<{ savedCount: number; slots: TimetableSlotDto[] }>> {
   const tId = trustedTenantId(tenantId);
 
@@ -356,7 +365,7 @@ export async function batchSaveTimetable(
     const [arms, subjects, staff] = await Promise.all([
       tx.classArm.count({ where: { tenantId, id: { in: armIds }, archivedAt: null } }),
       tx.subject.count({ where: { tenantId, id: { in: subjectIds } } }),
-      tx.staffRecord.count({ where: { tenantId, id: { in: staffIds } } }),
+      tx.staffRecord.count({ where: { tenantId, id: { in: staffIds }, archivedAt: null, ...staffInReach } }),
     ]);
     if (arms !== armIds.length || subjects !== subjectIds.length || staff !== staffIds.length) {
       return { ok: false, failure: "INVALID_FOREIGN_KEY", detail: "Class arm, subject, or staff record does not exist in this school." };

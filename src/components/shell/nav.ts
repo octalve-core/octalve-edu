@@ -1,5 +1,6 @@
 import type { ComponentType, SVGProps } from "react";
 import type { Role } from "@prisma/client";
+import { quickToolFrom } from "@/components/tools/types";
 import {
   BookOpenIcon,
   BuildingIcon,
@@ -139,6 +140,20 @@ export function schoolFromPath(pathname: string, schools: readonly ShellSchool[]
   }
   if (!isValidTenantCode(code)) return null;
   return schools.find((school) => school.code === code) ?? null;
+}
+
+/// The query of a shortcut of the installed app (`shortcuts` in src/app/manifest.ts), as `/dashboard` receives it.
+export type ShortcutQuery = { tool?: string | string[]; action?: string | string[] };
+
+/// Where that shortcut leads inside a school: the Overview with the tool it asks for, or the roll. Only what is known here is carried, so the answer is always a page of this school; anything else,
+/// and a page the role has no entry for (the roll, for a pupil or a parent), is the Overview.
+export function shortcutHref(school: ShellSchool, asked: ShortcutQuery): string {
+  const overview = `/schools/${school.code}`;
+  const tool = quickToolFrom(asked.tool);
+  if (tool) return `${overview}?tool=${tool}`;
+  const academics = `${overview}/academics`;
+  if (asked.action === "attendance" && navFor(school).some((item) => item.href === academics)) return `${academics}?section=attendance`;
+  return overview;
 }
 
 /// The page's own name for the breadcrumb ("School / Users"), by path.

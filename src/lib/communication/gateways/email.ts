@@ -1,13 +1,19 @@
 import crypto from "node:crypto";
 import { devToolsEnabled } from "@/lib/dev-tools";
 import { recordDevEmail } from "@/lib/dev/email-inbox";
+import { renderEmailHtml } from "@/lib/email/render";
 import { notSetUp, standInAllowed } from "./stand-in";
+
+// A notice is words (task 0079): `body` is text and is posted as it is, and the page beside it is drawn from the same words by
+// lib/email/render.ts. There is no way to hand this file markup.
 
 export interface SendEmailParams {
   to: string | string[];
   subject: string;
+  /// Plain text.
   body: string;
-  html?: string;
+  /// The school the notice is from: its name heads the drawn page.
+  school?: string | null;
   from?: string;
 }
 
@@ -20,8 +26,9 @@ export interface SendEmailResult {
 export interface BatchEmailItem {
   to: string;
   subject: string;
+  /// Plain text.
   body: string;
-  html?: string;
+  school?: string | null;
 }
 
 /**
@@ -89,7 +96,7 @@ export async function sendEmail(params: SendEmailParams): Promise<SendEmailResul
         to: validRecipients,
         subject: params.subject,
         text: params.body,
-        html: params.html || params.body,
+        html: renderEmailHtml({ subject: params.subject, text: params.body, school: params.school }),
       }),
     });
 
@@ -142,7 +149,7 @@ export async function sendBatchEmails(
       to: [item.to],
       subject: item.subject,
       text: item.body,
-      html: item.html || item.body,
+      html: renderEmailHtml({ subject: item.subject, text: item.body, school: item.school }),
     }));
 
     const res = await fetch("https://api.resend.com/emails/batch", {

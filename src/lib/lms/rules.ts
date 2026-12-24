@@ -106,3 +106,13 @@ export function evaluateQuizAttempt(
     breakdown,
   };
 }
+
+/// A link on coursework or on a hand-in is a web address: http or https. Any other kind of address, or a text that is not an address, is not stored.
+export function isWebLink(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}

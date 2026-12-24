@@ -1,8 +1,9 @@
 import { Role, AnnouncementStatus, Prisma } from "@prisma/client";
-import { forTenant } from "@/lib/tenant/for-tenant";
+import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import { prisma } from "@/lib/db";
-import { isAnnouncementVisible, canManageAnnouncement, type ViewerProfile, sortAnnouncements } from "./rules";
+import { noticeViewer, type NoticeMember } from "./audience";
+import { isAnnouncementVisible, canManageAnnouncement, expiryInstant, sortAnnouncements, type AnnouncementLike } from "./rules";
 import type { CreateAnnouncementInput, UpdateAnnouncementInput, QueryAnnouncementsInput, AnnouncementFailure } from "./http";
 
 export type AnnouncementServiceResult<T> = { ok: true; data: T } | { ok: false; failure: AnnouncementFailure; detail?: string };
@@ -27,17 +28,37 @@ export interface AnnouncementDto {
   updatedAt: string;
 }
 
+const EXPIRES_TOO_EARLY = "The expiry cannot be before the publication.";
+
+/// The refusal when `editor` may not change `notice`. One they may not even read is NOT_FOUND, answered like an id that does not exist.
+async function manageRefusal(
+  tx: Tx,
+  tenantId: string,
+  notice: AnnouncementLike,
+  editor: NoticeMember,
+  action: "edit" | "delete",
+): Promise<{ ok: false; failure: AnnouncementFailure; detail?: string } | null> {
+  if (canManageAnnouncement(notice, editor)) return null;
+  if (!isAnnouncementVisible(notice, await noticeViewer(tx, tenantId, editor))) return { ok: false, failure: "NOT_FOUND" };
+  return {
+    ok: false,
+    failure: "UNAUTHORIZED",
+    detail: `Only the author or an administrator of its campus can ${action} this announcement.`,
+  };
+}
+
 /**
- * Lists announcements visible to the viewer within this tenant.
+ * Lists announcements visible to the member within this tenant.
  */
 export async function listAnnouncements(
   tenantId: string,
-  viewer: ViewerProfile,
+  member: NoticeMember,
   query: QueryAnnouncementsInput,
 ): Promise<{ items: AnnouncementDto[]; total: number; page: number; pageSize: number }> {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
+    const viewer = await noticeViewer(tx, tenantId, member);
     // Admins see all announcements; others only see PUBLISHED (or own authored items)
     const whereClause: Prisma.AnnouncementWhereInput = {
       tenantId,
@@ -136,12 +157,12 @@ export async function listAnnouncements(
 }
 
 /**
- * Gets a single announcement by ID, ensuring tenant isolation and viewer authorization.
+ * Gets a single announcement by ID, ensuring tenant isolation. One the member may not read is NOT_FOUND, like an id that does not exist.
  */
 export async function getAnnouncementById(
   tenantId: string,
   id: string,
-  viewer: ViewerProfile,
+  member: NoticeMember,
 ): Promise<AnnouncementServiceResult<AnnouncementDto>> {
   const tId = trustedTenantId(tenantId);
 
@@ -171,10 +192,10 @@ export async function getAnnouncementById(
           publishedAt: row.publishedAt,
           expiresAt: row.expiresAt,
         },
-        viewer,
+        await noticeViewer(tx, tenantId, member),
       )
     ) {
-      return { ok: false, failure: "UNAUTHORIZED", detail: "You do not have access to this announcement." };
+      return { ok: false, failure: "NOT_FOUND" };
     }
 
     const author = await prisma.user.findUnique({
@@ -238,10 +259,10 @@ export async function createAnnouncement(
     }
 
     const publishedAt = input.publishedAt ? new Date(input.publishedAt) : new Date();
-    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+    const expiresAt = input.expiresAt ? expiryInstant(input.expiresAt) : null;
 
-    if (expiresAt && expiresAt <= publishedAt) {
-      return { ok: false, failure: "BAD_REQUEST", detail: "Expiry date must be after publication date." };
+    if (expiresAt && expiresAt < publishedAt) {
+      return { ok: false, failure: "BAD_REQUEST", detail: EXPIRES_TOO_EARLY };
     }
 
     const created = await tx.announcement.create({
@@ -300,7 +321,7 @@ export async function createAnnouncement(
 export async function updateAnnouncement(
   tenantId: string,
   id: string,
-  editor: { userId: string; role: Role; campusId?: string | null },
+  editor: NoticeMember,
   input: UpdateAnnouncementInput,
 ): Promise<AnnouncementServiceResult<AnnouncementDto>> {
   const tId = trustedTenantId(tenantId);
@@ -314,13 +335,8 @@ export async function updateAnnouncement(
       return { ok: false, failure: "NOT_FOUND" };
     }
 
-    if (!canManageAnnouncement(existing, editor)) {
-      return {
-        ok: false,
-        failure: "UNAUTHORIZED",
-        detail: "Only the author or an administrator of its campus can edit this announcement.",
-      };
-    }
+    const refusal = await manageRefusal(tx, tenantId, existing, editor, "edit");
+    if (refusal) return refusal;
 
     // Verify foreign keys if updating
     if (input.campusId) {
@@ -330,6 +346,12 @@ export async function updateAnnouncement(
     if (input.classArmId) {
       const arm = await tx.classArm.findFirst({ where: { id: input.classArmId, tenantId, archivedAt: null } });
       if (!arm) return { ok: false, failure: "INVALID_AUDIENCE", detail: "Specified class arm does not exist." };
+    }
+
+    const publishedAt = input.publishedAt !== undefined ? new Date(input.publishedAt) : existing.publishedAt;
+    const expiresAt = input.expiresAt === undefined ? existing.expiresAt : input.expiresAt === null ? null : expiryInstant(input.expiresAt);
+    if ((input.publishedAt !== undefined || input.expiresAt !== undefined) && expiresAt && expiresAt < publishedAt) {
+      return { ok: false, failure: "BAD_REQUEST", detail: EXPIRES_TOO_EARLY };
     }
 
     const data: Prisma.AnnouncementUpdateInput = {};
@@ -344,8 +366,8 @@ export async function updateAnnouncement(
     }
     if (input.status !== undefined) data.status = input.status;
     if (input.isPinned !== undefined) data.isPinned = input.isPinned;
-    if (input.publishedAt !== undefined) data.publishedAt = new Date(input.publishedAt);
-    if (input.expiresAt !== undefined) data.expiresAt = input.expiresAt ? new Date(input.expiresAt) : null;
+    if (input.publishedAt !== undefined) data.publishedAt = publishedAt;
+    if (input.expiresAt !== undefined) data.expiresAt = expiresAt;
 
     const updated = await tx.announcement.update({
       where: { tenantId_id: { tenantId, id } },
@@ -392,7 +414,7 @@ export async function updateAnnouncement(
 export async function deleteAnnouncement(
   tenantId: string,
   id: string,
-  editor: { userId: string; role: Role; campusId?: string | null },
+  editor: NoticeMember,
 ): Promise<AnnouncementServiceResult<{ id: string; deleted: true }>> {
   const tId = trustedTenantId(tenantId);
 
@@ -405,13 +427,8 @@ export async function deleteAnnouncement(
       return { ok: false, failure: "NOT_FOUND" };
     }
 
-    if (!canManageAnnouncement(existing, editor)) {
-      return {
-        ok: false,
-        failure: "UNAUTHORIZED",
-        detail: "Only the author or an administrator of its campus can delete this announcement.",
-      };
-    }
+    const refusal = await manageRefusal(tx, tenantId, existing, editor, "delete");
+    if (refusal) return refusal;
 
     await tx.announcement.delete({
       where: { tenantId_id: { tenantId, id } },

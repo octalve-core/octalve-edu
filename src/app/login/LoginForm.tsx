@@ -18,7 +18,9 @@ type Status = "idle" | "submitting" | "success" | "paused";
 const PAUSE_SECONDS = 30;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function LoginForm() {
+/// `returnTo` is the page the person asked for before signing in, already checked by `safeReturnTo` (null: the dashboard).
+/// It is followed after either step of signing in, and never shown.
+export function LoginForm({ returnTo = null }: { returnTo?: string | null }) {
   const router = useRouter();
 
   const [email, setEmail] = useState("");
@@ -119,7 +121,7 @@ export function LoginForm() {
           return;
         }
         setStatus("success");
-        router.replace("/dashboard");
+        router.replace(returnTo ?? "/dashboard");
         router.refresh();
         return;
       }
@@ -152,7 +154,12 @@ export function LoginForm() {
     // The artifact draws the form directly on the page on desktop and in a card on phones.
     <div className="rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-7 lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
       {challenge !== null ? (
-        <MfaStep challenge={challenge} onBack={() => leaveMfaStep(null)} onExpired={(message) => leaveMfaStep(message)} />
+        <MfaStep
+          challenge={challenge}
+          returnTo={returnTo}
+          onBack={() => leaveMfaStep(null)}
+          onExpired={(message) => leaveMfaStep(message)}
+        />
       ) : (
         <>
           <h1 className="text-[22px] font-bold tracking-tight text-fg">Sign in to your dashboard</h1>
@@ -216,7 +223,9 @@ export function LoginForm() {
                   </span>
                 </Alert>
               )}
-              {status === "success" && <Alert variant="success">Signed in. Taking you to your dashboard…</Alert>}
+              {status === "success" && (
+                <Alert variant="success">Signed in. Taking you to {returnTo ? "the page you asked for" : "your dashboard"}…</Alert>
+              )}
             </div>
 
             <CheckboxField

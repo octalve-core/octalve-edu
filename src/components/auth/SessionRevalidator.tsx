@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { loginPathFor } from "@/lib/auth/return-to";
 import { onSignOutElsewhere } from "./authChannel";
 
 /// Renders nothing. Keeps a signed-in page honest about session state in the
@@ -12,6 +13,9 @@ import { onSignOutElsewhere } from "./authChannel";
 ///  - another tab signed out.
 /// Both simply re-run the server render, whose own session check redirects a
 /// signed-out visitor to /login. The server stays the source of truth.
+/// Either way the sign-in address carries this page, so signing in again comes
+/// back to it; the tab where the person chose to sign out goes to the plain
+/// /login (useSignOut).
 export function SessionRevalidator() {
   const router = useRouter();
 
@@ -22,7 +26,7 @@ export function SessionRevalidator() {
     window.addEventListener("pageshow", onPageShow);
 
     const stopListening = onSignOutElsewhere(() => {
-      router.replace("/login");
+      router.replace(loginPathFor(`${window.location.pathname}${window.location.search}`));
       router.refresh();
     });
 

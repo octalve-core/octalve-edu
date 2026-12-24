@@ -9,7 +9,7 @@ import { sendTermiiMessage } from "./termii";
  * Dispatches to Resend, Termii, or internal In-App mechanisms based on jobData.channel.
  */
 export async function defaultNotificationDispatcher(jobData: NotificationDispatchJobData): Promise<DispatchHandlerResult> {
-  const { channel, recipientAddress, subject, body } = jobData;
+  const { channel, recipientAddress, subject, body, schoolName } = jobData;
 
   switch (channel) {
     case NotificationChannel.EMAIL: {
@@ -17,6 +17,7 @@ export async function defaultNotificationDispatcher(jobData: NotificationDispatc
         to: recipientAddress,
         subject: subject || "Notification from Octalve Edu",
         body,
+        school: schoolName,
       });
 
       return {

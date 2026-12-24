@@ -58,6 +58,12 @@ const DATE_PROBLEMS: Record<string, { path: string; message: string }> = {
   ORDINAL_INVALID: { path: "body.ordinal", message: "The position must be a whole number from 1 to 99." },
 };
 
+/// "JSS 1, JSS 2 and JSS 3", or the first four and how many more, for a sentence.
+function nameList(names: readonly string[]): string {
+  const shown = names.length > 5 ? [...names.slice(0, 4), `${names.length - 4} more`] : names;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : (shown[0] ?? "");
+}
+
 export function academicFailure(reason: AcademicFailure, detail?: Record<string, unknown>, what = "session"): Response {
   switch (reason) {
     case "NOT_FOUND":
@@ -209,6 +215,31 @@ export function academicFailure(reason: AcademicFailure, detail?: Record<string,
       ]);
     case "SCOPE_TAKEN":
       return fail("That class (or the school as a whole) already has a scheme. Archive or edit it instead.", 409, "SCOPE_TAKEN");
+    case "SCHEME_IN_USE": {
+      const use = detail as { classes: string[]; sessions: string[]; marks: number; locked: boolean; fallback: boolean };
+      const one = use.classes.length === 1;
+      const marks = `${use.marks} mark${use.marks === 1 ? "" : "s"} in ${nameList(use.sessions)}`;
+      const left = use.fallback ? "" : ", and would be left with no scheme";
+      const change = use.locked ? "make a new version of it" : "edit it";
+      const when = use.fallback
+        ? ` It can be archived when ${use.sessions.length === 1 ? "that session is" : "those sessions are"} closed.`
+        : "";
+      return fail(
+        `This scheme is in use: ${nameList(use.classes)} ${one ? "has" : "have"} ${marks}${left}. To change how marks are built, ${change}.${when}`,
+        409,
+        "SCHEME_IN_USE",
+      );
+    }
+    case "SCHEME_CANNOT_RESTORE": {
+      const problem = String(detail?.problem);
+      const MESSAGES: Record<string, string> = {
+        SCHEME_REPLACED: `Version ${String(detail?.version)} replaced this scheme, so it can't come back. Use the newer version.`,
+        CLASS_ARCHIVED: "The class this scheme belongs to is archived, so it can't come back.",
+        SCOPE_TAKEN: `${detail?.className ? String(detail.className) : "The school"} already uses the scheme "${String(detail?.name)}". Archive that one first to bring this one back.`,
+        NAME_TAKEN: `Another scheme is already called "${String(detail?.name)}". Rename or archive that one first.`,
+      };
+      return fail(MESSAGES[problem] ?? "That scheme can't be restored.", 409, problem);
+    }
     case "DEFAULT_CANNOT_ARCHIVE":
       return fail("This is the school's default scale. Make another scale the default first.", 409, "DEFAULT_CANNOT_ARCHIVE");
     case "SESSION_NOT_ACTIVE":

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { shortcutHref, type ShortcutQuery } from "@/components/shell/nav";
 import { requirePageSession } from "@/lib/auth/page-session";
+import type { UserMembership } from "@/lib/auth/memberships";
 import { ROLE_LABELS } from "@/lib/roles";
 import { ChevronRightIcon, GraduationCapIcon } from "@/components/ui/icons";
 
@@ -12,9 +14,12 @@ export const dynamic = "force-dynamic";
 // their school — one school goes straight in, several get a picker, none get an honest "ask your administrator".
 // The list comes from the person's OWN memberships (read through the user context); the link carries the school's
 // code, which the school pages then verify against that same membership again — the picker grants nothing.
-export default async function DashboardPage() {
+// The shortcuts of the installed app (src/app/manifest.ts) come here too, with what they ask for in the query; it goes on into the school.
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<ShortcutQuery> }) {
   const { session, memberships } = await requirePageSession();
-  if (memberships.length === 1) redirect(`/schools/${memberships[0].tenantCode}`);
+  const asked = await searchParams;
+  const hrefOf = (m: UserMembership) => shortcutHref({ code: m.tenantCode, name: m.tenantName, role: m.role }, asked);
+  if (memberships.length === 1) redirect(hrefOf(memberships[0]));
 
   const displayName = session.user.name?.trim() || session.user.email || "there";
   const firstName = displayName.split(/\s+/)[0];
@@ -40,7 +45,7 @@ export default async function DashboardPage() {
             {memberships.map((m) => (
               <li key={m.tenantId}>
                 <Link
-                  href={`/schools/${m.tenantCode}`}
+                  href={hrefOf(m)}
                   className="flex min-h-11 items-start gap-4 rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-line-strong hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   <span

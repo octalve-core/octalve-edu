@@ -37,6 +37,8 @@ export const recordManualPaymentSchema = z.object({
   amount: z.coerce.number().positive("Payment amount must be positive"),
   channel: z.enum(["cash", "bank_transfer", "pos", "cheque", "other"]).default("cash"),
   receiptNo: z.string().trim().optional(),
+  /// The bank's, teller's or cheque's own number, as typed.
+  reference: z.string().trim().max(100, "The reference is at most 100 characters.").optional(),
   note: z.string().trim().max(255).optional(),
 });
 

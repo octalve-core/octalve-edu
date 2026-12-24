@@ -147,7 +147,7 @@ test.describe("Domain Event Notification Triggers", () => {
     expect(emailDispatch?.subject).toContain("Absence Notice: Tariq Nasir");
   });
 
-  test("triggerResultsPublishedAlerts generates magic token and enqueues notification", async () => {
+  test("triggerResultsPublishedAlerts enqueues a notice that holds no web address and makes no guardian link", async () => {
     // Create a result for the student
     let resultId = "";
     await asSchool(tenant).transaction(async (tx) => {
@@ -185,15 +185,15 @@ test.describe("Domain Event Notification Triggers", () => {
 
     expect(triggerRes.dispatched).toBeGreaterThanOrEqual(1);
 
-    // Verify magic link token was generated for guardian
+    // There is no page for families yet, so no link is made for one
     const magicTokens = await asSchool(tenant).transaction(async (tx) => {
       return tx.guardianLinkToken.findMany({
         where: { tenantId: tenant.id, studentId, action: "VIEW_RESULTS" },
       });
     });
-    expect(magicTokens.length).toBeGreaterThanOrEqual(1);
+    expect(magicTokens).toHaveLength(0);
 
-    // Verify dispatch mentions report card link
+    // Verify the dispatch speaks of the report card and names no address
     const dispatches = await asSchool(tenant).transaction(async (tx) => {
       return tx.notificationDispatch.findMany({
         where: {
@@ -204,9 +204,10 @@ test.describe("Domain Event Notification Triggers", () => {
     });
     expect(dispatches.length).toBeGreaterThanOrEqual(1);
     expect(dispatches.some((d) => d.body.includes("report card"))).toBe(true);
+    for (const d of dispatches) expect(d.body).not.toMatch(/https?:\/\//);
   });
 
-  test("triggerInvoiceIssuedAlerts generates payment magic token and enqueues invoice alert", async () => {
+  test("triggerInvoiceIssuedAlerts enqueues an invoice alert that holds no web address and makes no guardian link", async () => {
     let invoiceId = "";
     await asSchool(tenant).transaction(async (tx) => {
       const inv = await tx.invoice.create({
@@ -234,15 +235,15 @@ test.describe("Domain Event Notification Triggers", () => {
 
     expect(triggerRes.dispatched).toBeGreaterThanOrEqual(1);
 
-    // Verify payment magic token was generated
+    // There is no page for families yet, so no link is made for one
     const payTokens = await asSchool(tenant).transaction(async (tx) => {
       return tx.guardianLinkToken.findMany({
         where: { tenantId: tenant.id, studentId, action: "PAY_INVOICE" },
       });
     });
-    expect(payTokens.length).toBeGreaterThanOrEqual(1);
+    expect(payTokens).toHaveLength(0);
 
-    // Verify dispatch body mentions amount and payment link
+    // Verify the dispatch body states the amount and names no address
     const invDispatches = await asSchool(tenant).transaction(async (tx) => {
       return tx.notificationDispatch.findMany({
         where: {
@@ -253,5 +254,6 @@ test.describe("Domain Event Notification Triggers", () => {
     });
     expect(invDispatches.length).toBeGreaterThanOrEqual(1);
     expect(invDispatches[0].body).toContain("45,000");
+    for (const d of invDispatches) expect(d.body).not.toMatch(/https?:\/\//);
   });
 });

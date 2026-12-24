@@ -1,5 +1,5 @@
 import type { Tx } from "@/lib/tenant/for-tenant";
-import { FormMarkingMethod, FormMarkingStatus, FormResponseStatus } from "@prisma/client";
+import { FormKind, FormMarkingMethod, FormMarkingStatus, FormResponseStatus } from "@prisma/client";
 import {
   validateAnswerScore,
   validateTeacherFeedback,
@@ -30,7 +30,8 @@ async function requireResponseAccess(
   p: { tenantId: string; userId: string; urlFormId: string; responseFormId: string; access: "read" | "manage" },
 ) {
   if (p.responseFormId !== p.urlFormId) throw new ManualMarkingError("Form response not found.", 404, "NOT_FOUND");
-  if (!(await reachForm(tx, { tenantId: p.tenantId, userId: p.userId, formId: p.responseFormId, access: p.access }))) {
+  const facts = { tenantId: p.tenantId, userId: p.userId, formId: p.responseFormId, access: p.access, kind: FormKind.PRACTICE_SET };
+  if (!(await reachForm(tx, facts))) {
     throw new ManualMarkingError("Form response not found.", 404, "NOT_FOUND");
   }
 }
@@ -51,7 +52,13 @@ export async function listPendingMarkingResponses(
   // The queue is made of the answers of forms the person may READ; asking for one form they may not read is the same 404 as a form that does not exist.
   if (
     params.formId &&
-    !(await reachForm(tx, { tenantId: params.tenantId, userId: params.userId, formId: params.formId, access: "read" }))
+    !(await reachForm(tx, {
+      tenantId: params.tenantId,
+      userId: params.userId,
+      formId: params.formId,
+      access: "read",
+      kind: FormKind.PRACTICE_SET,
+    }))
   ) {
     throw new ManualMarkingError("Form not found.", 404, "NOT_FOUND");
   }
@@ -59,6 +66,8 @@ export async function listPendingMarkingResponses(
   const where: Record<string, unknown> = {
     tenantId: params.tenantId,
     status: FormResponseStatus.COMPLETED,
+    // Only a practice set is marked. A questionnaire's answers are read as totals (its analytics), which keep the minimum number of responses of an anonymous one.
+    form: { kind: FormKind.PRACTICE_SET },
   };
 
   if (params.campusId) {

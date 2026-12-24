@@ -343,7 +343,38 @@ test.describe("attendance", () => {
     expect([read.status, read.json.error.code]).toEqual([404, unknown.json.error.code]);
     const write = await api(roll(theirs.arm.id), as("campusAdmin", { method: "POST", body: mark(theirs.pupil.id) }));
     expect([write.status, write.json.error.code]).toEqual([404, unknown.json.error.code]);
-    expect((await api(roll(wide.arm.id), as("campusAdmin"))).status).toBe(200); // visible to them (row-level security hides the other campuses' pupils)
+    // A class of the whole school also holds other campuses' pupils: a campus administrator's roll names only their own campus's and those of none.
+    const southerner = await db.studentRecord.create({
+      data: {
+        tenantId: a.id,
+        campusId: south,
+        firstName: uniq("Pupil"),
+        lastName: "Southern",
+        dateOfBirth: new Date("2012-01-01"),
+        admissionNo: uniq("AT/"),
+      },
+    });
+    const wideSession = await db.studentEnrollment.findFirstOrThrow({ where: { studentId: wide.pupil.id }, select: { sessionId: true } });
+    const southSession = await db.studentEnrollment.findFirstOrThrow({
+      where: { studentId: theirs.pupil.id },
+      select: { sessionId: true },
+    });
+    await db.studentEnrollment.create({
+      data: {
+        tenantId: a.id,
+        sessionId: southSession.sessionId ?? wideSession.sessionId,
+        classArmId: wide.arm.id,
+        studentId: southerner.id,
+        status: "ACTIVE",
+      },
+    });
+    const wideRoll = await api(roll(wide.arm.id), as("campusAdmin"));
+    expect(wideRoll.status).toBe(200);
+    const named = (wideRoll.json.data.students as { studentId: string }[]).map((x) => x.studentId);
+    expect(named).toContain(wide.pupil.id);
+    expect(named).not.toContain(southerner.id);
+    const whole = await api(roll(wide.arm.id), as("admin"));
+    expect((whole.json.data.students as { studentId: string }[]).map((x) => x.studentId)).toContain(southerner.id);
     expect((await api(roll(wide.arm.id), as("campusAdmin", { method: "POST", body: mark(wide.pupil.id) }))).status).toBe(403);
     expect(await db.attendanceRecord.count({ where: { studentId: { in: [theirs.pupil.id, wide.pupil.id] } } })).toBe(0);
     expect((await api(`${base()}/people/students/${theirs.pupil.id}/attendance`, as("campusAdmin"))).status).toBe(404);

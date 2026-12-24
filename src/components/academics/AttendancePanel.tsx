@@ -8,7 +8,7 @@ import { LiveNotice, ListState, type Notice } from "./parts";
 import { sendJson } from "@/components/auth/postJson";
 import { useApi } from "./useApi";
 import { AttendanceStatus } from "@/lib/attendance/rules";
-import type { StudentRollCallEntry } from "@/lib/attendance/service";
+import type { RollCallResult } from "@/lib/attendance/service";
 
 type StudentEntry = {
   studentId: string;
@@ -43,14 +43,21 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
   // 2. Fetch Roll Call for the selected arm & date
   const rollCallUrl = selectedArmId ? `/api/v1/schools/${schoolCode}/academics/arms/${selectedArmId}/attendance?date=${date}` : null;
 
-  const { reply: rollCallReply, loading: rollCallLoading, error: rollCallError, reload } = useApi(rollCallUrl);
+  const { reply: rollCallReply, error: rollCallError, reload } = useApi(rollCallUrl);
 
-  const canEditServer = Boolean(rollCallReply?.data?.canEdit);
-  const isEditable = !readOnly && canEditServer && date <= today;
+  // The roll shown, and the one Save sends, is the roll of the chosen class and date: a reply that belongs to an earlier choice is not used under the new one, and after a failed load there
+  // is no roll until one has arrived.
+  const roll = useMemo(() => {
+    const data = rollCallReply?.data as unknown as RollCallResult | undefined;
+    return data && !rollCallError && data.classArm.id === selectedArmId && data.date === date ? data : null;
+  }, [rollCallReply, rollCallError, selectedArmId, date]);
+  const rollLoading = rollCallUrl !== null && roll === null && !rollCallError;
 
-  const serverStudents = useMemo(() => {
-    return (rollCallReply?.data?.students as StudentRollCallEntry[] | undefined) ?? [];
-  }, [rollCallReply]);
+  const isEditable = !readOnly && Boolean(roll?.canEdit) && date <= today;
+  // While a roll is being saved nothing on it changes and no other one is chosen.
+  const locked = !isEditable || saving;
+
+  const serverStudents = useMemo(() => roll?.students ?? [], [roll]);
 
   // Derived student entries combining server records with user's local edits
   const entries: StudentEntry[] = useMemo(() => {
@@ -104,7 +111,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
   };
 
   const handleStatusChange = (studentId: string, status: AttendanceStatus) => {
-    if (!isEditable) return;
+    if (locked) return;
     setOverrides((prev) => ({
       ...prev,
       [studentId]: {
@@ -115,7 +122,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
   };
 
   const handleRemarksChange = (studentId: string, remarks: string) => {
-    if (!isEditable) return;
+    if (locked) return;
     setOverrides((prev) => ({
       ...prev,
       [studentId]: {
@@ -126,7 +133,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
   };
 
   const handleMarkAllPresent = () => {
-    if (!isEditable) return;
+    if (locked) return;
     const nextOverrides: OverrideMap = { ...overrides };
     for (const e of entries) {
       if (e.status !== AttendanceStatus.EXCUSED) {
@@ -140,7 +147,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
   };
 
   const handleSave = async () => {
-    if (!isEditable || !selectedArmId || entries.length === 0) return;
+    if (locked || !selectedArmId || entries.length === 0) return;
     setSaving(true);
     setNotice(null);
 
@@ -155,20 +162,21 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
 
     const res = await sendJson(`/api/v1/schools/${schoolCode}/academics/arms/${selectedArmId}/attendance`, "POST", payload);
 
-    setSaving(false);
     if (res.ok) {
       setNotice({
         variant: "success",
         text: `Attendance saved for ${date} (${entries.length} students recorded).`,
       });
-      setOverrides({});
+      // The marks just sent stay on screen until the saved roll has arrived.
       await reload();
+      setOverrides({});
     } else {
       setNotice({
         variant: "error",
         text: res.message || "Failed to record attendance. Please check date or permissions.",
       });
     }
+    setSaving(false);
   };
 
   return (
@@ -190,7 +198,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
             <Button type="button" variant="secondary" onClick={handleMarkAllPresent} disabled={saving} className="min-h-11">
               Mark All Present
             </Button>
-            <Button type="button" onClick={handleSave} disabled={saving} className="min-h-11 bg-brand text-white hover:bg-brand/90">
+            <Button type="button" onClick={handleSave} disabled={saving} className="min-h-11">
               {saving ? "Saving..." : "Save Roll Call"}
             </Button>
           </div>
@@ -204,7 +212,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
             label="Class Arm"
             value={selectedArmId}
             onChange={(e) => handleArmChange(e.target.value)}
-            disabled={groupsLoading || armOptions.length === 0}
+            disabled={groupsLoading || armOptions.length === 0 || saving}
             options={
               armOptions.length > 0
                 ? armOptions.map((o) => ({ value: o.id, label: o.label }))
@@ -225,6 +233,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
             type="date"
             max={today}
             value={date}
+            disabled={saving}
             onChange={(e) => {
               if (e.target.value) {
                 setDate(e.target.value);
@@ -236,7 +245,14 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
         </div>
 
         <div className="flex gap-2">
-          <Button type="button" variant="secondary" onClick={() => stepDate(-1)} aria-label="Previous day" className="min-h-11 flex-1">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => stepDate(-1)}
+            disabled={saving}
+            aria-label="Previous day"
+            className="min-h-11 flex-1"
+          >
             ← Prev Day
           </Button>
           <Button
@@ -246,7 +262,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
               setDate(today);
               setOverrides({});
             }}
-            disabled={date === today}
+            disabled={date === today || saving}
             className="min-h-11"
           >
             Today
@@ -255,7 +271,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
             type="button"
             variant="secondary"
             onClick={() => stepDate(1)}
-            disabled={date >= today}
+            disabled={date >= today || saving}
             aria-label="Next day"
             className="min-h-11 flex-1"
           >
@@ -264,7 +280,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
         </div>
 
         <div className="text-right">
-          {!isEditable && (
+          {!isEditable && (readOnly || date > today || roll) && (
             <span className="inline-block text-xs font-semibold px-2.5 py-1.5 rounded-md bg-warn-bg text-warn-fg border border-warn-border">
               {readOnly ? "Read-Only Access" : date > today ? "Future Date" : "Edit Window Locked (> 7 days)"}
             </span>
@@ -310,9 +326,9 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
 
       {/* Roster Touch Grid */}
       <ListState
-        loading={rollCallLoading || groupsLoading}
+        loading={rollLoading || groupsLoading}
         error={rollCallError}
-        empty={Boolean(selectedArmId && !rollCallLoading && entries.length === 0)}
+        empty={roll !== null && entries.length === 0}
         emptyText={
           selectedArmId ? "No active students enrolled in this class arm for the current session." : "Select a class arm to view roll call."
         }
@@ -340,7 +356,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                 <div className="flex flex-wrap items-center gap-1.5 w-full md:w-auto">
                   <button
                     type="button"
-                    disabled={!isEditable}
+                    disabled={locked}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.PRESENT)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.PRESENT
@@ -353,7 +369,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
 
                   <button
                     type="button"
-                    disabled={!isEditable}
+                    disabled={locked}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.LATE)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.LATE
@@ -366,7 +382,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
 
                   <button
                     type="button"
-                    disabled={!isEditable}
+                    disabled={locked}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.ABSENT)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.ABSENT
@@ -379,7 +395,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
 
                   <button
                     type="button"
-                    disabled={!isEditable}
+                    disabled={locked}
                     onClick={() => handleStatusChange(student.studentId, AttendanceStatus.EXCUSED)}
                     className={`min-h-11 min-w-17.5 px-3 py-2 text-xs font-bold rounded-lg transition-all ${
                       student.status === AttendanceStatus.EXCUSED
@@ -395,7 +411,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
                 <div className="w-full md:w-64">
                   <input
                     type="text"
-                    disabled={!isEditable}
+                    disabled={locked}
                     placeholder="Remarks (e.g. sick note)..."
                     value={student.remarks}
                     onChange={(e) => handleRemarksChange(student.studentId, e.target.value)}
@@ -412,12 +428,7 @@ export function AttendancePanel({ schoolCode, readOnly = false }: { schoolCode: 
       {/* Floating Save Bar for long lists on mobile/desktop */}
       {isEditable && entries.length > 5 && (
         <div className="sticky bottom-4 z-10 flex justify-end p-3 bg-surface-base/90 backdrop-blur border border-line rounded-xl shadow-lg">
-          <Button
-            type="button"
-            onClick={handleSave}
-            disabled={saving}
-            className="min-h-11 px-6 bg-brand text-white hover:bg-brand/90 font-semibold"
-          >
+          <Button type="button" onClick={handleSave} disabled={saving} className="min-h-11 px-6">
             {saving ? "Saving..." : "Save Roll Call"}
           </Button>
         </div>

@@ -4,7 +4,18 @@ import type { PumpState } from "./useQueuePump";
 
 // The line above the Communication tabs while messages are being sent in the background (task 0058): how far it got, that the other tabs may be used, and, when it stops, why and what to do.
 
-export function SendingProgress({ state, onRetry, onDismiss }: { state: PumpState; onRetry: () => void; onDismiss: () => void }) {
+export function SendingProgress({
+  state,
+  onRetry,
+  onDismiss,
+  whileSending = "You can use the other tabs. Keep this page open until it finishes",
+}: {
+  state: PumpState;
+  onRetry: () => void;
+  onDismiss: () => void;
+  /// What the person may do meanwhile and what has to stay open; the sentence goes on with what happens if it is closed.
+  whileSending?: string;
+}) {
   if (state.phase === "idle") return null;
 
   if (state.phase === "sending") {
@@ -21,8 +32,7 @@ export function SendingProgress({ state, onRetry, onDismiss }: { state: PumpStat
           className="mt-2 h-2 w-full accent-brand-strong"
         />
         <p className="mt-2 text-xs text-fg-muted">
-          You can use the other tabs. Keep this page open until it finishes; if it is closed, sending carries on the next time Communication
-          is opened, or at the next scheduled run.
+          {whileSending}; if it is closed, sending carries on the next time Communication is opened, or at the next scheduled run.
         </p>
       </div>
     );

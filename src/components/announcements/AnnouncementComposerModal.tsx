@@ -72,7 +72,7 @@ export function AnnouncementComposerModal({
       classArmId: classArmId || null,
       status,
       isPinned,
-      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+      expiresAt: expiresAt || null, // the day itself: the server keeps the notice until that day ends
     };
 
     try {

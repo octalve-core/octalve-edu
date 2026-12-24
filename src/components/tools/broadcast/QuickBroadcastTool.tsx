@@ -3,13 +3,23 @@
 import { useState } from "react";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { Dialog } from "@/components/ui/Dialog";
 import { SelectField } from "@/components/ui/SelectField";
 import { CheckCircle2Icon, MegaphoneIcon, RefreshCwIcon } from "@/components/ui/icons";
-import { sendJson } from "@/components/auth/postJson";
+import { reasonOf, sendJson } from "@/components/auth/postJson";
+import { nobodyMessage, withoutAddressMessage } from "@/components/communication/broadcastReach";
+import { SendingProgress } from "@/components/communication/SendingProgress";
+import type { useQueuePump } from "@/components/communication/useQueuePump";
 
 interface QuickBroadcastToolProps {
   schoolCode?: string;
+  /// A campus administrator reaches their own campus only (the route sees to it), so "everyone" is their campus and the words say so.
+  ownCampusOnly?: boolean;
+  /// Sends the queued messages, the way the Communication screen does. The drawer holds it, so it goes on when this tool is closed.
+  pump: ReturnType<typeof useQueuePump>;
 }
+
+const CHANNEL_NAMES = { SMS: "SMS", WHATSAPP: "WhatsApp", EMAIL: "email" } as const;
 
 const URGENCY_PRESETS = [
   {
@@ -30,7 +40,7 @@ const URGENCY_PRESETS = [
   },
 ];
 
-export function QuickBroadcastTool({ schoolCode }: QuickBroadcastToolProps) {
+export function QuickBroadcastTool({ schoolCode, ownCampusOnly = false, pump }: QuickBroadcastToolProps) {
   const [channel, setChannel] = useState<"SMS" | "WHATSAPP" | "EMAIL">("SMS");
   const [audienceRole, setAudienceRole] = useState<"ALL" | "GUARDIAN" | "STAFF">("GUARDIAN");
   const [subject, setSubject] = useState("");
@@ -38,7 +48,17 @@ export function QuickBroadcastTool({ schoolCode }: QuickBroadcastToolProps) {
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [successResult, setSuccessResult] = useState<{ count?: number } | null>(null);
+  /// The alert reached nobody: nothing was queued, and what was written is kept.
+  const [nobody, setNobody] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [queued, setQueued] = useState<{ count: number; withoutAddress: number } | null>(null);
+
+  const audiences = [
+    { value: "GUARDIAN", label: "Guardians & Parents" },
+    { value: "STAFF", label: "Teachers & Staff" },
+    { value: "ALL", label: ownCampusOnly ? "Everyone on Your Campus" : "Entire School Community" },
+  ];
+  const audienceLabel = audiences.find((audience) => audience.value === audienceRole)?.label;
 
   const charCount = body.length;
   const smsSegments = Math.max(1, Math.ceil(charCount / 160));
@@ -47,47 +67,52 @@ export function QuickBroadcastTool({ schoolCode }: QuickBroadcastToolProps) {
     setBody(presetBody);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!schoolCode) return;
-
     if (!body.trim()) {
       setError("Please compose your broadcast message before sending.");
       return;
     }
+    // a message to everyone is asked about first, as in the Broadcast Composer
+    if (audienceRole === "ALL") setConfirmOpen(true);
+    else void send();
+  };
 
+  const send = async () => {
     setError(null);
+    setNobody(null);
     setSubmitting(true);
 
-    try {
-      const payload = {
-        channel,
-        audienceRole,
-        subject: channel === "EMAIL" ? subject.trim() || "Urgent School Announcement" : undefined,
-        body: body.trim(),
-      };
+    const res = await sendJson(`/api/v1/schools/${schoolCode}/communication/broadcast`, "POST", {
+      channel,
+      audienceRole,
+      subject: channel === "EMAIL" ? subject.trim() || "Urgent School Announcement" : undefined,
+      body: body.trim(),
+    });
 
-      const res = await sendJson(`/api/v1/schools/${schoolCode}/communication/broadcast`, "POST", payload);
+    setSubmitting(false);
+    setConfirmOpen(false);
 
-      if (!res.ok) {
-        setError(res.details?.[0]?.message || res.message || "Failed to dispatch broadcast.");
-        setSubmitting(false);
-        return;
-      }
-
-      const data = res.data as { dispatches?: unknown[] } | undefined;
-      setSuccessResult({ count: data?.dispatches?.length ?? 1 });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Error dispatching broadcast.");
-    } finally {
-      setSubmitting(false);
+    if (!res.ok) {
+      setError(reasonOf(res, "The alert could not be queued. Please try again."));
+      return;
     }
+
+    const data = res.data as { count?: number; withoutAddress?: number } | undefined;
+    const count = data?.count ?? 0;
+    const withoutAddress = data?.withoutAddress ?? 0;
+    if (count === 0) {
+      setNobody(nobodyMessage(channel, withoutAddress));
+      return;
+    }
+    setQueued({ count, withoutAddress });
+    pump.begin({ total: count, done: 0, sent: 0, failed: 0, retrying: 0 });
   };
 
   const resetForm = () => {
     setBody("");
     setSubject("");
-    setSuccessResult(null);
+    setQueued(null);
     setError(null);
   };
 
@@ -99,30 +124,30 @@ export function QuickBroadcastTool({ schoolCode }: QuickBroadcastToolProps) {
     );
   }
 
-  if (successResult) {
+  const progress = (
+    <SendingProgress
+      state={pump.state}
+      onRetry={() => void pump.resume()}
+      onDismiss={pump.dismiss}
+      whileSending="You can close Quick Tools and go on working in this school. Keep this browser tab open until it finishes"
+    />
+  );
+
+  if (queued) {
     return (
-      <div className="space-y-4 py-3 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
-          <CheckCircle2Icon className="h-7 w-7" />
-        </div>
-        <div>
-          <h3 className="text-base font-bold text-fg">Broadcast Dispatched</h3>
+      <div className="space-y-4 py-3">
+        <div className="text-center" role="status">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600 dark:bg-emerald-950/40 dark:text-emerald-400">
+            <CheckCircle2Icon className="h-7 w-7" />
+          </div>
+          <h3 className="mt-4 text-base font-bold text-fg">Alert Queued</h3>
           <p className="mt-1 text-xs text-fg-muted">
-            Your urgent {channel} announcement has been queued for {audienceRole.toLowerCase()} recipients.
+            {`Queued by ${CHANNEL_NAMES[channel]} for ${queued.count} recipient${queued.count === 1 ? "" : "s"} (${audienceLabel}).`}
+            {queued.withoutAddress > 0 && ` Not included: ${withoutAddressMessage(channel, queued.withoutAddress)}`}
           </p>
         </div>
 
-        <div className="rounded-xl border border-line bg-canvas p-4 text-xs text-left font-mono">
-          <p className="text-fg-muted">
-            Channel: <span className="font-semibold text-fg">{channel}</span>
-          </p>
-          <p className="text-fg-muted mt-1">
-            Target: <span className="font-semibold text-fg">{audienceRole}</span>
-          </p>
-          <p className="text-fg-muted mt-1">
-            Status: <span className="font-semibold text-emerald-600 dark:text-emerald-400">Enqueued in Delivery Bus</span>
-          </p>
-        </div>
+        {progress}
 
         <div className="pt-2">
           <Button variant="secondary" onClick={resetForm} className="flex items-center gap-1.5 text-xs mx-auto">
@@ -136,9 +161,17 @@ export function QuickBroadcastTool({ schoolCode }: QuickBroadcastToolProps) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {progress}
+
       {error && (
         <Alert variant="error">
           <span>{error}</span>
+        </Alert>
+      )}
+
+      {nobody && (
+        <Alert variant="warning">
+          <span>{nobody}</span>
         </Alert>
       )}
 
@@ -158,11 +191,7 @@ export function QuickBroadcastTool({ schoolCode }: QuickBroadcastToolProps) {
         <SelectField
           label="Audience"
           value={audienceRole}
-          options={[
-            { value: "GUARDIAN", label: "Guardians & Parents" },
-            { value: "STAFF", label: "Teachers & Staff" },
-            { value: "ALL", label: "Entire School Community" },
-          ]}
+          options={audiences}
           onChange={(e) => setAudienceRole(e.target.value as typeof audienceRole)}
         />
       </div>
@@ -232,9 +261,30 @@ export function QuickBroadcastTool({ schoolCode }: QuickBroadcastToolProps) {
           disabled={submitting}
         >
           <MegaphoneIcon className="h-4 w-4" />
-          <span>{submitting ? "Dispatching..." : `Send Urgent ${channel}`}</span>
+          <span>{submitting ? "Queuing..." : `Send Urgent ${channel}`}</span>
         </Button>
       </div>
+
+      <Dialog
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        title={ownCampusOnly ? "Send to everyone on your campus?" : "Send to the whole school?"}
+        description={`This ${CHANNEL_NAMES[channel]} alert goes to every guardian and every member of staff ${ownCampusOnly ? "of your campus" : "in the school"} who has ${channel === "EMAIL" ? "an email address" : "a phone number"} on record.`}
+      >
+        <div className="space-y-3 text-sm text-fg">
+          <p className="max-h-40 overflow-y-auto rounded-lg border border-line bg-surface-2 p-2.5 text-xs break-words whitespace-pre-wrap">
+            {body.trim()}
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="secondary" onClick={() => setConfirmOpen(false)} disabled={submitting} data-initial-focus>
+              Cancel
+            </Button>
+            <Button onClick={() => void send()} loading={submitting}>
+              Send to Everyone
+            </Button>
+          </div>
+        </div>
+      </Dialog>
     </form>
   );
 }

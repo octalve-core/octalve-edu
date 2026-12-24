@@ -228,9 +228,42 @@ export function SchemeArchiveDialog({
       onDone={onDone}
     >
       <p>
-        Results already recorded with it keep working. New results can&apos;t use it, and{" "}
-        {scheme.classGroupName ? `${scheme.classGroupName} will` : "the school will"} need a new scheme. Nothing is deleted, and it cannot
-        be edited again.
+        {scheme.classGroupName
+          ? `${scheme.classGroupName} will use the school's default scheme from then on, or one mark out of 100 if there is none.`
+          : "Classes without a scheme of their own will use one mark out of 100 from then on, until the school has a default again."}{" "}
+        A scheme that marks depend on is kept: if classes have marks under it, you are told which. Nothing is deleted, and you can restore
+        it later.
+      </p>
+    </ConfirmDialog>
+  );
+}
+
+export function SchemeRestoreDialog({
+  open,
+  onClose,
+  schoolCode,
+  scheme,
+  onDone,
+}: {
+  open: boolean;
+  onClose: () => void;
+  schoolCode: string;
+  scheme: SchemeView;
+  onDone: (reply: Reply) => void;
+}) {
+  return (
+    <ConfirmDialog
+      open={open}
+      onClose={onClose}
+      title={`Restore ${scheme.name}?`}
+      confirmLabel="Restore scheme"
+      pendingLabel="Restoring…"
+      onConfirm={() => sendJson(`${base(schoolCode)}/assessment-schemes/${scheme.id}/restore`, "POST", {})}
+      onDone={onDone}
+    >
+      <p>
+        {scheme.classGroupName ? `${scheme.classGroupName} uses` : "Every class without a scheme of its own uses"} it for the marks entered
+        from then on. Marks already entered stay as they are.
       </p>
     </ConfirmDialog>
   );

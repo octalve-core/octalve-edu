@@ -30,3 +30,30 @@ export async function reachForm(
 export function campusFilter(campusId: string | null | undefined): { OR?: Array<{ campusId: string | null }> } {
   return campusId ? { OR: [{ campusId }, { campusId: null }] } : {};
 }
+
+export const WRONG_CLASSES = "Choose classes of this form's own campus or of the whole school.";
+
+/// Whether a form of `campusId` may be written for these classes: each is a live class of this school that belongs to the form's campus or to the whole school (a form with no campus: any
+/// live class). With `formId`, the classes that form names already may stay: one that was archived since does not block an edit of something else.
+export async function classesFit(
+  tx: Tx,
+  params: { tenantId: string; campusId: string | null; classGroupIds: readonly string[] | undefined; formId?: string },
+): Promise<boolean> {
+  const named = [...new Set(params.classGroupIds ?? [])];
+  if (named.length === 0) return true;
+  const saved = params.formId
+    ? await tx.formAudience.findMany({ where: { tenantId: params.tenantId, formId: params.formId }, select: { classGroupIds: true } })
+    : [];
+  const kept = new Set(saved.flatMap((audience) => (Array.isArray(audience.classGroupIds) ? audience.classGroupIds : [])));
+  const added = named.filter((id) => !kept.has(id));
+  if (added.length === 0) return true;
+  const fitting = await tx.classGroup.count({
+    where: {
+      tenantId: params.tenantId,
+      id: { in: added },
+      archivedAt: null,
+      ...(params.campusId ? { OR: [{ campusId: params.campusId }, { campusId: null }] } : {}),
+    },
+  });
+  return fitting === added.length;
+}

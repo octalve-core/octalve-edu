@@ -1,5 +1,6 @@
 import { fail } from "@/lib/api/envelope";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { isAnnouncementVisible } from "@/lib/announcements/rules";
 
 // Route-level answers to "may THIS member change THIS row?" for a CAMPUS_ADMIN (plan C3/C4, ADR 0016). `withAuth({ roles })` only says a role was
 // listed; for a campus administrator the row's campus decides. An ADMIN is school-wide, so every helper returns at once for them — no lookup, no
@@ -107,8 +108,13 @@ export const armReadScope = (auth: Auth, id: string) =>
     return row ? (row.classGroup.campusId ?? auth.tenant.campusId) : undefined;
   });
 
+/// A school-wide notice they may read is the usual 403; one they may not read (a draft, or one addressed to others) is "no such announcement".
 export const announcementScope = (auth: Auth, id: string) =>
-  lookup(auth, "announcement", async (tx) => (await tx.announcement.findFirst({ where: { id }, select: { campusId: true } }))?.campusId);
+  lookup(auth, "announcement", async (tx) => {
+    const row = await tx.announcement.findFirst({ where: { id } });
+    const { role, campusId } = auth.tenant;
+    return row && isAnnouncementVisible(row, { userId: auth.userId, role, campusId }) ? row.campusId : undefined;
+  });
 
 export const timetableSlotScope = (auth: Auth, id: string) =>
   lookup(auth, "timetable slot", async (tx) => {
@@ -124,6 +130,14 @@ export const timetableSlotScope = (auth: Auth, id: string) =>
 export const certificateScope = (auth: Auth, id: string) =>
   lookup(auth, "certificate", async (tx) => {
     const row = await tx.certificate.findFirst({ where: { id }, select: { student: { select: { campusId: true } } } });
+    return row?.student.campusId;
+  });
+
+/// A course registration belongs to its student's campus, as a certificate does: a campus administrator grades those of their own campus's students, those of a
+/// school-wide student are the school administrator's (403), another campus's and an unknown id are the usual 404.
+export const courseRegistrationScope = (auth: Auth, id: string) =>
+  lookup(auth, "course registration", async (tx) => {
+    const row = await tx.courseRegistration.findFirst({ where: { id }, select: { student: { select: { campusId: true } } } });
     return row?.student.campusId;
   });
 

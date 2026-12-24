@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { LmsPanel } from "@/components/lms/LmsPanel";
+import { classesToSetWorkFor } from "@/lib/lms/facts";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "LMS & Assignments" };
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function SchoolLmsPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  const { tenant } = await requireTenantPage(code, "academics");
+  const { session, tenant } = await requireTenantPage(code, "academics");
   if (
     tenant.role !== "ADMIN" &&
     tenant.role !== "CAMPUS_ADMIN" &&
@@ -30,8 +31,13 @@ export default async function SchoolLmsPage({ params }: { params: Promise<{ code
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),
+      // the classes this person may set work for
       tx.classGroup.findMany({
-        where: { tenantId: tenant.tenantId, archivedAt: null },
+        where: {
+          tenantId: tenant.tenantId,
+          archivedAt: null,
+          ...classesToSetWorkFor({ userId: session.userId, role: tenant.role, campusId: tenant.campusId }),
+        },
         select: { id: true, name: true },
         orderBy: { name: "asc" },
       }),

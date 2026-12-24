@@ -1,6 +1,7 @@
 import { Prisma, ParticipantKind, ProgramPlaceStatus, StandingState, StandingSubject, type Gender } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import type { Tx } from "@/lib/tenant/for-tenant";
+import { guardiansVisibleTo } from "@/lib/people/guardians";
 import { maySuspendSwitch } from "@/lib/standing/settings";
 import { asDate, namesOf, today, writeEvent, type HistoryEntry } from "@/lib/standing/common";
 import { standingAfter, suspensionEndProblem, type StandingAction } from "@/lib/standing/rules";
@@ -397,8 +398,13 @@ async function reachableCampuses(tx: Tx, tenantId: string, programId: string, vi
   return { linked, campuses: campuses.filter((campus) => mayManagePerson(viewer, campus.id)), school: mayManagePerson(viewer, null) };
 }
 
-/// Pupils, members of staff or guardians the viewer may add: live records whose campus the viewer may manage (a school-level record only for the administrator and a program admin),
-/// found by name or admission number, with the note that says why one cannot be added. At most 25 at a time.
+/// Which guardian records the caller finds and adds here. A guardian has no campus of their own, so someone bound to one campus (its administrator, or a program admin whose membership
+/// names a campus) is held to the school's rule for guardians (`guardiansVisibleTo`: linked to a pupil of their campus or of none); someone bound to no campus reaches them all.
+const guardianReach = (tenant: TenantAuthContext["tenant"]): Prisma.GuardianRecordWhereInput =>
+  tenant.campusId === null ? {} : guardiansVisibleTo(tenant);
+
+/// Pupils, members of staff or guardians the viewer may add: live records whose campus the viewer may manage (a school-level record only for the administrator and a program admin;
+/// guardians by `guardianReach`), found by name or admission number (a guardian by name or phone), with the note that says why one cannot be added. At most 25 at a time.
 export async function candidates(
   auth: TenantAuthContext,
   programId: string,
@@ -472,7 +478,12 @@ export async function candidates(
     }
     // A guardian has no campus of their own: they are added through the school (or, for a campus administrator, through their campus).
     const guardians = await tx.guardianRecord.findMany({
-      where: { tenantId, archivedAt: null, OR: [{ firstName: like }, { lastName: like }, { phone: like }] },
+      where: {
+        tenantId,
+        archivedAt: null,
+        OR: [{ firstName: like }, { lastName: like }, { phone: like }],
+        AND: [guardianReach(auth.tenant)],
+      },
       orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
       take: 25,
       select: { id: true, firstName: true, lastName: true, phone: true },
@@ -630,8 +641,9 @@ export async function addPerson(auth: TenantAuthContext, programId: string, inpu
       data = { ...base, kind: ParticipantKind.STAFF, staffRecordId: record.id, campusId: record.campusId };
       label = `${record.firstName} ${record.lastName}`;
     } else if (input.kind === "GUARDIAN") {
+      // A guardian outside the caller's reach gets the answer an unknown id gets.
       const guardian = await tx.guardianRecord.findFirst({
-        where: { tenantId, id: input.guardianId },
+        where: { tenantId, id: input.guardianId, ...guardianReach(auth.tenant) },
         select: { id: true, firstName: true, lastName: true, archivedAt: true },
       });
       if (!guardian || guardian.archivedAt) return refuse(404, "NOT_FOUND", "That guardian was not found.");

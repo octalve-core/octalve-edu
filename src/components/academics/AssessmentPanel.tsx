@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { SelectField } from "@/components/ui/SelectField";
 import { PlusIcon } from "@/components/ui/icons";
 import type { Reply } from "@/components/auth/postJson";
-import { SchemeArchiveDialog, SchemeFormDialog } from "./AssessmentDialogs";
+import { SchemeArchiveDialog, SchemeFormDialog, SchemeRestoreDialog } from "./AssessmentDialogs";
 import { ListState, LiveNotice, Pager, StatusPill, useDialog, type Notice } from "./parts";
 import type { PageMeta, SchemeView } from "./model";
 import { useAfterChange, useApi } from "./useApi";
@@ -25,6 +25,7 @@ export function AssessmentPanel({ schoolCode, readOnly = false }: { schoolCode: 
   const [notice, setNotice] = useState<Notice>(null);
   const form = useDialog<{ mode: "create" | "edit" | "version"; scheme: SchemeView | null }>();
   const archiving = useDialog<SchemeView>();
+  const restoring = useDialog<SchemeView>();
 
   const done = (close: () => void, text: (reply: Reply) => string) => (answer: Reply) => {
     flushSync(close);
@@ -120,6 +121,20 @@ export function AssessmentPanel({ schoolCode, readOnly = false }: { schoolCode: 
                     </Button>
                   </div>
                 )}
+                {scheme.replacedByVersion !== null ? (
+                  <p className="text-sm text-fg-muted">Replaced by version {scheme.replacedByVersion}</p>
+                ) : (
+                  !readOnly &&
+                  scheme.archived && (
+                    <Button
+                      variant="secondary"
+                      aria-label={`Restore ${scheme.name}`}
+                      onClick={() => (setNotice(null), restoring.show(scheme))}
+                    >
+                      Restore
+                    </Button>
+                  )
+                )}
               </div>
               <dl className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-2 text-sm">
                 {scheme.components.map((component) => (
@@ -166,6 +181,16 @@ export function AssessmentPanel({ schoolCode, readOnly = false }: { schoolCode: 
           schoolCode={schoolCode}
           scheme={archiving.value!}
           onDone={done(archiving.hide, (a) => `${schemeOf(a).name} was archived.`)}
+        />
+      )}
+      {restoring.n > 0 && (
+        <SchemeRestoreDialog
+          key={`restoring-${restoring.n}`}
+          open={restoring.open}
+          onClose={restoring.hide}
+          schoolCode={schoolCode}
+          scheme={restoring.value!}
+          onDone={done(restoring.hide, (a) => `${schemeOf(a).name} was restored.`)}
         />
       )}
     </section>

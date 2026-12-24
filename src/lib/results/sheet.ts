@@ -1,8 +1,9 @@
 import { EnrollmentStatus, ResultStatus, SessionStatus } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
-import { assignedArmIds } from "@/lib/attendance/access";
+import { assignedArmIds, rollPupilsOf } from "@/lib/attendance/access";
 import { approverScope, NO_SCOPE } from "./approver-scope";
 import { OUTSIDE_CAMPUS, isCampusAdmin, mayChangeClass, ownsNothing } from "./campus-admin";
+import { maySendForReview } from "./rules";
 import { schemeForClassGroup } from "./scheme";
 import type { ServiceResult } from "./service";
 
@@ -161,12 +162,38 @@ export interface SheetRow {
     components: { name: string; score: number; maxScore: number }[] | null;
     gradeLetter: string | null;
     gradeRemark: string | null;
+    /// Whether the person reading the sheet may send this mark for review now (`maySendForReview`, the rule the status change applies): only ever a draft.
+    submittable: boolean;
+    /// Who entered a draft that is someone else's; null for the reader's own and for a mark that has left DRAFT.
+    enteredBy: string | null;
   } | null;
+}
+
+/// The names of the people who entered these marks, as the school knows them: their staff record, else the name of their account. Read through the school's own memberships (`User` has no school
+/// column); an email address is never given in place of a name.
+async function enteredByNames(tx: Tx, tenantId: string, userIds: readonly string[]): Promise<Map<string, string>> {
+  if (userIds.length === 0) return new Map();
+  const rows = await tx.tenantMembership.findMany({
+    where: { tenantId, userId: { in: [...new Set(userIds)] } },
+    select: {
+      userId: true,
+      user: { select: { name: true } },
+      staffRecords: { select: { firstName: true, lastName: true }, orderBy: { createdAt: "desc" }, take: 1 },
+    },
+  });
+  return new Map(
+    rows.flatMap((row) => {
+      const [staff] = row.staffRecords;
+      const name = staff ? `${staff.firstName} ${staff.lastName}` : row.user.name;
+      return name ? [[row.userId, name] as const] : [];
+    }),
+  );
 }
 
 /**
  * The sheet for one subject in one arm and period: the pupils on the arm's roll for the period's session, the scheme's parts (the class's own scheme, else the school's single one, else a
- * single total out of 100) and what is saved so far. A teacher outside the assignment gets NOT_ASSIGNED; another campus's arm, an archived arm and an unknown id are all NOT_FOUND.
+ * single total out of 100) and what is saved so far, with, for each draft, whether this person may send it for review and whose it is when it is not theirs (several people can enter marks on one
+ * sheet: task 0091). A teacher outside the assignment gets NOT_ASSIGNED; another campus's arm, an archived arm and an unknown id are all NOT_FOUND.
  */
 export async function getSheet(
   tx: Tx,
@@ -225,6 +252,13 @@ export async function getSheet(
     : [];
   const byStudent = new Map(saved.map((r) => [r.studentId, r]));
 
+  const isOthers = (r: (typeof saved)[number]) => r.status === ResultStatus.DRAFT && r.enteredByStaffId !== caller.userId;
+  const names = await enteredByNames(
+    tx,
+    tenantId,
+    saved.flatMap((r) => (isOthers(r) && r.enteredByStaffId ? [r.enteredByStaffId] : [])),
+  );
+
   const scheme = await schemeForClassGroup(tx, tenantId, arm.classGroup.id);
 
   return {
@@ -253,6 +287,8 @@ export async function getSheet(
                   : null,
                 gradeLetter: r.gradeLetter,
                 gradeRemark: r.gradeRemark,
+                submittable: maySendForReview(r, caller),
+                enteredBy: isOthers(r) ? (names.get(r.enteredByStaffId ?? "") ?? "another person") : null,
               }
             : null,
         };
@@ -272,7 +308,8 @@ export interface RosterRow {
 
 /**
  * The pupils of an arm for a period, with how many of their results are published, for the report-cards tab. An administrator reads every arm; a teacher the arms they are assigned (a subject
- * assignment or a timetable slot, as for a roll call) and the arms of their approver scope; other staff the campus rule only. Another campus's arm is NOT_FOUND.
+ * assignment or a timetable slot, as for a roll call) and the arms of their approver scope; other staff the campus rule only. Another campus's arm is NOT_FOUND. The pupils named are
+ * those `rollPupilsOf` gives the reader: on a school-wide class a campus administrator, and other staff bound to a campus, see their own campus's pupils and those of none.
  */
 export async function classRoster(
   tx: Tx,
@@ -311,7 +348,7 @@ export async function classRoster(
       sessionId: period.sessionId,
       classArmId: arm.id,
       status: { in: [EnrollmentStatus.ACTIVE, EnrollmentStatus.PROMOTED, EnrollmentStatus.REPEATED, EnrollmentStatus.ALUMNI] },
-      student: { archivedAt: null },
+      student: { archivedAt: null, ...rollPupilsOf(caller.role, caller.campusId) },
     },
     select: { student: { select: { id: true, admissionNo: true, firstName: true, lastName: true } } },
     orderBy: [{ student: { lastName: "asc" } }, { student: { firstName: "asc" } }, { studentId: "asc" }],

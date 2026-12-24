@@ -10,6 +10,8 @@ export const QUEUE_NAMES = {
 export interface NotificationDispatchJobData {
   dispatchId: string;
   tenantId: string;
+  /// The school the message is from, for the page an e-mail is drawn as.
+  schoolName?: string | null;
   channel: NotificationChannel;
   recipientAddress: string;
   recipientUserId?: string | null;

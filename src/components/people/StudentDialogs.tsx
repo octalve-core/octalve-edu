@@ -11,13 +11,15 @@ import { sendJson, type Reply } from "@/components/auth/postJson";
 import { ConfirmDialog, FormDialog, StatusPill, type Outcome } from "@/components/academics/parts";
 import { failureText, useApi } from "@/components/academics/useApi";
 import type { ClassGroupView, SessionView } from "@/components/academics/model";
+import { currentSessionFor } from "@/lib/academics/rules";
 import { fullName, problemText, type CampusOption, type EnrolmentView, type ImportReport, type StudentView } from "./model";
 
 const base = (schoolCode: string) => `/api/v1/schools/${schoolCode}`;
 const blankToNull = (text: string) => (text.trim() === "" ? null : text.trim());
 
 /// The sessions a student can be enrolled in (planned or open) and the classes (arms) they can join, for the Enrol and Move dialogs and the list's class filter.
-export function useEnrolmentChoices(schoolCode: string) {
+/// With a `campusId` (the campus of the student being enrolled, null for none) the sessions are the school's and that campus's only, and the current one is that campus's.
+export function useEnrolmentChoices(schoolCode: string, campusId?: string | null) {
   const sessions = useApi(`${base(schoolCode)}/academics/sessions?status=live&limit=100`);
   const groups = useApi(`${base(schoolCode)}/academics/class-groups?limit=100`);
   const sessionList = (sessions.reply?.data?.sessions as SessionView[] | undefined) ?? [];
@@ -25,9 +27,15 @@ export function useEnrolmentChoices(schoolCode: string) {
   const arms = groupList.flatMap((group) =>
     group.arms.map((arm) => ({ value: arm.id, label: `${group.name} ${arm.name}${group.campusName ? ` · ${group.campusName}` : ""}` })),
   );
-  const open = sessionList.filter((session) => session.status !== "CLOSED" && !session.archived);
+  const open = sessionList.filter(
+    (session) =>
+      session.status !== "CLOSED" &&
+      !session.archived &&
+      (campusId === undefined || session.campusId === null || session.campusId === campusId),
+  );
   /// The session new work happens in: the open one, else the next planned.
-  const current = open.find((session) => session.status === "ACTIVE") ?? open[0] ?? null;
+  const active = campusId === undefined ? open.find((session) => session.status === "ACTIVE") : currentSessionFor(campusId, open);
+  const current = active ?? open[0] ?? null;
   return { loading: sessions.loading || groups.loading, sessions: open, current, arms };
 }
 
@@ -255,7 +263,7 @@ export function EnrolDialog({
   moving: EnrolmentView | null;
   onDone: (reply: Reply) => void;
 }) {
-  const choices = useEnrolmentChoices(schoolCode);
+  const choices = useEnrolmentChoices(schoolCode, student.campusId);
   const [sessionId, setSessionId] = useState("");
   const [classArmId, setClassArmId] = useState("");
   const chosenSession = moving?.sessionId ?? (sessionId || choices.current?.id || "");

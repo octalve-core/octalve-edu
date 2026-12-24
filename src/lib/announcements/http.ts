@@ -1,6 +1,16 @@
 import { z } from "zod";
 import { Role, AnnouncementStatus } from "@prisma/client";
+import { isIsoDate } from "@/lib/academics/rules";
 import { fail } from "@/lib/api/envelope";
+
+const instant = z.string().datetime({ offset: true });
+/// A day (`YYYY-MM-DD`) or a full datetime with its offset. Either way the day it names is a real one.
+const dayOrInstant = z
+  .string()
+  .refine(
+    (value) => isIsoDate(value.slice(0, 10)) && (value.length === 10 || instant.safeParse(value).success),
+    "Use a real date, written YYYY-MM-DD.",
+  );
 
 export const createAnnouncementSchema = z.strictObject({
   title: z.string().min(1, "Title is required").max(200, "Title cannot exceed 200 characters"),
@@ -10,17 +20,8 @@ export const createAnnouncementSchema = z.strictObject({
   classArmId: z.string().nullable().optional(),
   status: z.nativeEnum(AnnouncementStatus).optional().default(AnnouncementStatus.PUBLISHED),
   isPinned: z.boolean().optional().default(false),
-  publishedAt: z
-    .string()
-    .datetime({ offset: true })
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
-    .optional(),
-  expiresAt: z
-    .string()
-    .datetime({ offset: true })
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
-    .nullable()
-    .optional(),
+  publishedAt: dayOrInstant.optional(),
+  expiresAt: dayOrInstant.nullable().optional(),
 });
 
 export type CreateAnnouncementInput = z.infer<typeof createAnnouncementSchema>;
@@ -33,17 +34,8 @@ export const updateAnnouncementSchema = z.strictObject({
   classArmId: z.string().nullable().optional(),
   status: z.nativeEnum(AnnouncementStatus).optional(),
   isPinned: z.boolean().optional(),
-  publishedAt: z
-    .string()
-    .datetime({ offset: true })
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
-    .optional(),
-  expiresAt: z
-    .string()
-    .datetime({ offset: true })
-    .or(z.string().regex(/^\d{4}-\d{2}-\d{2}/))
-    .nullable()
-    .optional(),
+  publishedAt: dayOrInstant.optional(),
+  expiresAt: dayOrInstant.nullable().optional(),
 });
 
 export type UpdateAnnouncementInput = z.infer<typeof updateAnnouncementSchema>;

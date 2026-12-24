@@ -1,10 +1,11 @@
-import { NotificationChannel, NotificationDispatchStatus, Prisma } from "@prisma/client";
+import { NotificationChannel, NotificationDispatchStatus, Prisma, type NotificationTemplate } from "@prisma/client";
 import { forTenant } from "../tenant/for-tenant";
 import { trustedTenantId } from "../tenant/verified-tenant";
+import { currentPlaces, openSessions } from "../academics/current-session";
 import { getNotificationDispatchQueue, type NotificationDispatchJobData } from "../queue/definitions";
 import { enqueueBulkNotificationDispatches, type EnqueueDispatchParams } from "../queue/dispatch-service";
 import { readSchoolTimeZone } from "../school-settings/read";
-import { ensureSystemTemplates, interpolateTokens } from "./templates";
+import { ensureSystemTemplates, interpolateSubject, interpolateTokens, isSentAutomatically, placeholdersOf } from "./templates";
 import { joinNames, messageDate } from "./tags";
 import type { CreateBroadcastInput, CreateTemplateInput, QueryDispatchesInput, QueryTemplatesInput, UpdateTemplateInput } from "./http";
 
@@ -15,11 +16,28 @@ export interface TemplateListItem {
   channel: NotificationChannel;
   subjectTemplate: string | null;
   bodyTemplate: string;
+  /// The placeholders that are filled in when a message is written from this template.
   variables: string[];
   isSystem: boolean;
+  /// Whether the app sends a message from this template by itself. False for a template no message is written from yet.
+  sentAutomatically: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const toTemplateItem = (t: NotificationTemplate): TemplateListItem => ({
+  id: t.id,
+  code: t.code,
+  name: t.name,
+  channel: t.channel,
+  subjectTemplate: t.subjectTemplate,
+  bodyTemplate: t.bodyTemplate,
+  variables: placeholdersOf(t),
+  isSystem: t.isSystem,
+  sentAutomatically: isSentAutomatically(t.code, t.channel),
+  createdAt: t.createdAt,
+  updatedAt: t.updatedAt,
+});
 
 export interface DispatchListItem {
   id: string;
@@ -68,18 +86,7 @@ export async function listTemplates(tenantId: string, query?: QueryTemplatesInpu
       orderBy: [{ isSystem: "desc" }, { name: "asc" }],
     });
 
-    return records.map((t) => ({
-      id: t.id,
-      code: t.code,
-      name: t.name,
-      channel: t.channel,
-      subjectTemplate: t.subjectTemplate,
-      bodyTemplate: t.bodyTemplate,
-      variables: Array.isArray(t.variables) ? (t.variables as string[]) : [],
-      isSystem: t.isSystem,
-      createdAt: t.createdAt,
-      updatedAt: t.updatedAt,
-    }));
+    return records.map(toTemplateItem);
   });
 }
 
@@ -94,20 +101,7 @@ export async function getTemplate(tenantId: string, id: string): Promise<Templat
       },
     });
 
-    if (!t) return null;
-
-    return {
-      id: t.id,
-      code: t.code,
-      name: t.name,
-      channel: t.channel,
-      subjectTemplate: t.subjectTemplate,
-      bodyTemplate: t.bodyTemplate,
-      variables: Array.isArray(t.variables) ? (t.variables as string[]) : [],
-      isSystem: t.isSystem,
-      createdAt: t.createdAt,
-      updatedAt: t.updatedAt,
-    };
+    return t ? toTemplateItem(t) : null;
   });
 }
 
@@ -131,18 +125,7 @@ export async function updateTemplate(tenantId: string, id: string, input: Update
       },
     });
 
-    return {
-      id: updated.id,
-      code: updated.code,
-      name: updated.name,
-      channel: updated.channel,
-      subjectTemplate: updated.subjectTemplate,
-      bodyTemplate: updated.bodyTemplate,
-      variables: Array.isArray(updated.variables) ? (updated.variables as string[]) : [],
-      isSystem: updated.isSystem,
-      createdAt: updated.createdAt,
-      updatedAt: updated.updatedAt,
-    };
+    return toTemplateItem(updated);
   });
 }
 
@@ -164,18 +147,7 @@ export async function createTemplate(tenantId: string, input: CreateTemplateInpu
       },
     });
 
-    return {
-      id: created.id,
-      code: created.code,
-      name: created.name,
-      channel: created.channel,
-      subjectTemplate: created.subjectTemplate,
-      bodyTemplate: created.bodyTemplate,
-      variables: Array.isArray(created.variables) ? (created.variables as string[]) : [],
-      isSystem: created.isSystem,
-      createdAt: created.createdAt,
-      updatedAt: created.updatedAt,
-    };
+    return toTemplateItem(created);
   });
 }
 
@@ -352,11 +324,12 @@ export async function createBroadcast(
         });
       }
 
-      // each guardian's children: approved links to pupils who are not archived, with the class each has in the ACTIVE session
+      // each guardian's children: approved links to pupils who are not archived, with the class each has now (the current session of the pupil's campus)
       const childrenOf = new Map<string, Array<{ name: string; classArm: string | null }>>();
       const campusesOf = new Map<string, Set<string>>();
       const guardianIds = guardianRecords.map((g) => g.id);
       if (guardianIds.length > 0) {
+        const placesNow = currentPlaces(await openSessions(tx, tenantId));
         const childLinks = await tx.guardianLink.findMany({
           where: {
             tenantId,
@@ -375,7 +348,7 @@ export async function createBroadcast(
                 lastName: true,
                 campusId: true,
                 enrollments: {
-                  where: { status: "ACTIVE", session: { status: "ACTIVE" } },
+                  where: placesNow,
                   select: { classArm: { select: { name: true, classGroup: { select: { name: true } } } } },
                   take: 1,
                 },
@@ -466,9 +439,9 @@ export async function createBroadcast(
   }
 
   // 2. Prepare dispatch jobs. The tags are filled in here, one message per recipient (tags.ts says which exist for whom; the input check has refused any other): the school's name and
-  // today's date for everyone, and for a guardian their children's names and classes ("your child" and "their class" for a guardian with none). Values are HTML-escaped for EMAIL.
-  const fill = (text: string, target: TargetRecipient) =>
-    interpolateTokens(
+  // today's date for everyone, and for a guardian their children's names and classes ("your child" and "their class" for a guardian with none). What comes out is text for every channel.
+  const fill = (interpolate: typeof interpolateTokens, text: string, target: TargetRecipient) =>
+    interpolate(
       text,
       {
         school_name: schoolName,
@@ -488,8 +461,8 @@ export async function createBroadcast(
     recipientAddress: target.address,
     recipientUserId: target.userId,
     templateCode: "BROADCAST_ANNOUNCEMENT",
-    subject: fill(input.subject || "School Announcement", target),
-    body: fill(input.body, target),
+    subject: fill(interpolateSubject, input.subject || "School Announcement", target),
+    body: fill(interpolateTokens, input.body, target),
     metadata: {
       broadcast: true,
       audienceRole: input.audienceRole,

@@ -72,6 +72,26 @@ export async function pupil(tenant: TestTenant, campusId: string | null, groupNa
   return { ...who, student };
 }
 
+/// Makes `teacher` the teacher of `subjectId` in a class of the campus, with these pupils on its roll (a staff record is made when they have none).
+export async function teachesTheClassOf(
+  tenant: TestTenant,
+  teacher: { id: string },
+  subjectId: string,
+  campusId: string | null,
+  studentIds: string[],
+) {
+  const { armId } = await classArm(tenant, campusId, `Class ${rand()}`);
+  const staff =
+    (await db.staffRecord.findFirst({ where: { tenantId: tenant.id, userId: teacher.id } })) ??
+    (await db.staffRecord.create({
+      data: { tenantId: tenant.id, userId: teacher.id, category: "TEACHING", firstName: "Class", lastName: "Teacher" },
+    }));
+  await db.staffSubjectAssignment.create({ data: { tenantId: tenant.id, staffRecordId: staff.id, subjectId, classArmId: armId } });
+  const sessionId = await activeSession(tenant);
+  for (const studentId of studentIds)
+    await db.studentEnrollment.create({ data: { tenantId: tenant.id, sessionId, classArmId: armId, studentId, status: "ACTIVE" } });
+}
+
 /// A guardian with a sign-in (a PARENT membership) linked, with `status`, to each of `studentIds`.
 export async function guardianOf(
   tenant: TestTenant,

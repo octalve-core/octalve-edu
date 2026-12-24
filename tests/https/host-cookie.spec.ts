@@ -141,10 +141,12 @@ test.describe("the __Host- session cookie over real HTTPS", () => {
     await fillCredentials(page, user.email, user.password);
     await signInButton(page).click();
     await expect(page).toHaveURL(HOME_URL);
+    // …and on the school's page: the address to come back to is the one of the page being left, and /dashboard adds none.
+    await expect(page).toHaveURL(/\/schools\/[a-z0-9-]+$/);
 
     await db.session.deleteMany({ where: { userId: user.id } });
     await page.reload();
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login\?next=%2Fschools%2F[a-z0-9-]+$/);
     // …and signing in again replaces whatever stale cookie the browser still holds.
     await fillCredentials(page, user.email, user.password);
     await signInButton(page).click();

@@ -11,6 +11,7 @@ import { InfoTip } from "@/components/ui/InfoTip";
 import { MailIcon, MessageSquareIcon, SendIcon } from "@/components/ui/icons";
 import { reasonOf, sendJson } from "@/components/auth/postJson";
 import { tagsFor } from "@/lib/communication/tags";
+import { nobodyMessage } from "./broadcastReach";
 
 interface CampusOption {
   id: string;
@@ -41,14 +42,6 @@ const SAMPLES: Record<string, string> = {
   school_name: "Octalve Academy",
   date: "16 Oct 2026",
 };
-
-/// What the person is told when a broadcast has no one to go to: how many people in the audience have no address for the channel, and what to do about it.
-function nobodyMessage(channel: NotificationChannel, withoutAddress: number): string {
-  if (withoutAddress === 0) return "Nothing was sent: nobody is in this audience.";
-  const what = channel === NotificationChannel.EMAIL ? "email address" : "phone number";
-  const many = withoutAddress !== 1;
-  return `Nothing was sent. ${withoutAddress} ${many ? "people" : "person"} in this audience ${many ? "have" : "has"} no ${what} on record. Add it to their record, or choose another channel.`;
-}
 
 export function BroadcastComposer({
   schoolCode,

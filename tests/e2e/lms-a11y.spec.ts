@@ -64,8 +64,7 @@ test.describe("LMS & Assignments UI — Accessibility (WCAG 2.2)", () => {
     const createBtn = page.getByRole("button", { name: /\+ Create Assignment/i });
     await createBtn.click();
 
-    const modalTitle = page.getByRole("heading", { level: 3, name: /Create Assignment/i });
-    await expect(modalTitle).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Create Assignment" })).toBeVisible();
 
     // 7. Verify accessibility of the creator modal dialog
     await expectAccessible(page, "LMS Create Assignment Modal Dialog");

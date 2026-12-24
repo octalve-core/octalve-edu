@@ -1,8 +1,9 @@
 import { Role } from "@prisma/client";
 import { z } from "zod";
-import { ok, fail } from "@/lib/api/envelope";
+import { ok } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
+import { higherEdFailure } from "@/lib/higher-ed/http";
 import { listDepartments, createDepartment } from "@/lib/higher-ed/service";
 
 const createDepartmentSchema = z.strictObject({
@@ -24,18 +25,14 @@ export const GET = withAuth(
 );
 
 // POST /api/v1/schools/[code]/higher-ed/departments
+// A department is a school-wide row (it names no campus, so every campus gets it): only the school's administrator adds one (ADR 0016).
 export const POST = withAuth(
   validate({ body: createDepartmentSchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { body }) => {
-    try {
-      const department = await createDepartment(auth.tenant.tenantId, body);
-      return ok({ department }, {}, 201);
-    } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Failed to create department";
-      return fail(message, 400, "BAD_REQUEST");
-    }
+    const created = await createDepartment(auth.tenant.tenantId, body);
+    return created.ok ? ok({ department: created.data }, {}, 201) : higherEdFailure(created.failure);
   }),
   {
     tenant: true,
-    roles: [Role.ADMIN, Role.CAMPUS_ADMIN],
+    roles: [Role.ADMIN],
   },
 );

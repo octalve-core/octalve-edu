@@ -94,6 +94,7 @@ const CAMPUS_HELPERS = [
   "armsScope",
   "invoiceScope",
   "certificateScope",
+  "courseRegistrationScope",
 ];
 /// Does the handler let a campus administrator WRITE? It uses the constant that promises a campus check, or lists the role itself.
 const LETS_CAMPUS_ADMIN_ACT = /CAMPUS_WRITE_ROLES|\bCAMPUS_ADMIN\b|Role\.CAMPUS_ADMIN/;
@@ -193,7 +194,7 @@ elsewhere(
   "GET v1/schools/[code]/communication/templates/route.ts",
 );
 elsewhere(
-  "lib/lms/service.ts: learning materials, quizzes, and assignments are scoped to class arms/subjects with tenant RLS; campus checks in class arm resolution",
+  "lib/lms/authority.ts: every function of lib/lms/service.ts takes the person who is acting (`actorOf`) and asks `reaches`, `judgeClass`, `judgeChange` or `judgeHandInWrite` before it answers or writes: another campus's work, class and pupils are a 404, the school's own work a 403 (tests/api/lms-authority.spec.ts, tests/unit/lms-authority.spec.ts)",
   "GET v1/schools/[code]/lms/assignments/[id]/route.ts",
   "PATCH v1/schools/[code]/lms/assignments/[id]/route.ts",
   "DELETE v1/schools/[code]/lms/assignments/[id]/route.ts",
@@ -208,15 +209,10 @@ elsewhere(
   "POST v1/schools/[code]/lms/quizzes/route.ts",
 );
 elsewhere(
-  "lib/higher-ed/service.ts: departments, courses, registrations, and transcripts are scoped to tenant; campus isolation handled via student/course enrollments",
+  "lib/higher-ed/service.ts: departments and courses are school-wide rows that name no campus and no pupil, and the registrations GET reads nothing",
   "GET v1/schools/[code]/higher-ed/departments/route.ts",
-  "POST v1/schools/[code]/higher-ed/departments/route.ts",
   "GET v1/schools/[code]/higher-ed/courses/route.ts",
-  "POST v1/schools/[code]/higher-ed/courses/route.ts",
   "GET v1/schools/[code]/higher-ed/registrations/route.ts",
-  "POST v1/schools/[code]/higher-ed/registrations/route.ts",
-  "PATCH v1/schools/[code]/higher-ed/registrations/route.ts",
-  "GET v1/schools/[code]/higher-ed/transcript/[studentId]/route.ts",
 );
 elsewhere(
   "lib/certificates/service.ts listCertificates: a student reads their own certificates, anyone else anchored to a campus reads that campus's students' and the school-wide ones' (issuing and revoking call studentScope and certificateScope in the routes)",
