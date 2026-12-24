@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import type { FeeItem } from "@/components/finance/FeeStructuresPanel";
 import { FinanceSections } from "@/components/finance/FinanceSections";
-import type { InvoiceListItem } from "@/components/finance/InvoicesDashboard";
+import type { InvoicePage } from "@/components/finance/InvoicesDashboard";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
-import { queryFeeStructures, queryInvoices } from "@/lib/finance/service";
+import { queryFeeStructures, queryInvoices, summariseInvoices } from "@/lib/finance/service";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Finance" };
@@ -21,8 +21,9 @@ export default async function FinancePage({ params }: { params: Promise<{ code: 
   if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN" && !canManageFinance) forbidden();
 
   const requester = { userId: session.userId, roles: [tenant.role], permissions: [...tenant.permissions], campusId: tenant.campusId };
-  const [list, fees, lookups] = await Promise.all([
-    queryInvoices(tenant.tenantId, requester, { pageSize: 100 }),
+  const [list, totals, fees, lookups] = await Promise.all([
+    queryInvoices(tenant.tenantId, requester),
+    summariseInvoices(tenant.tenantId, requester),
     queryFeeStructures(tenant.tenantId),
     tenant.run(async (tx) => ({
       // A term is offered with its session ("Term 1 · 2026/2027"): a school that copied its year has two terms with the same name (task 0067).
@@ -49,11 +50,12 @@ export default async function FinancePage({ params }: { params: Promise<{ code: 
     <div className="space-y-6">
       <PageHeader
         title="Finance"
-        description={`The invoices, fee structures and payment rules of ${tenant.tenantName}. The most recent 100 invoices are listed; narrow them with the filters.`}
+        description={`The invoices, fee structures and payment rules of ${tenant.tenantName}. The totals cover all invoices; the search and filters narrow the list.`}
       />
       <FinanceSections
         schoolCode={tenant.tenantCode}
-        invoices={plain<InvoiceListItem[]>(list.items)}
+        firstPage={plain<InvoicePage>(list)}
+        totals={totals}
         feeStructures={plain<FeeItem[]>(fees)}
         periods={lookups.periods}
         classGroups={lookups.classGroups}
