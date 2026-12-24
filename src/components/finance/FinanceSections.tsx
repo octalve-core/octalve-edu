@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { FeeStructuresPanel, type FeeItem } from "@/components/finance/FeeStructuresPanel";
-import { InvoicesDashboard, type InvoiceListItem } from "@/components/finance/InvoicesDashboard";
+import { InvoicesDashboard, type InvoicePage, type InvoiceTotals } from "@/components/finance/InvoicesDashboard";
 import { PaymentRulesPanel } from "@/components/finance/PaymentRulesPanel";
 import { SectionTabs } from "@/components/forms/SectionTabs";
 
@@ -19,7 +19,8 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 export function FinanceSections({
   schoolCode,
-  invoices,
+  firstPage,
+  totals,
   feeStructures,
   periods,
   classGroups,
@@ -28,7 +29,8 @@ export function FinanceSections({
   hasMfa,
 }: {
   schoolCode: string;
-  invoices: InvoiceListItem[];
+  firstPage: InvoicePage;
+  totals: InvoiceTotals;
   feeStructures: FeeItem[];
   periods: { id: string; label: string; isCurrent: boolean }[];
   classGroups: { id: string; name: string }[];
@@ -46,7 +48,8 @@ export function FinanceSections({
       {active === "invoices" && (
         <InvoicesDashboard
           schoolCode={schoolCode}
-          invoices={invoices}
+          firstPage={firstPage}
+          totals={totals}
           periods={periods}
           canManageFinance={canManageFinance}
           onRefresh={refresh}
