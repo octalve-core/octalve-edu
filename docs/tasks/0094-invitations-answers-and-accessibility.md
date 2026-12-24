@@ -31,6 +31,7 @@ Each rule below holds wherever it is asked, and the screens named by ISS-0079 an
 - [x] ISS-0084: whether a questionnaire is anonymous can be changed only while it is a draft that nobody has answered.
 - [x] ISS-0085: a practice history sends no answer key for an unfinished session that shows its answers at the end.
 - [x] ISS-0086: an unexpected error answers in general words and is written to the log; known refusals keep their own words.
+- [x] ISS-0088: a guardian with the full practice view is not told to finish an open session; only the pupil can.
 
 ### Module B: Accessibility
 - [x] ISS-0080: the roll's chosen status, the offline pill and the brand colour used as text meet the contrast ratio; colour classes that do not exist are replaced.
@@ -40,11 +41,13 @@ Each rule below holds wherever it is asked, and the screens named by ISS-0079 an
 
 ## 4. Unified Verification & Quality Gates
 
-- [ ] `tsc --noEmit` / typecheck clean (0 errors)
-- [ ] Lint & formatting clean (`pnpm lint`, `pnpm format:check`)
-- [ ] Production build succeeds (`pnpm build`)
-- [ ] Targeted tests passed across modified modules
-- [ ] Zero regressions on existing test suite
+- [x] `tsc --noEmit` / typecheck clean (0 errors)
+- [x] Lint & formatting clean (`pnpm lint`, `pnpm format:check`)
+- [x] Production build succeeds (`pnpm build`)
+- [x] Targeted tests passed across modified modules
+- [x] Zero regressions on existing test suite
+
+**Test run (2026-12-23 and 24):** the new tests fail on the build without their fixes. Type check clean; lint without errors; `format:check` lists two files this task did not change; production build. The whole suite in three lanes: 4821 passed, 1 failed, 57 skipped; the failure is a timing test of the sign-in code, which passed when its file was run again. ISS-0088 was fixed after that run: its test failed without the fix and passes with it, with the rest of the learn screens.
 
 ---
 
@@ -56,6 +59,6 @@ Each rule below holds wherever it is asked, and the screens named by ISS-0079 an
 
 ## 6. Output & Deliverables
 
-- **Commits:** one commit on the branch
+- **Commits:** two commits on the branch
 - **PR:** not opened
 - **Docs:** this file, the catalogs; `docs/issues/README.md`, `docs/HANDOVER.md`, `docs/tasks/current-tasks.md` and the progress tracker on a docs branch

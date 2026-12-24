@@ -597,12 +597,40 @@ test.describe("a guardian's page", () => {
       "Practice view is disabled for guardians.",
     );
 
+    // a set of Ada's that is still open: the guardian cannot finish it, so is not told to
+    const open = await db.practiceSession.create({
+      data: {
+        tenantId: school.id,
+        campusId: w.north.id,
+        studentId: w.ada.student.id,
+        subjectLabel: "Biology",
+        subjectKey: "biology",
+        size: 1,
+        itemIds: [items[2]!.id],
+        feedbackMode: "END",
+      },
+    });
+    await db.practiceAttempt.create({
+      data: {
+        tenantId: school.id,
+        sessionId: open.id,
+        studentId: w.ada.student.id,
+        bankItemId: items[2]!.id,
+        version: 1,
+        answer: "a",
+        correct: true,
+      },
+    });
+
     // the whole history, read only
     await db.questionBankSetting.deleteMany({ where: { tenantId: school.id, key: "bank.parents.view" } });
     await setBank(school.id, w.admin.user.id, "bank.parents.view", "FULL");
     await page.reload();
     await chooseChild(page, "Ada");
     await expect(page.getByRole("list", { name: "Practice sessions" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Practice sessions" })).toContainText(
+      "1 answered so far. The result shows once the session is finished.",
+    );
     await expect(page.getByRole("button", { name: /Archive|Continue|Finish it|Report a problem|Download PDF/ })).toHaveCount(0);
 
     // a guardian whose link is not approved has no child
