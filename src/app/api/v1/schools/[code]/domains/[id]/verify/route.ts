@@ -1,5 +1,5 @@
-import { Role } from "@prisma/client";
-import { ok, fail } from "@/lib/api/envelope";
+import { Prisma, Role } from "@prisma/client";
+import { ok, fail, unexpected } from "@/lib/api/envelope";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { verifyCustomDomain } from "@/lib/domains/service";
 
@@ -11,8 +11,8 @@ export const POST = withAuth(
       const verified = await verifyCustomDomain(auth.tenant.tenantId, id);
       return ok({ customDomain: verified, message: "Custom domain verified successfully" });
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Verification check failed";
-      return fail(message, 400, "BAD_REQUEST");
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2025") return fail("Not found.", 404, "NOT_FOUND");
+      return unexpected("domains: verify", e);
     }
   },
   {

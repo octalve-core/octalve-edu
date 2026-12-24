@@ -77,10 +77,10 @@ export function ServiceWorkerRegister({ schoolCode }: ServiceWorkerRegisterProps
     <div
       role="status"
       aria-live="polite"
-      className="fixed top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full border border-amber-500/20 bg-amber-500/90 px-3.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm transition-all"
+      className="fixed top-2 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full border border-amber-500/40 bg-amber-800 px-3.5 py-1 text-[11px] font-semibold text-white shadow-md backdrop-blur-sm transition-all"
     >
       <span className="relative flex h-2 w-2">
-        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
+        <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
         <span className="relative inline-flex rounded-full h-2 w-2 bg-white"></span>
       </span>
       <span>Offline Mode — Receipts will sync once connected</span>

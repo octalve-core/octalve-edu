@@ -1,9 +1,9 @@
-import { Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { z } from "zod";
-import { ok, fail } from "@/lib/api/envelope";
+import { ok, fail, unexpected } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
-import { listCustomDomains, addCustomDomain } from "@/lib/domains/service";
+import { listCustomDomains, addCustomDomain, DomainNameError } from "@/lib/domains/service";
 
 const addDomainSchema = z.strictObject({
   domain: z.string().trim().min(4, "Domain is required."),
@@ -29,8 +29,10 @@ export const POST = withAuth(
       const customDomain = await addCustomDomain(auth.tenant.tenantId, body.domain);
       return ok({ customDomain }, {}, 201);
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : "Failed to register custom domain";
-      return fail(message, 400, "BAD_REQUEST");
+      if (e instanceof DomainNameError) return fail(e.message, 400, "BAD_REQUEST");
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
+        return fail("That domain is already registered.", 409, "CONFLICT");
+      return unexpected("domains: register", e);
     }
   }),
   {

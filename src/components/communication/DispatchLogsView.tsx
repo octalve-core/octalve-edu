@@ -123,6 +123,7 @@ export function DispatchLogsView({ schoolCode, onRetried }: DispatchLogsViewProp
           {["ALL", "SENT", "QUEUED", "PROCESSING", "RETRYING", "FAILED"].map((st) => (
             <button
               key={st}
+              aria-pressed={statusFilter === st}
               type="button"
               onClick={() => {
                 setStatusFilter(st);

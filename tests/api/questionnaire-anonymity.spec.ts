@@ -229,3 +229,21 @@ test.describe("results of an anonymous questionnaire", () => {
     expect((await api(`${BASE}/forms/${formId}/analytics`)).status).toBe(401);
   });
 });
+
+test("whether answers are anonymous is settled once the questionnaire is out", async () => {
+  const change = (formId: string, isAnonymous: boolean) =>
+    api(`${BASE}/forms/questionnaires/${formId}`, { method: "PATCH", cookie: admin.cookie, body: { isAnonymous } });
+  const stored = async (formId: string) => (await db.form.findUniqueOrThrow({ where: { id: formId } })).isAnonymous;
+
+  const out = await questionnaire(true, "Already out");
+  const refused = await change(out.formId, false);
+  expect(refused.status, refused.text).toBe(409);
+  expect(await stored(out.formId)).toBe(true);
+  expect((await change(out.formId, true)).status).toBe(200); // saying what is already so changes nothing
+
+  const draft = await questionnaire(true, "Not yet out");
+  await db.form.update({ where: { id: draft.formId }, data: { status: "DRAFT" } });
+  const changed = await change(draft.formId, false);
+  expect(changed.status, changed.text).toBe(200);
+  expect(await stored(draft.formId)).toBe(false);
+});

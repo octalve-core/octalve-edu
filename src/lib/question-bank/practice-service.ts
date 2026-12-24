@@ -656,30 +656,34 @@ export async function getPracticeHistory(
 
   return {
     mode: "FULL" as const,
-    sessions: sessions.map((s) => ({
-      id: s.id,
-      size: s.size,
-      feedbackMode: s.feedbackMode,
-      startedAt: s.startedAt,
-      finishedAt: s.finishedAt,
-      subjectLabel: s.subjectLabel,
-      topic: s.topic,
-      totalAttempted: s.attempts.length,
-      totalCorrect: s.attempts.filter((a) => a.correct).length,
-      attempts: s.attempts.map((a) => ({
-        id: a.id,
-        bankItemId: a.bankItemId,
-        prompt: a.bankItem.prompt,
-        type: a.bankItem.type,
-        options: Array.isArray(a.bankItem.options) ? a.bankItem.options : [],
-        answer: a.answer,
-        correct: a.correct,
-        correctAnswer: a.bankItem.correctAnswer,
-        explanation: a.bankItem.explanation,
-        answeredAt: a.answeredAt,
-        archivedAt: a.archivedAt,
-      })),
-    })),
+    sessions: sessions.map((s) => {
+      // A session set to show its answers at the end keeps to that until it is finished: neither the marking nor the key is sent to the pupil or a guardian.
+      const held = params.role !== Role.ADMIN && s.feedbackMode === PracticeFeedbackMode.END && !s.finishedAt;
+      return {
+        id: s.id,
+        size: s.size,
+        feedbackMode: s.feedbackMode,
+        startedAt: s.startedAt,
+        finishedAt: s.finishedAt,
+        subjectLabel: s.subjectLabel,
+        topic: s.topic,
+        totalAttempted: s.attempts.length,
+        totalCorrect: held ? null : s.attempts.filter((a) => a.correct).length,
+        attempts: (held ? [] : s.attempts).map((a) => ({
+          id: a.id,
+          bankItemId: a.bankItemId,
+          prompt: a.bankItem.prompt,
+          type: a.bankItem.type,
+          options: Array.isArray(a.bankItem.options) ? a.bankItem.options : [],
+          answer: a.answer,
+          correct: a.correct,
+          correctAnswer: a.bankItem.correctAnswer,
+          explanation: a.bankItem.explanation,
+          answeredAt: a.answeredAt,
+          archivedAt: a.archivedAt,
+        })),
+      };
+    }),
   };
 }
 

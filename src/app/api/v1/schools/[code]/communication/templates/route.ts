@@ -1,5 +1,5 @@
-import { Role } from "@prisma/client";
-import { ok, fail } from "@/lib/api/envelope";
+import { Prisma, Role } from "@prisma/client";
+import { ok, fail, unexpected } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { queryTemplatesSchema, createTemplateSchema } from "@/lib/communication/http";
@@ -24,8 +24,9 @@ export const POST = withAuth(
       const template = await createTemplate(auth.tenant.tenantId, body);
       return ok(template, {}, 201);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to create template";
-      return fail(message, 400);
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002")
+        return fail("This school already has a template with that code for that channel.", 409, "CONFLICT");
+      return unexpected("communication: create template", err);
     }
   }),
   {

@@ -376,7 +376,7 @@ export function PaymentRecorderTool({ schoolCode, userId }: { schoolCode?: strin
                 {selectedStudent.admissionNo || "No admission #"} {selectedStudent.campusName ? `· ${selectedStudent.campusName}` : ""}
               </p>
             </div>
-            <button type="button" onClick={() => chooseStudent(null)} className="text-xs text-brand hover:underline">
+            <button type="button" onClick={() => chooseStudent(null)} className="text-xs text-brand-fg hover:underline">
               Change
             </button>
           </div>

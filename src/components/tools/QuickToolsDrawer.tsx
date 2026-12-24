@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Role } from "@prisma/client";
 import { CalculatorTool } from "./calculator/CalculatorTool";
 import { PaymentRecorderTool } from "./payments/PaymentRecorderTool";
@@ -70,86 +70,91 @@ export function QuickToolsDrawer({ open, onClose, userId, userRole, schoolCode, 
   const wantedTool = selectedTool ?? initialTool;
   const activeTool = tools.some((t) => t.id === wantedTool) ? wantedTool : "calculator";
 
-  // Close on Escape key, unless a dialog is open over the drawer: then the key closes that dialog only
+  // A native modal <dialog>, as components/ui/Dialog uses: focus is held inside, Escape closes it (only the topmost, when a tool opens one over it) and closing puts focus back.
+  const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    if (!open) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !document.querySelector("dialog[open]")) {
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [open, onClose]);
-
-  if (!open) return null;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-label="Quick Tools"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 backdrop-blur-xs transition-opacity sm:items-center sm:p-4"
-      onClick={(e) => {
+      // a dialog opened over the drawer reports its closing here too: only the drawer's own counts
+      onClose={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 text-fg backdrop:bg-black/50 backdrop:backdrop-blur-xs"
     >
-      <div
-        className="relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-line bg-surface shadow-2xl transition-all sm:max-h-[85vh] sm:max-w-md sm:rounded-3xl sm:border"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Mobile drag handle bar */}
-        <div className="flex items-center justify-center pt-2.5 sm:hidden">
-          <div className="h-1 w-10 rounded-full bg-line" />
-        </div>
+      {open && (
+        <div
+          className="flex h-full w-full items-end justify-center sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
+        >
+          <div
+            className="relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-line bg-surface shadow-2xl transition-all sm:max-h-[85vh] sm:max-w-md sm:rounded-3xl sm:border"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Mobile drag handle bar */}
+            <div className="flex items-center justify-center pt-2.5 sm:hidden">
+              <div className="h-1 w-10 rounded-full bg-line" />
+            </div>
 
-        {/* Drawer Header & Tabs */}
-        <div className="border-b border-line px-5 pt-3 pb-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-fg">Quick Tools</h2>
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors"
-              aria-label="Close Quick Tools"
-            >
-              <XIcon className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Tool Tab Bar */}
-          <div className="mt-3 flex gap-1 rounded-xl bg-surface-2 p-1">
-            {tools.map((t) => {
-              const Icon = t.icon;
-              const selected = activeTool === t.id;
-              return (
+            {/* Drawer Header & Tabs */}
+            <div className="border-b border-line px-5 pt-3 pb-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-fg">Quick Tools</h2>
                 <button
-                  key={t.id}
                   type="button"
-                  onClick={() => setSelectedTool(t.id)}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-all ${
-                    selected ? "bg-surface text-fg shadow-xs ring-1 ring-line" : "text-fg-muted hover:text-fg"
-                  }`}
+                  onClick={onClose}
+                  className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors"
+                  aria-label="Close Quick Tools"
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span>{t.name}</span>
+                  <XIcon className="h-4 w-4" />
                 </button>
-              );
-            })}
+              </div>
+
+              {/* Tool Tab Bar */}
+              <div className="mt-3 flex gap-1 rounded-xl bg-surface-2 p-1">
+                {tools.map((t) => {
+                  const Icon = t.icon;
+                  const selected = activeTool === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setSelectedTool(t.id)}
+                      className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition-all ${
+                        selected ? "bg-surface text-fg shadow-xs ring-1 ring-line" : "text-fg-muted hover:text-fg"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{t.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Active Tool Body */}
+            <div className="flex-1 overflow-y-auto p-5">
+              {activeTool === "calculator" && <CalculatorTool />}
+              {activeTool === "payment-recorder" && <PaymentRecorderTool schoolCode={schoolCode} userId={userId} />}
+              {activeTool === "payment-link" && <PaymentLinkTool schoolCode={schoolCode} />}
+              {activeTool === "broadcast" && (
+                <QuickBroadcastTool schoolCode={schoolCode} ownCampusOnly={userRole === Role.CAMPUS_ADMIN} pump={pump} />
+              )}
+              {activeTool === "scratchpad" && <QuickNotesTool userId={userId} />}
+            </div>
           </div>
         </div>
-
-        {/* Active Tool Body */}
-        <div className="flex-1 overflow-y-auto p-5">
-          {activeTool === "calculator" && <CalculatorTool />}
-          {activeTool === "payment-recorder" && <PaymentRecorderTool schoolCode={schoolCode} userId={userId} />}
-          {activeTool === "payment-link" && <PaymentLinkTool schoolCode={schoolCode} />}
-          {activeTool === "broadcast" && (
-            <QuickBroadcastTool schoolCode={schoolCode} ownCampusOnly={userRole === Role.CAMPUS_ADMIN} pump={pump} />
-          )}
-          {activeTool === "scratchpad" && <QuickNotesTool userId={userId} />}
-        </div>
-      </div>
-    </div>
+      )}
+    </dialog>
   );
 }

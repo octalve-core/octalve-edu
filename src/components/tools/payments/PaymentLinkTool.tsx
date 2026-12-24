@@ -236,7 +236,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
           <button
             type="button"
             onClick={copyLink}
-            className="shrink-0 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-semibold text-fg hover:bg-surface hover:text-brand transition-colors"
+            className="shrink-0 rounded-lg bg-surface-2 px-2.5 py-1 text-xs font-semibold text-fg hover:bg-surface hover:text-brand-fg transition-colors"
           >
             {copied ? "Copied!" : "Copy"}
           </button>
@@ -335,7 +335,7 @@ export function PaymentLinkTool({ schoolCode }: { schoolCode?: string }) {
                 {selectedStudent.admissionNo || "No admission #"} {selectedStudent.campusName ? `· ${selectedStudent.campusName}` : ""}
               </p>
             </div>
-            <button type="button" onClick={() => chooseStudent(null)} className="text-xs text-brand hover:underline">
+            <button type="button" onClick={() => chooseStudent(null)} className="text-xs text-brand-fg hover:underline">
               Change
             </button>
           </div>
