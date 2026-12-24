@@ -427,3 +427,7 @@ Record: `docs/HANDOVER.md` section 6.49 and the task files. Reading AlEemaan's u
 ## Third batch from the review (2026-12-23) - task 0094, one local branch, not pushed
 
 Record: `docs/HANDOVER.md` section 6.51 and the task file. ISS-0079, 0080, 0083 to 0086 and 0088 are fixed on `claude/octalve-faults-third`, on top of the second batch. Test state: the whole suite, 4821 passed, 1 failed, 57 skipped (the failure is a timing test of the sign-in code, which passed when run again).
+
+## Finance totals and invoice list (2026-12-24) - task 0095, one local branch, not pushed
+
+Record: `docs/HANDOVER.md` section 6.52 and the task file. ISS-0064 and ISS-0089 are fixed on `claude/octalve-finance-totals`, on top of the third batch. Whole suite: 4829 passed, 57 skipped, 3 failed for want of a database connection; those files pass when run alone.

@@ -206,6 +206,16 @@ On top of `claude/octalve-faults-more` (6.50), so it cannot merge before it. It 
 
 **Test state:** the whole suite on the branch in three lanes: 4821 passed, 1 failed, 57 skipped. The failure is a timing test of the sign-in code, which passed when its file was run again. ISS-0088 was fixed after that run: its test failed on the build without the fix and passes with it, on a desktop and a phone screen, with the rest of the learn screens. The new tests of the batch fail on the build without their fixes.
 
+### 6.52 Finance totals, search and filters over every invoice (task 0095, 2026-12-24) - on `claude/octalve-finance-totals`, NOT pushed, NOT merged
+
+On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It takes ISS-0064, and ISS-0089 which was found while doing it. Task file: `docs/tasks/0095-finance-list-and-totals.md`.
+
+**Behaviour that changes (for the maintainer to confirm):** the invoice list shows 25 to a page with Previous and Next, instead of the newest 100; the four totals are over every invoice of every term the viewer may see (choosing a term narrows the list only); what is outstanding is counted on unpaid and part-paid invoices, so money paid above one invoice's total no longer reduces what another owes.
+
+**Rules this adds for new code:** a total shown on a screen is added up by the database over everything the viewer may see (`summariseInvoices`), never over the page that was loaded; the order of a paged list ends in a column that is unique; words typed into a search are escaped before they reach `contains`.
+
+**Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
+
 ### 6.49 Faults found while planning the port from AlEemaan, fixed on 14 local branches (tasks 0078 to 0092, 2026-12-23) - NOT pushed, NOT merged
 
 Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/octalve-faults-integration` holds all of them and these docs, merged as they were tested. Read this before changing coursework, e-mail, invoices, attendance, the timetable, guardians, results, notices or the Quick Tools: the fix may already be on a branch.

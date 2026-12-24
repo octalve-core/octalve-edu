@@ -1014,3 +1014,11 @@
 - [x] Chosen states are said, colours meet the contrast ratio, and the drawer and two forms hold focus
 - [x] A guardian with the full practice view is not told to finish a session that only the pupil can finish
 - [x] Tests: the whole suite on the branch in three lanes: 4821 passed, 1 failed, 57 skipped. The failure is a timing test of the sign-in code, which passed when its file was run again. ISS-0088 was fixed after that run: its test failed on the build without the fix and passes with it, on a desktop and a phone screen, with the rest of the learn screens. The new tests of the batch fail on the build without their fixes. Type check without errors; lint without errors
+
+## TASK-0095: Finance totals, search and filters over every invoice
+
+[Task file](0095-finance-list-and-totals.md). Built on `claude/octalve-finance-totals`, on top of the third batch; not pushed or merged. No migration.
+
+- [x] The totals are added up by the database over every invoice the viewer may see
+- [x] The search and the filters look through all invoices; the list is paged, and each invoice is on one page only
+- [x] Tests: the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, refused a database connection; their files pass when run on their own (55 of 55). The new tests fail on the build without the change. Type check clean; lint without errors, and no warning in a file this task changes; `format:check` lists two files this task did not change.
