@@ -61,6 +61,10 @@ export const POST = withAuth(
           ]);
         case "ADMIN_ONLY":
           return fail("Only a school administrator can do that.", 403, "FORBIDDEN");
+        case "OPEN_INVITATION":
+          return fail("This address already has an invitation that only a school administrator can replace.", 409, "OPEN_INVITATION", [
+            { path: "body.email", message: "This address already has an invitation that only a school administrator can replace." },
+          ]);
         case "CAMPUS_REQUIRED":
           return fail("A campus administrator needs a campus. Choose one.", 400, "VALIDATION", [
             { path: "body.campusId", message: "Choose the campus they will administer." },

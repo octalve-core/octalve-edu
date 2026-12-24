@@ -1,5 +1,5 @@
 import { Role } from "@prisma/client";
-import { ok, fail } from "@/lib/api/envelope";
+import { ok, unexpected } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { announcementAudience } from "@/lib/auth/campus-scope";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
@@ -21,8 +21,7 @@ export const POST = withAuth(
       const result = await createBroadcast(auth.tenant.tenantId, auth.userId, { ...body, campusId: audience.campusId ?? undefined });
       return ok(result, {}, 201);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Broadcast failed";
-      return fail(message, 400);
+      return unexpected("communication: broadcast", err);
     }
   }),
   {

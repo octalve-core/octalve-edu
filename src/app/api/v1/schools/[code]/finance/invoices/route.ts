@@ -21,6 +21,7 @@ export const GET = withAuth(
       periodId: query.periodId,
       studentId: query.studentId,
       status: query.status,
+      q: query.q,
       page: query.page,
       pageSize: query.pageSize,
     });

@@ -4,6 +4,9 @@ import { forTenant } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import { validateCustomDomain, generateDomainVerificationToken, getDnsVerificationInstructions } from "./rules";
 
+/// A name that cannot be registered; its message is written for the person who typed it.
+export class DomainNameError extends Error {}
+
 export async function listCustomDomains(tenantId: string) {
   const tId = trustedTenantId(tenantId);
   return forTenant(tId).transaction(async (tx) => {
@@ -23,7 +26,7 @@ export async function addCustomDomain(tenantId: string, domainInput: string) {
   const tId = trustedTenantId(tenantId);
   const validation = validateCustomDomain(domainInput);
   if (!validation.valid || !validation.normalized) {
-    throw new Error(validation.error ?? "Invalid domain name");
+    throw new DomainNameError(validation.error ?? "Invalid domain name");
   }
 
   const token = generateDomainVerificationToken();

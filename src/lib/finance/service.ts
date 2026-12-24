@@ -28,6 +28,8 @@ export interface InvoiceFilter {
   periodId?: string;
   studentId?: string;
   status?: InvoiceStatus;
+  /// Words to find: each must be in the invoice number or the pupil's names or admission number.
+  q?: string;
   page?: number;
   pageSize?: number;
 }
@@ -260,6 +262,22 @@ export async function generateInvoicesForPeriod(
   });
 }
 
+const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
+
+/// The invoices a search finds. The words are taken one at a time, so a full name is found whichever way round it is typed; `%` and `_` are looked for as themselves.
+function invoiceSearch(q: string | undefined): Prisma.InvoiceWhereInput[] {
+  const words = (q ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 5);
+  return words.map((word) => {
+    const like = { contains: escapeLike(word), mode: "insensitive" as const };
+    return {
+      OR: [
+        { invoiceNo: like },
+        { student: { OR: [{ firstName: like }, { middleName: like }, { lastName: like }, { admissionNo: like }] } },
+      ],
+    };
+  });
+}
+
 /**
  * Queries invoices with role-based filtering and pagination.
  */
@@ -270,7 +288,7 @@ export async function queryInvoices(tenantId: VerifiedTenantId, requester: Reque
     const skip = (page - 1) * pageSize;
 
     const where: Prisma.InvoiceWhereInput = {
-      AND: [invoiceVisibility(requester)],
+      AND: [invoiceVisibility(requester), ...invoiceSearch(filter?.q)],
       tenantId,
       ...(filter?.periodId ? { periodId: filter.periodId } : {}),
       ...(filter?.studentId ? { studentId: filter.studentId } : {}),
@@ -292,7 +310,8 @@ export async function queryInvoices(tenantId: VerifiedTenantId, requester: Reque
             select: { id: true, amount: true, paidAt: true, receiptNo: true, channel: true },
           },
         },
-        orderBy: { createdAt: "desc" },
+        // Invoices generated together share a creation time: the number settles their order, so that each is on one page and only one.
+        orderBy: [{ createdAt: "desc" }, { invoiceNo: "desc" }],
         skip,
         take: pageSize,
       }),
@@ -300,6 +319,33 @@ export async function queryInvoices(tenantId: VerifiedTenantId, requester: Reque
     ]);
 
     return { items, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
+  });
+}
+
+/**
+ * What has been billed, paid and is still owed over every invoice the requester may see, whatever part of the list a screen is showing. The database adds up; a waived invoice
+ * counts in none of the three.
+ */
+export async function summariseInvoices(tenantId: VerifiedTenantId, requester: RequesterContext) {
+  return forTenant(tenantId).transaction(async (tx) => {
+    const groups = await tx.invoice.groupBy({
+      by: ["status"],
+      where: { tenantId, AND: [invoiceVisibility(requester)] },
+      _sum: { totalAmount: true, amountPaid: true },
+    });
+    let invoiced = new Prisma.Decimal(0);
+    let collected = new Prisma.Decimal(0);
+    let outstanding = new Prisma.Decimal(0);
+    for (const group of groups) {
+      if (group.status === InvoiceStatus.WAIVED) continue;
+      const due = group._sum.totalAmount ?? new Prisma.Decimal(0);
+      const paid = group._sum.amountPaid ?? new Prisma.Decimal(0);
+      invoiced = invoiced.add(due);
+      collected = collected.add(paid);
+      // Only an unpaid or part-paid invoice has something owing: money paid above one invoice's total is not set against another's.
+      if (group.status !== InvoiceStatus.PAID) outstanding = outstanding.add(due.sub(paid));
+    }
+    return { invoiced: invoiced.toString(), collected: collected.toString(), outstanding: outstanding.toString() };
   });
 }
 

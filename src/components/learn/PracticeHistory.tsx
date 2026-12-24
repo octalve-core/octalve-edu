@@ -26,7 +26,8 @@ type Session = {
   subjectLabel: string | null;
   topic: string | null;
   totalAttempted: number;
-  totalCorrect: number;
+  /// Null while a session that shows its answers at the end is still open.
+  totalCorrect: number | null;
   attempts: (PracticedAnswer & { archivedAt: string | null })[];
 };
 type Summary = {
@@ -192,7 +193,7 @@ export function PracticeHistory({
                 </div>
                 <p className="text-sm text-fg-2">
                   {!finished
-                    ? `${s.totalAttempted} answered so far. Finish it to see how you did.`
+                    ? `${s.totalAttempted} answered so far. ${canAct ? "Finish it to see how you did." : "The result shows once the session is finished."}`
                     : archivedView
                       ? plural(s.attempts.length, "archived answer")
                       : s.totalAttempted === 0

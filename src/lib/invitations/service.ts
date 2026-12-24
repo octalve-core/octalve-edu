@@ -75,7 +75,9 @@ export type CreateInvitationResult =
         /// The role needs a campus (a campus administrator) and none was given.
         | "CAMPUS_REQUIRED"
         /// The staff record the invitation is for is suspended or terminated (task 0028).
-        | StandingHold;
+        | StandingHold
+        /// The address has an open invitation that this person may not revoke, and so may not replace.
+        | "OPEN_INVITATION";
     };
 
 /// Invites `input.email` to the school. One live invitation per (school, address): an earlier open one is revoked (and audited)
@@ -128,8 +130,11 @@ export async function createInvitation(
     const now = new Date();
     const earlier = await tx.invitation.findMany({
       where: { tenantId, email: input.email, acceptedAt: null, revokedAt: null },
-      select: { id: true },
+      select: { id: true, role: true, campusId: true, expiresAt: true },
     });
+    // A new invitation revokes the open one for the address, so while that one's link still works it is held to the rule for revoking it. A lapsed one is replaced by anyone who may invite.
+    if (earlier.some((open) => open.expiresAt > now && campusActorInvitationRefusal(tenant, open)))
+      return { ok: false, reason: "OPEN_INVITATION" };
     for (const old of earlier) {
       await tx.invitation.update({ where: { id: old.id }, data: { revokedAt: now } });
       await tx.auditLog.create({

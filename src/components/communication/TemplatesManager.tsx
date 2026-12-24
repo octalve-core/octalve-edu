@@ -129,6 +129,7 @@ export function TemplatesManager({ schoolCode, canEdit }: TemplatesManagerProps)
             <button
               key={ch}
               type="button"
+              aria-pressed={selectedChannel === ch}
               onClick={() => setSelectedChannel(ch)}
               className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors ${
                 selectedChannel === ch

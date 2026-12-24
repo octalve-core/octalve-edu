@@ -23,6 +23,7 @@ export function Dialog({
   wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
 
@@ -30,6 +31,7 @@ export function Dialog({
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) {
+      opener.current = document.activeElement as HTMLElement | null;
       dialog.showModal();
       // `autoFocus` does not fire in a dialog that opens after it mounted, and the platform's default is the first focusable thing — the
       // Close button. Focus the control the content marked (`data-initial-focus`, e.g. Cancel on a destructive confirmation) or else its
@@ -41,6 +43,15 @@ export function Dialog({
     }
     if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  // Closing puts focus back by itself. A dialog that its owner draws only while it is open is removed instead, which drops focus on the page: give it back then.
+  useEffect(
+    () => () => {
+      const from = opener.current;
+      if (from?.isConnected && (!document.activeElement || document.activeElement === document.body)) from.focus();
+    },
+    [],
+  );
 
   return (
     <dialog

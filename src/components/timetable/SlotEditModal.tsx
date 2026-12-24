@@ -3,6 +3,7 @@
 import { useState, useId } from "react";
 import { DAYS_OF_WEEK, getDayName, isValidTimeRange, findSlotClashes, type TimetableClash } from "@/lib/timetable/rules";
 import type { TimetableSlotDto } from "@/lib/timetable/service";
+import { Dialog } from "@/components/ui/Dialog";
 
 export interface SlotEditModalProps {
   schoolCode: string;
@@ -153,213 +154,192 @@ export function SlotEditModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={`${formId}-title`}
-    >
-      <div className="w-full max-w-lg rounded-2xl border border-line bg-surface p-6 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-line pb-4">
-          <h2 id={`${formId}-title`} className="text-lg font-semibold text-fg">
-            {initialSlot ? "Edit Timetable Slot" : "Schedule New Lesson Slot"}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1 text-fg-muted hover:bg-surface-2 hover:text-fg"
-            aria-label="Close dialog"
-          >
-            ✕
-          </button>
+    <Dialog open={isOpen} onClose={onClose} title={initialSlot ? "Edit Timetable Slot" : "Schedule New Lesson Slot"}>
+      {error && <div className="mt-4 rounded-xl border border-danger-line bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
+
+      {/* Live Clash Warning Alert */}
+      {clashes.length > 0 && (
+        <div className="mt-4 rounded-xl border border-warn-line bg-warn-bg p-3 text-sm text-warn-fg">
+          <div className="flex items-center gap-2 font-semibold">
+            <span aria-hidden="true">⚠️</span> Conflict Detected ({clashes[0].type})
+          </div>
+          <p className="mt-1 text-xs opacity-90">{clashes[0].message}</p>
+        </div>
+      )}
+
+      <form id={formId} onSubmit={handleSave} className="mt-4 space-y-4">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${formId}-day`} className="block text-xs font-medium text-fg-muted">
+              Day of Week
+            </label>
+            <select
+              id={`${formId}-day`}
+              value={dayOfWeek}
+              onChange={(e) => setDayOfWeek(Number(e.target.value))}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+            >
+              {DAYS_OF_WEEK.map((day) => (
+                <option key={day} value={day}>
+                  {getDayName(day)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor={`${formId}-arm`} className="block text-xs font-medium text-fg-muted">
+              Class Arm
+            </label>
+            <select
+              id={`${formId}-arm`}
+              value={armId}
+              onChange={(e) => setClassArmId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+              required
+            >
+              {classArms.map((arm) => (
+                <option key={arm.id} value={arm.id}>
+                  {arm.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        {error && <div className="mt-4 rounded-xl border border-danger-line bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
-
-        {/* Live Clash Warning Alert */}
-        {clashes.length > 0 && (
-          <div className="mt-4 rounded-xl border border-warn-line bg-warn-bg p-3 text-sm text-warn-fg">
-            <div className="flex items-center gap-2 font-semibold">
-              <span aria-hidden="true">⚠️</span> Conflict Detected ({clashes[0].type})
-            </div>
-            <p className="mt-1 text-xs opacity-90">{clashes[0].message}</p>
-          </div>
-        )}
-
-        <form id={formId} onSubmit={handleSave} className="mt-4 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={`${formId}-day`} className="block text-xs font-medium text-fg-muted">
-                Day of Week
-              </label>
-              <select
-                id={`${formId}-day`}
-                value={dayOfWeek}
-                onChange={(e) => setDayOfWeek(Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-              >
-                {DAYS_OF_WEEK.map((day) => (
-                  <option key={day} value={day}>
-                    {getDayName(day)}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor={`${formId}-arm`} className="block text-xs font-medium text-fg-muted">
-                Class Arm
-              </label>
-              <select
-                id={`${formId}-arm`}
-                value={armId}
-                onChange={(e) => setClassArmId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-                required
-              >
-                {classArms.map((arm) => (
-                  <option key={arm.id} value={arm.id}>
-                    {arm.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${formId}-subject`} className="block text-xs font-medium text-fg-muted">
+              Subject
+            </label>
+            <select
+              id={`${formId}-subject`}
+              value={subjectValue}
+              onChange={(e) => setSubjectId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+              required
+            >
+              {subjects.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} {s.code ? `(${s.code})` : ""}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={`${formId}-subject`} className="block text-xs font-medium text-fg-muted">
-                Subject
-              </label>
-              <select
-                id={`${formId}-subject`}
-                value={subjectValue}
-                onChange={(e) => setSubjectId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-                required
-              >
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} {s.code ? `(${s.code})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor={`${formId}-teacher`} className="block text-xs font-medium text-fg-muted">
-                Teacher
-              </label>
-              <select
-                id={`${formId}-teacher`}
-                value={teacherId}
-                onChange={(e) => setStaffRecordId(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-                required
-              >
-                {teachers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div>
+            <label htmlFor={`${formId}-teacher`} className="block text-xs font-medium text-fg-muted">
+              Teacher
+            </label>
+            <select
+              id={`${formId}-teacher`}
+              value={teacherId}
+              onChange={(e) => setStaffRecordId(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+              required
+            >
+              {teachers.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={`${formId}-start`} className="block text-xs font-medium text-fg-muted">
-                Start Time (HH:MM)
-              </label>
-              <input
-                id={`${formId}-start`}
-                type="time"
-                value={startTime}
-                onChange={(e) => setStartTime(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-                required
-              />
-            </div>
-            <div>
-              <label htmlFor={`${formId}-end`} className="block text-xs font-medium text-fg-muted">
-                End Time (HH:MM)
-              </label>
-              <input
-                id={`${formId}-end`}
-                type="time"
-                value={endTime}
-                onChange={(e) => setEndTime(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-                required
-              />
-            </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${formId}-start`} className="block text-xs font-medium text-fg-muted">
+              Start Time (HH:MM)
+            </label>
+            <input
+              id={`${formId}-start`}
+              type="time"
+              value={startTime}
+              onChange={(e) => setStartTime(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+              required
+            />
           </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label htmlFor={`${formId}-period`} className="block text-xs font-medium text-fg-muted">
-                Period # (optional)
-              </label>
-              <input
-                id={`${formId}-period`}
-                type="number"
-                min={1}
-                max={20}
-                value={periodNumber}
-                onChange={(e) => setPeriodNumber(e.target.value)}
-                placeholder="e.g. 1"
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-              />
-            </div>
-            <div>
-              <label htmlFor={`${formId}-room`} className="block text-xs font-medium text-fg-muted">
-                Room / Venue (optional)
-              </label>
-              <input
-                id={`${formId}-room`}
-                type="text"
-                maxLength={50}
-                value={room}
-                onChange={(e) => setRoom(e.target.value)}
-                placeholder="e.g. Science Lab 2"
-                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-              />
-            </div>
+          <div>
+            <label htmlFor={`${formId}-end`} className="block text-xs font-medium text-fg-muted">
+              End Time (HH:MM)
+            </label>
+            <input
+              id={`${formId}-end`}
+              type="time"
+              value={endTime}
+              onChange={(e) => setEndTime(e.target.value)}
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+              required
+            />
           </div>
+        </div>
 
-          <div className="mt-6 flex items-center justify-between border-t border-line pt-4">
-            {initialSlot ? (
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleting || saving}
-                className="rounded-xl border border-danger-line px-4 py-2 text-xs font-medium text-danger-text hover:bg-danger-bg disabled:opacity-50"
-              >
-                {deleting ? "Deleting..." : "Delete Slot"}
-              </button>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl border border-line px-4 py-2 text-xs font-medium text-fg hover:bg-surface-2"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving || deleting || clashes.length > 0}
-                className="rounded-xl bg-brand-strong px-4 py-2 text-xs font-medium text-white hover:bg-brand-strong-hover disabled:opacity-50"
-              >
-                {saving ? "Saving..." : initialSlot ? "Update Slot" : "Schedule Slot"}
-              </button>
-            </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor={`${formId}-period`} className="block text-xs font-medium text-fg-muted">
+              Period # (optional)
+            </label>
+            <input
+              id={`${formId}-period`}
+              type="number"
+              min={1}
+              max={20}
+              value={periodNumber}
+              onChange={(e) => setPeriodNumber(e.target.value)}
+              placeholder="e.g. 1"
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+            />
           </div>
-        </form>
-      </div>
-    </div>
+          <div>
+            <label htmlFor={`${formId}-room`} className="block text-xs font-medium text-fg-muted">
+              Room / Venue (optional)
+            </label>
+            <input
+              id={`${formId}-room`}
+              type="text"
+              maxLength={50}
+              value={room}
+              onChange={(e) => setRoom(e.target.value)}
+              placeholder="e.g. Science Lab 2"
+              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+            />
+          </div>
+        </div>
+
+        <div className="mt-6 flex items-center justify-between border-t border-line pt-4">
+          {initialSlot ? (
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={deleting || saving}
+              className="rounded-xl border border-danger-line px-4 py-2 text-xs font-medium text-danger-text hover:bg-danger-bg disabled:opacity-50"
+            >
+              {deleting ? "Deleting..." : "Delete Slot"}
+            </button>
+          ) : (
+            <div />
+          )}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl border border-line px-4 py-2 text-xs font-medium text-fg hover:bg-surface-2"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving || deleting || clashes.length > 0}
+              className="rounded-xl bg-brand-strong px-4 py-2 text-xs font-medium text-white hover:bg-brand-strong-hover disabled:opacity-50"
+            >
+              {saving ? "Saving..." : initialSlot ? "Update Slot" : "Schedule Slot"}
+            </button>
+          </div>
+        </div>
+      </form>
+    </Dialog>
   );
 }

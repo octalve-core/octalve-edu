@@ -57,6 +57,8 @@ export const POST = withAuth(
           return fail("That can't be done to it in its current state.", 409, "WRONG_STATE");
         case "ADMIN_ONLY":
           return fail("Only a school administrator can do that.", 403, "FORBIDDEN");
+        case "OPEN_INVITATION":
+          return fail("This address already has an invitation that only a school administrator can replace.", 409, "OPEN_INVITATION");
         case "CAMPUS_REQUIRED":
           return fail("That can't be done.", 400, "VALIDATION"); // (a staff record's role is never a campus administrator)
         case "SUSPENDED":

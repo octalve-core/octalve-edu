@@ -24,6 +24,7 @@ export const queryInvoicesSchema = z.object({
   periodId: z.string().trim().min(1).optional(),
   studentId: z.string().trim().min(1).optional(),
   status: z.enum(["UNPAID", "PARTIALLY_PAID", "PAID", "WAIVED"]).optional(),
+  q: z.string().trim().max(100).optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().positive().max(100).default(25),
 });

@@ -1,5 +1,5 @@
 import { Role } from "@prisma/client";
-import { fail, ok } from "@/lib/api/envelope";
+import { ok, unexpected } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { updateSettingsSchema } from "@/lib/school-settings/http";
@@ -13,8 +13,7 @@ export const GET = withAuth(
       const data = await getSchoolSettingsDetail(auth.tenant.tenantId, auth.userId);
       return ok(data);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to load school settings";
-      return fail(message, 500);
+      return unexpected("settings: read", err);
     }
   },
   { tenant: true, area: "settings", roles: [Role.ADMIN] },
@@ -33,8 +32,7 @@ export const PATCH = withAuth(
 
       return ok({ settings, deltas });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to update school settings";
-      return fail(message, 400);
+      return unexpected("settings: update", err);
     }
   }),
   { tenant: true, roles: [Role.ADMIN] },

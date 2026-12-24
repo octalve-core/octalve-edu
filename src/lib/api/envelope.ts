@@ -22,6 +22,12 @@ export function fail(message: string, status: number, code?: string, details?: E
   );
 }
 
+/// The answer to a fault nobody planned for. Its text stays in the server's log: it can name tables, columns and files.
+export function unexpected(where: string, error: unknown) {
+  console.error(`${where}:`, error);
+  return fail("Something went wrong. Please try again.", 500, "INTERNAL");
+}
+
 /// Marks a response uncacheable. Every auth response must carry this: a
 /// shared cache or the browser's back/forward cache must never replay a
 /// login/logout/session response. (Added here first; AlEemaan adopts it in

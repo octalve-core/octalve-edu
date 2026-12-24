@@ -180,6 +180,7 @@ export function BroadcastComposer({
                     <button
                       key={ch}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => setChannel(ch)}
                       className={`flex flex-col items-center justify-center gap-1.5 rounded-xl border p-3 text-center transition-all ${
                         selected
