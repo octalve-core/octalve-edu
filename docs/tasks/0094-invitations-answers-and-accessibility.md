@@ -1,12 +1,12 @@
 # 0094: Invitations, form answers, error answers and accessibility
 
 - **Period / Focus:** 2026-12-23 (four faults confirmed from the review's remaining findings, and the two accessibility rows of the register)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #166 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-faults-third` (on top of `claude/octalve-faults-more`) / PR: not opened
+- **Target Branch / PR:** `claude/octalve-faults-third` (on top of `claude/octalve-faults-more`) / [PR #166](https://github.com/octalve-core/octalve-edu/pull/166)
 - **Started:** 2026-12-23 18:28:00 UTC
-- **Ended:** —
+- **Ended:** 2026-12-24 06:47:54 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -60,5 +60,5 @@ Each rule below holds wherever it is asked, and the screens named by ISS-0079 an
 ## 6. Output & Deliverables
 
 - **Commits:** two commits on the branch
-- **PR:** not opened
+- **PR:** [PR #166](https://github.com/octalve-core/octalve-edu/pull/166)
 - **Docs:** this file, the catalogs; `docs/issues/README.md`, `docs/HANDOVER.md`, `docs/tasks/current-tasks.md` and the progress tracker on a docs branch

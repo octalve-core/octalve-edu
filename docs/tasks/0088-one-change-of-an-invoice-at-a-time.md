@@ -1,12 +1,12 @@
 # 0088: One change of an invoice at a time
 
 - **Period / Focus:** 2026-12-23 (finance consistency)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** Medium
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-invoice-lock` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-invoice-lock` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:30:35 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:24 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -74,5 +74,5 @@ Every write of an `Invoice` in `src/`:
 
 ## 6. Output & Deliverables
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** `docs/functions/school-app.md`, this file

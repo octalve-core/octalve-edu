@@ -1,12 +1,12 @@
 # 0082: After signing in, a person comes back to the page they asked for
 
 - **Period / Focus:** 2026-12-23 (a user-flow gap: a link in a message or a bookmarked class is forgotten at sign-in; AlEemaan already returns people to the page)
-- **Status:** In Progress (the code and its documentation are written; the tests are the next step)
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** Medium
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-return-to` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-return-to` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 08:56:51 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:23 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -83,5 +83,5 @@ A person who opens a page while signed out signs in and lands on that page, with
 ## 6. Output & Deliverables
 
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** this file and the catalogue rows above

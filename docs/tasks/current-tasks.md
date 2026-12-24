@@ -852,7 +852,7 @@
 
 ## TASK-0078: Coursework is changed, read and marked by the people who answer for it
 
-[Task file](0078-coursework-authority.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-coursework-access`, not pushed or merged. No schema or migration change.
+[Task file](0078-coursework-authority.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-coursework-access`; PR #164. No schema or migration change.
 
 - [x] One rule says who may change a piece of coursework and who may read, mark and record a pupil's work; every coursework route goes through it
 - [x] A subject or class named in a write is a live one of the school within the writer's reach (ISS-0028)
@@ -863,7 +863,7 @@
 
 ## TASK-0079: An e-mail is words, and one function draws them as a page
 
-[Task file](0079-email-drawn-from-words.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-email-html`, not pushed or merged. No migration.
+[Task file](0079-email-drawn-from-words.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-email-html`; PR #164. No migration.
 
 - [x] What a person or a template writes reaches the reader as those words; `lib/email/render.ts` is the only code that makes e-mail markup
 - [x] Account mail that the mail service asks to slow down is tried again, three tries in all
@@ -874,7 +874,7 @@
 
 ## TASK-0080: A question picture is kept under a key that ends in its file extension
 
-[Task file](0080-question-picture-keys.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-picture-key`, not pushed or merged. No migration; saved rows are unchanged.
+[Task file](0080-question-picture-keys.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-picture-key`; PR #164. No migration; saved rows are unchanged.
 
 - [x] A picture can be saved, shown and removed whichever image store the deployment uses
 - [x] Tests: `api/question-bank-images` and `unit/question-bank-images` extended, a Cloudinary store included; they fail on the old code; they pass on the combined branches (`docs/HANDOVER.md` 6.49)
@@ -882,7 +882,7 @@
 
 ## TASK-0081: The app can be installed
 
-[Task file](0081-installable-app.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-app-install`, not pushed or merged. No migration.
+[Task file](0081-installable-app.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-app-install`; PR #164. No migration.
 
 - [x] The manifest has the icons Chrome asks for, and each launcher shortcut opens its tool inside the person's own school
 - [x] The offline pre-cache lists only addresses that are served (cache name `octalve-edu-v2`)
@@ -891,7 +891,7 @@
 
 ## TASK-0082: After signing in, a person comes back to the page they asked for
 
-[Task file](0082-return-to-the-page-after-sign-in.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-return-to`, not pushed or merged. No migration.
+[Task file](0082-return-to-the-page-after-sign-in.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-return-to`; PR #164. No migration.
 
 - [x] `safeReturnTo` is the one reader of the address to come back to, and only a page of this site is followed
 - [x] The query is kept; pages that are part of signing in are never returned to
@@ -899,7 +899,7 @@
 
 ## TASK-0083: Small interface faults: the pointer, the loading state, white text on the strong brand fill
 
-[Task file](0083-pointer-loading-and-brand-fill.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-press-and-load`, not pushed or merged. No migration.
+[Task file](0083-pointer-loading-and-brand-fill.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-press-and-load`; PR #164. No migration.
 
 - [x] What can be pressed shows a pointer, a press on a link is answered at once, and white text sits on the strong brand fill
 - [x] The header, the phone tab bar and the Quick Tools button are not printed, and the button sits above the tab bar
@@ -908,7 +908,7 @@
 
 ## TASK-0084: A form is written for classes and with questions its writer can reach
 
-[Task file](0084-forms-within-reach.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-forms-reach`, not pushed or merged. No migration.
+[Task file](0084-forms-within-reach.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-forms-reach`; PR #164. No migration.
 
 - [x] A practice set, questionnaire or paper work is written for classes of the writer's campus or of the whole school, and a roll call holds only pupils of the paper's campus
 - [x] A practice set copies only questions the bank shows its writer, and the practice-set route answers for practice sets only
@@ -917,7 +917,7 @@
 
 ## TASK-0085: Who may read and change a pupil's higher-education record
 
-[Task file](0085-higher-education-record-reach.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-higher-ed-reach`, not pushed or merged. No migration.
+[Task file](0085-higher-education-record-reach.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-higher-ed-reach`; PR #164. No migration.
 
 - [x] The higher-education routes follow the campus and pupil rules of the rest of the school, and an unexpected error carries no program or database text
 - [x] Teachers no longer record grades, because nothing says who teaches which course
@@ -926,7 +926,7 @@
 
 ## TASK-0086: Who may change the timetable, and standing on Reactivate, Restore and invitations
 
-[Task file](0086-timetable-writers-and-staff-standing.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-staff-authority`, not pushed or merged. No migration.
+[Task file](0086-timetable-writers-and-staff-standing.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-staff-authority`; PR #164. No migration.
 
 - [x] The timetable is written by administrators only
 - [x] A suspended or terminated member of staff comes back only by the standing actions
@@ -935,7 +935,7 @@
 
 ## TASK-0087: Guardians and class rolls stay within the reader's campus
 
-[Task file](0087-guardians-and-class-rolls-within-the-campus.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-campus-people`, not pushed or merged. No migration.
+[Task file](0087-guardians-and-class-rolls-within-the-campus.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-campus-people`; PR #164. No migration.
 
 - [x] Someone bound to one campus finds, links and adds only the guardians they may see
 - [x] The class list, the class report-card file and the roll call of a school-wide class name only the pupils they may read
@@ -944,7 +944,7 @@
 
 ## TASK-0088: One change of an invoice at a time
 
-[Task file](0088-one-change-of-an-invoice-at-a-time.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-invoice-lock`, not pushed or merged. No migration.
+[Task file](0088-one-change-of-an-invoice-at-a-time.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-invoice-lock`; PR #164. No migration.
 
 - [x] Every path that changes an invoice's amounts or status reads it under its row lock
 - [x] An unpaid invoice whose whole fee is discounted becomes `WAIVED`
@@ -954,7 +954,7 @@
 
 ## TASK-0089: The roll of the right session, sent once
 
-[Task file](0089-the-roll-of-the-right-session-sent-once.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-campus-people`, not pushed or merged. No migration.
+[Task file](0089-the-roll-of-the-right-session-sent-once.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-campus-people`; PR #164. No migration.
 
 - [x] Every campus takes the roll of its own calendar
 - [x] A guardian is told at most once a day about an absence
@@ -964,7 +964,7 @@
 
 ## TASK-0090: Payment tools, finance dialogs and error pages
 
-[Task file](0090-payment-tools-and-error-pages.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-payment-tools`, not pushed or merged. No migration.
+[Task file](0090-payment-tools-and-error-pages.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-payment-tools`; PR #164. No migration.
 
 - [x] A payment can be recorded, or a payment link made, from the Quick Tools
 - [x] A payment kept without a connection belongs to the person who took it and never fails in silence
@@ -974,7 +974,7 @@
 
 ## TASK-0091: A person sends the marks they may send, a scheme that marks depend on stays, and the card says when it is not official
 
-[Task file](0091-sending-marks-and-schemes-in-use.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-marks-and-schemes`, not pushed or merged. No migration.
+[Task file](0091-sending-marks-and-schemes-in-use.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-marks-and-schemes`; PR #164. No migration.
 
 - [x] On a marks sheet several people work on, each sends what is theirs, and an administrator confirms sending other people's
 - [x] An assessment scheme is archived only when no marks depend on it, and can be restored
@@ -984,7 +984,7 @@
 
 ## TASK-0092: A notice reaches the people it is addressed to
 
-[Task file](0092-notice-audience.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-notice-audience`, not pushed or merged. No migration.
+[Task file](0092-notice-audience.md). One of the fault fixes of 2026-12-23 (`docs/HANDOVER.md` 6.49). Built on `claude/octalve-notice-audience`; PR #164. No migration.
 
 - [x] A notice addressed to a class arm or a campus is read by that arm's or campus's pupils, guardians and teachers and by nobody else
 - [x] An expiry day counts whole, and a notice a person may not read is answered like one that does not exist
@@ -993,7 +993,7 @@
 
 ## TASK-0093: Nineteen open problems from the register, fixed together
 
-[Task file](0093-open-problems-second-batch.md). The open rows of 2026-12-23 that needed no decision (`docs/HANDOVER.md` 6.50). Built on `claude/octalve-faults-more`, on top of the first batch; not pushed or merged. No migration.
+[Task file](0093-open-problems-second-batch.md). The open rows of 2026-12-23 that needed no decision (`docs/HANDOVER.md` 6.50). Built on `claude/octalve-faults-more`, on top of the first batch; PR #165. No migration.
 
 - [x] A suspended or terminated staff record gets no sign-in, and an expelled pupil is not enrolled by the ordinary button
 - [x] The student list shows each pupil's class now, on their own campus's calendar
@@ -1006,7 +1006,7 @@
 
 ## TASK-0094: Invitations, form answers, error answers and accessibility
 
-[Task file](0094-invitations-answers-and-accessibility.md). Built on `claude/octalve-faults-third`, on top of the second batch; not pushed or merged. No migration.
+[Task file](0094-invitations-answers-and-accessibility.md). Built on `claude/octalve-faults-third`, on top of the second batch; PR #166. No migration.
 
 - [x] A new invitation replaces a live one only where the sender could revoke it
 - [x] A questionnaire's anonymity is settled once it is out, and a practice history holds its answers until the session is finished
@@ -1017,7 +1017,7 @@
 
 ## TASK-0095: Finance totals, search and filters over every invoice
 
-[Task file](0095-finance-list-and-totals.md). Built on `claude/octalve-finance-totals`, on top of the third batch; not pushed or merged. No migration.
+[Task file](0095-finance-list-and-totals.md). Built on `claude/octalve-finance-totals`, on top of the third batch; PR #167. No migration.
 
 - [x] The totals are added up by the database over every invoice the viewer may see
 - [x] The search and the filters look through all invoices; the list is paged, and each invoice is on one page only

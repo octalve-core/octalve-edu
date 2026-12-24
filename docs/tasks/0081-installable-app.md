@@ -1,12 +1,12 @@
 # 0081: The app can be installed: the icons Chrome asks for, and launcher shortcuts that lead into the school
 
 - **Period / Focus:** 2026-12-23 (the web manifest, its icons and its shortcuts)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** Medium
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-app-install` / PR into `dev`; PR: not opened
+- **Target Branch / PR:** `claude/octalve-app-install` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:06:39 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:22 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -81,5 +81,5 @@ The code was written first; the type-check, the build and the tests are one join
 ## 6. Output & Deliverables
 
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** this file; `docs/pages/public.md`, `docs/pages/school-app.md`, `docs/components/shared.md`, `docs/functions/shared.md`

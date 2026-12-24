@@ -1,6 +1,6 @@
 # Octalve Edu — Development Progress Tracker
 
-Last Updated: 2026-12-23
+Last Updated: 2026-12-24
 
 Companion to `docs/development-history/domain-implementation-plan.md` (the step-by-step build
 plan), `docs/development-history/phases/*.md` (one detailed doc per completed phase), and
@@ -412,22 +412,22 @@ Record: `docs/tasks/0025-forms-screens.md` (section 5 has what ran and what was 
 ## The sidebar in sections (2026-11-03) - task 0026
 Record: `docs/tasks/0026-sidebar-sections.md` (section 7 has what ran and what was not run), `docs/HANDOVER.md` section 6.07. The desktop sidebar was one flat list. It is now in foldable sections (Administration, Learning; the Platform link alone at the end), the whole sidebar folds to a rail of icons with a round arrow on its right edge and opens over the page while an icon is hovered or focused (hovering the arrow does nothing, a finger never opens it), the school switcher keeps its height in the rail so nothing jumps, the signed-in person is pinned at the foot, and the phone's More sheet has the same headings. The two choices (folded to a rail; which sections are folded) are cookies read in the `(app)` layout, like the theme. No migration. Merged into `dev` as PR #88 (`e5549fc`, 2026-11-03). The same change in AlEemaan is its task 0042.
 
-## Open rows of the issues register, second batch (2026-12-23) - task 0093, one local branch, not pushed
+## Open rows of the issues register, second batch (2026-12-23) - task 0093, PR #165
 
 Record: `docs/HANDOVER.md` section 6.50 and the task file. Nineteen rows that needed no decision are fixed on `claude/octalve-faults-more`, on top of the first batch. Full suite on the branch: 4800 passed, 3 failed (test set-up faults, corrected and passing on the same build), 57 skipped.
 
-**Next action:** the maintainer says whether to push and open pull requests, confirms the behaviour changes, and decides ISS-0053, 0063, 0067 and 0077.
+**Next action:** the maintainer merges #164 to #167 and the notes in that order, confirms the behaviour changes, and decides ISS-0053, 0063, 0067, 0077 and 0087.
 
-## Faults found while planning the port from AlEemaan (2026-12-23) - tasks 0078 to 0092, on 14 local branches, not pushed
+## Faults found while planning the port from AlEemaan (2026-12-23) - tasks 0078 to 0092, PR #164
 
 Record: `docs/HANDOVER.md` section 6.49 and the task files. Reading AlEemaan's updates against this code turned up faults here: who may change, read or see things across campuses, roles and audiences; money changed by two requests at once; e-mail text drawn as markup; and several smaller ones. They are fixed on 14 branches off `dev`. Test state: one full run of every Playwright project on the combined branches, 4768 passed, 6 failed, 57 skipped (five failures were mistakes in tests, since corrected; the sixth was timing and passed on its own).
 
-**Next action:** the maintainer says whether to push and open pull requests; confirm the behaviour changes and the open choices in HANDOVER 6.49; then the open rows of the issues register and the port itself.
+**Next action:** the maintainer confirms the behaviour changes and the open choices in HANDOVER 6.49; then the open rows of the issues register and the port itself.
 
-## Third batch from the review (2026-12-23) - task 0094, one local branch, not pushed
+## Third batch from the review (2026-12-23) - task 0094, PR #166
 
 Record: `docs/HANDOVER.md` section 6.51 and the task file. ISS-0079, 0080, 0083 to 0086 and 0088 are fixed on `claude/octalve-faults-third`, on top of the second batch. Test state: the whole suite, 4821 passed, 1 failed, 57 skipped (the failure is a timing test of the sign-in code, which passed when run again).
 
-## Finance totals and invoice list (2026-12-24) - task 0095, one local branch, not pushed
+## Finance totals and invoice list (2026-12-24) - task 0095, PR #167
 
 Record: `docs/HANDOVER.md` section 6.52 and the task file. ISS-0064 and ISS-0089 are fixed on `claude/octalve-finance-totals`, on top of the third batch. Whole suite: 4829 passed, 57 skipped, 3 failed for want of a database connection; those files pass when run alone.

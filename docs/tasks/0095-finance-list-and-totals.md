@@ -1,12 +1,12 @@
 # 0095: Finance totals, search and filters over every invoice
 
 - **Period / Focus:** 2026-12-24 (ISS-0064, entry 26 of the port list)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #167 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-finance-totals` (on top of `claude/octalve-faults-third`) / PR: not opened
+- **Target Branch / PR:** `claude/octalve-finance-totals` (on top of `claude/octalve-faults-third`) / [PR #167](https://github.com/octalve-core/octalve-edu/pull/167)
 - **Started:** 2026-12-23 23:43:18 UTC
-- **Ended:** —
+- **Ended:** 2026-12-24 20:00:26 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -61,5 +61,5 @@ The Finance page's four totals, its search and its filters are over every invoic
 ## 6. Output & Deliverables
 
 - **Commits:** one commit on `claude/octalve-finance-totals`
-- **PR:** not opened
+- **PR:** [PR #167](https://github.com/octalve-core/octalve-edu/pull/167)
 - **Docs:** this file, the catalogs; `docs/issues/README.md`, `docs/HANDOVER.md`, `docs/tasks/current-tasks.md` and the progress tracker on a docs branch

@@ -99,6 +99,7 @@ Staff attendance, staff leave, staff offboarding, recruitment, and performance a
 
 ## 5. Verification & Test Suite Health
 
+- **Suite Status (2026-12-24):** the last full run was on `claude/octalve-finance-totals`, which holds PRs #164 to #167: 4829 passed, 57 skipped, 3 failed for want of a database connection (their files pass when run alone). The walkthrough project was not part of it.
 - **Suite Status (2026-10-27): no full run since the one below; the full run of the merged `dev` (after PR #74) is still to be recorded (6.00).** The entry of 2026-10-21 follows.
 - **Suite Status (2026-10-21):** the last full run (every Playwright project, production build, 2.1 h) was on `dev` after PRs #36 to #44 on 2026-10-20: 2159 passed, 23 skipped (documented design skips), 2 failed; the two failures were test problems and are repaired by PR #48 (task 0019). It predates #45 to #51: **one full run on the current `dev` is still to be done** (when the machine is quiet; run it in its own lane, 7.3). The unit project on `dev` after #49: 396 passed.
 - **RLS Guard:** `tests/integration/tenant-rls.spec.ts` verifies all tenant tables enforce Postgres Row-Level Security.
@@ -106,7 +107,9 @@ Staff attendance, staff leave, staff offboarding, recruitment, and performance a
 
 ---
 
-## 6. Current work (2026-10-27)
+## 6. Current work (2026-12-24)
+
+**In flight:** five pull requests into `dev`, merged one after the other when the maintainer approves: #164 (6.49), #165 (6.50), #166 (6.51), #167 (6.52), then the notes. The choices that wait for the maintainer are in those sections.
 
 ### 6.00 State on 2026-10-27 (start here; this supersedes "Start here" of 2026-10-21 below, which is kept as the record)
 
@@ -184,7 +187,7 @@ A roll that was a mistake can be taken back as a whole. **What exists:** `POST /
 - **Rules that apply to new code:** a pupil-selecting query that must see "everyone placed" says what it does with a CANCELLED enrolment (the existing ones select by ACTIVE and are unaffected); a thing that records an undo is append-only and its test-cleanup entry goes in `PROGRAM_TABLES` (`tests/support/db.ts`) before the table it points at; the shared `Dialog` reports EVERY close through `onClose`, including the one a change of step causes, so a multi-step dialog guards its `onClose` by the step.
 - **Open:** no undo of one pupil (move the pupil with the people screens); a roll that has been used is refused until the school resolves why (the refusal names it); an undo and a roll of the same class at the same moment serialise on the same enrolment locks but that pair is not tested.
 
-### 6.50 Nineteen open rows of the register, fixed together (task 0093, 2026-12-23) - on `claude/octalve-faults-more`, NOT pushed, NOT merged
+### 6.50 Nineteen open rows of the register, fixed together (task 0093, 2026-12-23) - on `claude/octalve-faults-more`, tested, PR #165 into `dev`
 
 The branch is on top of `claude/octalve-faults-integration` (6.49), so it cannot merge before it. It takes the open rows that have one reasonable answer: ISS-0050, 0051, 0052, 0054, 0056, 0057, 0058, 0059, 0060, 0061, 0062, 0066, 0068, 0071, 0072, 0073, 0075, 0082 and the first part of 0078. Task file: `docs/tasks/0093-open-problems-second-batch.md`.
 
@@ -194,9 +197,9 @@ The branch is on top of `claude/octalve-faults-integration` (6.49), so it cannot
 
 **Test state:** production build and type check clean, lint without errors, the file catalog complete. The whole suite in four lanes: 4800 passed, 3 failed, 57 skipped (87 minutes). The three failures were faults in the set-up of two test files (a removal that the application's database role may not make, and an older timetable test whose pupil was in no class); both were corrected and pass on the same build, 30 tests between them, and the whole suite was not run again for these test-only changes. The new tests were run against the build without the fixes and failed there. ISS-0075 has no test. `pnpm format:check` reports two files that these branches do not touch and that already fail on `dev`.
 
-**Still open:** ISS-0053, 0063, 0067 and 0077 need the maintainer's choice; ISS-0055, 0064, 0065, 0069, 0070, 0074, 0076, 0079, 0080 and the rest of 0078 are product gaps or larger changes.
+**Still open:** ISS-0053, 0063, 0067 and 0077 need the maintainer's choice; ISS-0055, 0065, 0069, 0070, 0074, 0076 and the rest of 0078 are product gaps or larger changes. ISS-0064, 0079 and 0080 were taken after this batch (6.51 and 6.52).
 
-### 6.51 Invitations, form answers, error answers and accessibility (task 0094, 2026-12-23) - on `claude/octalve-faults-third`, NOT pushed, NOT merged
+### 6.51 Invitations, form answers, error answers and accessibility (task 0094, 2026-12-23) - on `claude/octalve-faults-third`, tested, PR #166 into `dev`
 
 On top of `claude/octalve-faults-more` (6.50), so it cannot merge before it. It takes ISS-0079, 0080, 0083 to 0086 and 0088; ISS-0087 is recorded and waits for a choice. Task file: `docs/tasks/0094-invitations-answers-and-accessibility.md`.
 
@@ -206,7 +209,7 @@ On top of `claude/octalve-faults-more` (6.50), so it cannot merge before it. It 
 
 **Test state:** the whole suite on the branch in three lanes: 4821 passed, 1 failed, 57 skipped. The failure is a timing test of the sign-in code, which passed when its file was run again. ISS-0088 was fixed after that run: its test failed on the build without the fix and passes with it, on a desktop and a phone screen, with the rest of the learn screens. The new tests of the batch fail on the build without their fixes.
 
-### 6.52 Finance totals, search and filters over every invoice (task 0095, 2026-12-24) - on `claude/octalve-finance-totals`, NOT pushed, NOT merged
+### 6.52 Finance totals, search and filters over every invoice (task 0095, 2026-12-24) - on `claude/octalve-finance-totals`, tested, PR #167 into `dev`
 
 On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It takes ISS-0064, and ISS-0089 which was found while doing it. Task file: `docs/tasks/0095-finance-list-and-totals.md`.
 
@@ -216,9 +219,9 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
-### 6.49 Faults found while planning the port from AlEemaan, fixed on 14 local branches (tasks 0078 to 0092, 2026-12-23) - NOT pushed, NOT merged
+### 6.49 Faults found while planning the port from AlEemaan, fixed on 14 branches (tasks 0078 to 0092, 2026-12-23) - together on `claude/octalve-faults-integration`, tested, PR #164 into `dev`
 
-Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/octalve-faults-integration` holds all of them and these docs, merged as they were tested. Read this before changing coursework, e-mail, invoices, attendance, the timetable, guardians, results, notices or the Quick Tools: the fix may already be on a branch.
+Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/octalve-faults-integration` holds all of them and these docs, merged as they were tested. Only that branch is on GitHub; the single branches are in the local checkout. Read this before changing coursework, e-mail, invoices, attendance, the timetable, guardians, results, notices or the Quick Tools: the fix may already be on a branch.
 
 | Task | Branch | What it says |
 |---|---|---|
@@ -258,7 +261,7 @@ Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/o
 - Every coursework route asks `lib/lms/authority.ts`; a return address is read by `safeReturnTo` only.
 - Test data: a `TERM` or `SEMESTER` period needs an `endDate` (database check), or the test fails before it reaches what it tests.
 
-**Open and next:** push and open pull requests only when the maintainer says so; then the open rows of `docs/issues/README.md` (ISS-0034 onwards), then the port itself (phase 2 onwards of the port plan, kept outside the repository).
+**Open and next:** the maintainer merges #164, #165, #166, #167 and the notes into `dev`, in that order; then the open rows of `docs/issues/README.md` (ISS-0034 onwards), then the port itself (phase 2 onwards of the port plan, kept outside the repository).
 
 ### 6.48 A program person's history shows its dates in the shape of the rest of the page (task 0077, 2026-11-17) - on `claude/octalve-program-history-dates`, tested, PR into `dev`
 Found by the walkthrough's program-people chapter (C16, step 141): the history dialog of a person's place printed "11/17/2026, 2:24:00 PM" while the same page printed "17 Nov 2026". `ProgramPeopleTab.tsx` called `toLocaleString()` with no locale, so the shape followed the reader's browser (month before day for `en-US`, seconds included); every other Programs tab uses `when()` (`en-GB`). **Fixed:** the history prints `when(row.at)`. **Test:** `tests/unit/programs-date-format.spec.ts` reads `src/components/programs/` and fails on a bare `toLocaleString()`, `toLocaleDateString()` or `toLocaleTimeString()` (and tests its own detector); failing first (1 failed, naming `ProgramPeopleTab.tsx:396`), fixed tree unit 1271 passed. **No migration, no environment change.** **Open:** the same bare call is made in the finance invoice view (6), delivery logs (1), LMS (2), the sessions panel (2) and announcements (1): different screens, not changed. Details and the build record: `docs/tasks/0077-program-history-dates.md`.

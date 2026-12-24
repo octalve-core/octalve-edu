@@ -1,12 +1,12 @@
 # 0083: Small interface faults: the pointer, the loading state, and white text on the strong brand fill
 
 - **Period / Focus:** 2026-12-23 (three small faults of the shared interface; AlEemaan, the sister product, already answers the first two)
-- **Status:** In Progress (the code is written; type-check, build and tests wait for the merge of this batch, section 5)
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** Medium
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-press-and-load` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-press-and-load` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 08:56:51 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:23 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.

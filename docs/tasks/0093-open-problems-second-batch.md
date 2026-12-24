@@ -1,12 +1,12 @@
 # 0093: Nineteen open problems from the register, fixed together
 
 - **Period / Focus:** 2026-12-23 (the open rows that needed no decision: sign-in, results, timetable, student list, payments, messages, small screen faults)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #165 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-faults-more` (on top of `claude/octalve-faults-integration`) / PR: not opened
+- **Target Branch / PR:** `claude/octalve-faults-more` (on top of `claude/octalve-faults-integration`) / [PR #165](https://github.com/octalve-core/octalve-edu/pull/165)
 - **Started:** 2026-12-23 17:06:00 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 20:24:25 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -86,5 +86,5 @@ The rows of `docs/issues/README.md` that describe a fault with one reasonable an
 ## 6. Output & Deliverables
 
 - **Commits:** one commit on the branch
-- **PR:** not opened
+- **PR:** [PR #165](https://github.com/octalve-core/octalve-edu/pull/165)
 - **Docs:** this file; `docs/issues/README.md`, `docs/HANDOVER.md`, `docs/tasks/current-tasks.md` and the progress tracker on the docs branch

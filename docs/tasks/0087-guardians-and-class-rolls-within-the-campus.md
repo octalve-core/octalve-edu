@@ -1,12 +1,12 @@
 # 0087: Guardians and class rolls stay within the reader's campus
 
 - **Period / Focus:** 2026-12-23 (campus scope of guardian records and of the pupils a class roll names)
-- **Status:** In Progress (code and docs written; tests, type check and build not yet run)
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** Medium
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-campus-people` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-campus-people` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:32:00 UTC (first clock reading of the session)
-- **Ended:** — (written up to 2026-12-23 09:32:39 UTC)
+- **Ended:** 2026-12-23 17:35:23 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -56,5 +56,5 @@ Someone bound to one campus finds, links and adds only the guardians they may se
 ## 6. Output & Deliverables
 
 - **Commits:** —
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** `docs/functions/school-app.md`, this file

@@ -1,13 +1,13 @@
 # 0086: Who may change the timetable, and standing on Reactivate, Restore and invitations
 
 - **Period / Focus:** 2026-12-23 (a read-only check of the current `dev` code)
-- **Status:** In Progress (code and catalogue rows written; type-check, build and tests not run yet)
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-staff-authority` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-staff-authority` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:34:38 UTC
-- **Ended:** not yet
-- **Duration:** not yet
+- **Ended:** 2026-12-23 17:35:23 UTC
+- **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
 
@@ -55,5 +55,5 @@ The timetable is written by administrators only, and a suspended or terminated m
 
 ## 6. Output and deliverables
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** this file, `docs/functions/school-app.md`, `docs/functions/public.md`

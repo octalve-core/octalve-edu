@@ -1,12 +1,12 @@
 # 0089: The roll of the right session, sent once
 
 - **Period / Focus:** 2026-12-23 (which session a class roll is read from, when an absence message goes out, and which roll the attendance screen shows and saves)
-- **Status:** In Progress (code and docs written; tests, type check and build not yet run)
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-campus-people` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-campus-people` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:44:28 UTC (first clock reading of the session)
-- **Ended:** — (written up to 2026-12-23 09:48:55 UTC)
+- **Ended:** 2026-12-23 17:35:23 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -67,5 +67,5 @@ Every campus takes the roll of its own calendar, a guardian is told once about a
 ## 6. Output & Deliverables
 
 - **Commits:** —
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** `docs/functions/school-app.md`, `docs/components/school-app.md`, this file
