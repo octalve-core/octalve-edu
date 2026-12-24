@@ -9,6 +9,7 @@ import { createStudent, listStudents } from "@/lib/people/students";
 
 // GET  /api/v1/schools/[code]/people/students   — the school's students, A to Z. ?q= (names or admission number), ?status=live|archived|all (default live), ?campusId=,
 //        ?sessionId= with ?classArmId= (enrolled in that class that session) or ?notEnrolled=true; each student carries its enrolment in ?sessionId.
+//        ?current=true takes the place of ?sessionId: each student's class now, in the current session of their own campus.
 // POST /api/v1/schools/[code]/people/students   { campusId?, firstName, middleName?, lastName, dateOfBirth, admissionNo? } — ADMIN only. Without admissionNo one is generated.
 // Reads: ADMIN and staff (staff see school-wide students and their own campus's).
 const query = z.object({
@@ -18,6 +19,7 @@ const query = z.object({
   sessionId: idField.optional(),
   classArmId: idField.optional(),
   notEnrolled: z.enum(["true"]).optional(),
+  current: z.enum(["true"]).optional(),
 });
 const createBody = z.strictObject({
   campusId: idField.nullable().optional(),
@@ -39,7 +41,8 @@ export const GET = withAuth(
         "VALIDATION",
         page.issues.map((i) => ({ ...i, path: `query.${i.path}` })),
       );
-    const { students, total } = await listStudents(auth.tenant, { ...filters, notEnrolled: filters.notEnrolled === "true" }, page);
+    const asked = { ...filters, notEnrolled: filters.notEnrolled === "true", current: filters.current === "true" };
+    const { students, total } = await listStudents(auth.tenant, asked, page);
     return ok({ students }, offsetMeta({ page: page.page, limit: page.limit, total }));
   }),
   { tenant: true, area: "people", roles: READ_ROLES },

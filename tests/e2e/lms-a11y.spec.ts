@@ -65,6 +65,9 @@ test.describe("LMS & Assignments UI — Accessibility (WCAG 2.2)", () => {
     await createBtn.click();
 
     await expect(page.getByRole("dialog", { name: "Create Assignment" })).toBeVisible();
+    // This school has no subjects, so nothing can be published yet, and the dialog says why.
+    await expect(page.getByText(/This school has no subjects yet/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Publish Assignment" })).toBeDisabled();
 
     // 7. Verify accessibility of the creator modal dialog
     await expectAccessible(page, "LMS Create Assignment Modal Dialog");

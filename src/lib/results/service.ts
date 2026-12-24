@@ -5,6 +5,7 @@ import { gradeFor } from "@/lib/academics/scoring";
 import { lockScheme, shareSchemeLock } from "@/lib/academics/assessment";
 import { lockScale, shareScaleLock } from "@/lib/academics/grading";
 import { auditAcademic } from "@/lib/academics/sessions";
+import { effectiveStatus } from "@/lib/academics/rules";
 import { currentPlaces, openSessions } from "@/lib/academics/current-session";
 import { assignedArmIds } from "@/lib/attendance/access";
 import { approverScope, inScopeResultIds, NO_SCOPE } from "./approver-scope";
@@ -61,7 +62,7 @@ export async function recordStudentResults(
   const [period, subject] = await Promise.all([
     tx.academicPeriod.findFirst({
       where: { tenantId, id: input.periodId, archivedAt: null },
-      include: { session: { select: { campusId: true } } },
+      include: { session: { select: { campusId: true, status: true, closeAt: true, archivedAt: true } } },
     }),
     tx.subject.findFirst({ where: { tenantId, id: input.subjectId, archivedAt: null } }),
   ]);
@@ -94,6 +95,15 @@ export async function recordStudentResults(
     if ((await pupilsOutsideCampus(tx, tenantId, caller.campusId, period.sessionId, studentIds)).length > 0) {
       return { ok: false, failure: "OUTSIDE_CAMPUS", message: OUTSIDE_CAMPUS };
     }
+  }
+
+  // A closed or archived session is read-only, as it is for enrolments: its marks are no longer entered or changed. After the campus rule, so another campus's term stays "not found".
+  if (period.session.archivedAt || effectiveStatus(period.session) === "CLOSED") {
+    return {
+      ok: false,
+      failure: "PERIOD_NOT_ACTIVE",
+      message: "That session is closed or archived, so its marks can no longer be changed.",
+    };
   }
 
   // A teacher records a subject only for the students on the roll of an arm they are assigned to teach it in (an ACTIVE enrolment in this period's
@@ -287,6 +297,8 @@ export async function transitionResultStatuses(
 
   const requested = [...new Set(input.resultIds)];
   const visible = campusOf(actorRole, campusId);
+  // The rows are locked before they are read, in the order a save locks them: of two changes at the same moment the second reads what the first left.
+  await tx.$queryRaw`SELECT "id" FROM "Result" WHERE "tenantId" = ${tenantId} AND "id" = ANY(${requested}::text[]) ORDER BY "id" FOR UPDATE`;
   const results = await tx.result.findMany({
     where: {
       tenantId,

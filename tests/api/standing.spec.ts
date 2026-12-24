@@ -237,6 +237,24 @@ test.describe("a pupil: who may, and what it does", () => {
     expect((await enrolment(p.id)).status).toBe("ACTIVE");
   });
 
+  test("an expelled pupil is not enrolled for another session with the ordinary button", async () => {
+    const p = await pupil(north);
+    const planned = await db.academicSession.create({
+      data: {
+        tenantId: a.id,
+        label: uniq("Next "),
+        startDate: new Date(Date.now() + 300 * 86_400_000),
+        endDate: new Date(Date.now() + 600 * 86_400_000),
+        status: "PLANNED",
+      },
+    });
+    expect((await post(pupilUrl(p.id), "admin", { action: "expel", reason: REASON })).status).toBe(200);
+    const res = await post(`${school()}/people/students/${p.id}/enrolments`, "admin", { sessionId: planned.id, classArmId: armId });
+    expect(res.status, res.text).toBe(409);
+    expect(res.json.error.code).toBe("EXPELLED");
+    expect(await db.studentEnrollment.count({ where: { studentId: p.id, sessionId: planned.id } })).toBe(0);
+  });
+
   test("a suspended pupil can be expelled (their suspension ends with it); the history says every step, newest first", async () => {
     const p = await pupil(north);
     await suspend(pupilUrl(p.id), "admin", { until: day(4) });

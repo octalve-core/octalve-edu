@@ -71,6 +71,30 @@ test.afterAll(async () => {
   await removeCreatedTenants();
 });
 
+test("of two lessons saved for one teacher and time at the same moment, one is saved and the other is told", async () => {
+  const [x, y] = [await arm(), await arm()];
+  const staff = await Promise.all(
+    Array.from({ length: 6 }, () =>
+      db.staffRecord.create({ data: { tenantId: a.id, category: "TEACHING", firstName: "Two", lastName: uniq("At") } }),
+    ),
+  );
+  // a day and time of its own for each pair, so that only the two lessons of a pair can clash with each other
+  const answers = await Promise.all(
+    staff.map((teacher, i) =>
+      Promise.all(
+        [x, y].map((room) => batch({ classArmId: room.id, slots: [lesson(room.id, teacher.id, (i % 5) + 1, `1${i}:00`, `1${i}:45`)] })),
+      ),
+    ),
+  );
+  for (const [i, pair] of answers.entries()) {
+    expect(pair.map((res) => (res.status < 300 ? "saved" : res.status)).sort(), pair.map((res) => res.text).join(" | ")).toEqual([
+      409,
+      "saved",
+    ]);
+    expect(await db.timetableSlot.count({ where: { tenantId: a.id, staffRecordId: staff[i].id } })).toBe(1);
+  }
+});
+
 test.describe("a refused batch changes nothing", () => {
   test("a clash with another arm's lesson leaves the arm's existing timetable exactly as it was", async () => {
     const [t1, t2] = await teachers();

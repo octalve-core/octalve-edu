@@ -43,6 +43,8 @@ export type PeopleFailure =
   | "ALREADY_ASSIGNED"
   /// Archiving a staff record is refused while subjects are still assigned to them: remove the assignments first.
   | "HAS_ASSIGNMENTS"
+  /// Enrolling is refused while the pupil is expelled (task 0028): Reinstate is the way back.
+  | "EXPELLED"
   /// Restoring is refused while the person is suspended or terminated (task 0028): the standing action is the way back.
   | "SUSPENDED"
   | "TERMINATED"

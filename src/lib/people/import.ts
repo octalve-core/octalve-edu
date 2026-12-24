@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Relationship } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { currentPlaces, openSessions } from "@/lib/academics/current-session";
 import { csvCell, parseCsv } from "@/lib/people/csv";
 import {
   checkBirthDate,
@@ -211,6 +212,7 @@ const REFUSAL_TEXT: Record<string, ImportProblem> = {
   ADMISSION_NUMBER_TAKEN: { column: "admission_no", message: "That admission number belongs to another student." },
   INVALID_SESSION: { column: "session", message: "This session does not fit the student's campus." },
   SESSION_CLOSED: { column: "session", message: "That session is closed or archived." },
+  EXPELLED: { column: "class", message: "This pupil was expelled; reinstate them first." },
   INVALID_ARM: { column: "arm", message: "This class does not fit the student's campus." },
   ALREADY_ENROLLED: { column: "class", message: "Already enrolled in a class for that session." },
 };
@@ -433,8 +435,10 @@ export async function exportStudents(
   actorUserId: string,
   filters: StudentFilters,
 ): Promise<PeopleResult<{ csv: string; count: number }>> {
-  const where = studentWhere(tenant, filters);
   return tenant.run(async (tx) => {
+    const open = filters.current ? await openSessions(tx, tenant.tenantId) : [];
+    const where = studentWhere(tenant, filters, open);
+    const shown = filters.current ? currentPlaces(open) : filters.sessionId ? { sessionId: filters.sessionId } : null;
     const rows = await tx.studentRecord.findMany({ where, orderBy: STUDENT_ORDER, take: EXPORT_MAX_ROWS + 1 });
     if (rows.length > EXPORT_MAX_ROWS) return refuse("TOO_MANY_ROWS", { max: EXPORT_MAX_ROWS, export: true });
 
@@ -455,9 +459,9 @@ export async function exportStudents(
         include: { guardian: true },
       });
       for (const link of links) primaries.set(link.studentId, link);
-      if (filters.sessionId) {
+      if (shown) {
         const enrolments = await tx.studentEnrollment.findMany({
-          where: { tenantId: tenant.tenantId, studentId: { in: ids }, sessionId: filters.sessionId },
+          where: { tenantId: tenant.tenantId, studentId: { in: ids }, ...shown },
           include: { session: { select: { label: true } }, classArm: { select: { name: true, classGroup: { select: { name: true } } } } },
         });
         for (const enrolment of enrolments) places.set(enrolment.studentId, enrolment);
@@ -495,6 +499,7 @@ export async function exportStudents(
         sessionId: filters.sessionId ?? null,
         classArmId: filters.classArmId ?? null,
         notEnrolled: filters.notEnrolled ?? false,
+        current: filters.current ?? false,
         search: Boolean(filters.q?.trim()),
       },
     });

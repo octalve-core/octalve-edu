@@ -3,13 +3,17 @@
 import { useState } from "react";
 import { CopyIcon, CheckIcon, TrashIcon } from "@/components/ui/icons";
 
-const STORAGE_KEY = "octalve_quick_notes";
+/// Notes stay on this device and belong to the person who wrote them: the next person to sign in on a shared computer does not see them.
+const storageKey = (userId: string) => `octalve.quick-notes.${userId}`;
+/// The one key everyone on a device used to share. Its text has no author to give it to, so it is removed.
+const SHARED_KEY = "octalve_quick_notes";
 
-export function QuickNotesTool() {
+export function QuickNotesTool({ userId }: { userId: string }) {
   const [notes, setNotes] = useState<string>(() => {
     if (typeof window === "undefined") return "";
     try {
-      return localStorage.getItem(STORAGE_KEY) || "";
+      localStorage.removeItem(SHARED_KEY);
+      return localStorage.getItem(storageKey(userId)) || "";
     } catch {
       return "";
     }
@@ -21,7 +25,7 @@ export function QuickNotesTool() {
     setNotes(val);
     setSaved(false);
     try {
-      localStorage.setItem(STORAGE_KEY, val);
+      localStorage.setItem(storageKey(userId), val);
       setSaved(true);
     } catch {
       // Ignore
@@ -42,7 +46,7 @@ export function QuickNotesTool() {
   const handleClear = () => {
     setNotes("");
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(storageKey(userId));
     } catch {
       // Ignore
     }

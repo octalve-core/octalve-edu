@@ -147,7 +147,7 @@ export function QuickToolsDrawer({ open, onClose, userId, userRole, schoolCode, 
           {activeTool === "broadcast" && (
             <QuickBroadcastTool schoolCode={schoolCode} ownCampusOnly={userRole === Role.CAMPUS_ADMIN} pump={pump} />
           )}
-          {activeTool === "scratchpad" && <QuickNotesTool />}
+          {activeTool === "scratchpad" && <QuickNotesTool userId={userId} />}
         </div>
       </div>
     </div>

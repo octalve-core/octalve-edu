@@ -41,7 +41,11 @@ export function ReviewPanel({ schoolCode, canApprove, isAdmin }: { schoolCode: s
 
   const query = new URLSearchParams({ periodId, status, ...(armId ? { classArmId: armId } : {}) });
   const list = useApi(periodId ? `${base}?${query}` : null);
-  const items = useMemo(() => (list.reply?.data?.results as ReviewItem[] | undefined) ?? [], [list.reply]);
+  // Only the marks of the filters now chosen: the list before must not be tickable while the new one is on its way.
+  const items = useMemo(
+    () => (list.fresh ? ((list.reply?.data?.results as ReviewItem[] | undefined) ?? []) : []),
+    [list.reply, list.fresh],
+  );
 
   /// Moves the chosen marks. The answer is null, or the refusal in words: the caller shows it where the person is looking (the page, or the open dialog).
   async function move(toStatus: ResultStatus, why?: string): Promise<string | null> {
@@ -126,7 +130,7 @@ export function ReviewPanel({ schoolCode, canApprove, isAdmin }: { schoolCode: s
       </div>
       <LiveNotice notice={notice} />
       <ListState
-        loading={list.loading}
+        loading={list.loading || (periodId !== "" && !list.fresh)}
         error={list.error}
         empty={items.length === 0}
         emptyText="No marks with this status."

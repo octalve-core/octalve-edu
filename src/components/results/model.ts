@@ -56,6 +56,8 @@ export type SheetRow = {
     submittable: boolean;
     /// Who entered a draft that is someone else's; null for the person's own.
     enteredBy: string | null;
+    /// Why a draft was last sent back; null for one never returned and for a mark that has left DRAFT.
+    returnedBecause: string | null;
   } | null;
 };
 

@@ -5,6 +5,9 @@ import { appEnv } from "@/lib/dev-tools";
 export * from "./paystack-types";
 export { MockPaystackGateway, mockPaystack } from "./mock-paystack";
 
+/// How long the gateway is given to answer before the request is given up.
+const GATEWAY_TIMEOUT_MS = 15_000;
+
 export class RealPaystackGateway implements PaystackGateway {
   private secretKey: string;
   private baseUrl = "https://api.paystack.co";
@@ -30,6 +33,7 @@ export class RealPaystackGateway implements PaystackGateway {
         callback_url: params.callbackUrl,
         metadata: params.metadata,
       }),
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
     });
 
     if (!res.ok) {
@@ -64,6 +68,7 @@ export class RealPaystackGateway implements PaystackGateway {
       headers: {
         Authorization: `Bearer ${this.secretKey}`,
       },
+      signal: AbortSignal.timeout(GATEWAY_TIMEOUT_MS),
     });
 
     if (!res.ok) {

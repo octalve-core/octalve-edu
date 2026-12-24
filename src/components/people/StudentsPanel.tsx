@@ -29,12 +29,19 @@ export function StudentsPanel({ schoolCode, campuses, canEdit }: { schoolCode: s
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
 
-  const sessionId = choices.current?.id ?? null;
+  // Each student's class now, every campus on its own calendar; while no session is running yet, the next planned one.
+  const running = choices.sessions.some((session) => session.status === "ACTIVE");
+  const sessionId = running ? null : (choices.current?.id ?? null);
+  const placed = running || sessionId !== null;
+  const whichClasses = (to: URLSearchParams) => {
+    if (running) to.set("current", "true");
+    else if (sessionId) to.set("sessionId", sessionId);
+    if (placed && place === NOT_ENROLLED) to.set("notEnrolled", "true");
+    else if (placed && place !== ALL) to.set("classArmId", place);
+  };
   const params = new URLSearchParams({ status, page: String(page), limit: String(PAGE_SIZE) });
   if (q) params.set("q", q);
-  if (sessionId) params.set("sessionId", sessionId);
-  if (sessionId && place === NOT_ENROLLED) params.set("notEnrolled", "true");
-  else if (sessionId && place !== ALL) params.set("classArmId", place);
+  whichClasses(params);
   const root = `/api/v1/schools/${schoolCode}/people/students`;
   const { reply, error, loading, reload } = useApi(choices.loading ? null : `${root}?${params}`);
   const students = (reply?.data?.students as StudentView[] | undefined) ?? [];
@@ -55,9 +62,7 @@ export function StudentsPanel({ schoolCode, campuses, canEdit }: { schoolCode: s
   const filtered = status !== "live" || q !== "" || place !== ALL;
   const exportParams = new URLSearchParams({ status });
   if (q) exportParams.set("q", q);
-  if (sessionId) exportParams.set("sessionId", sessionId);
-  if (sessionId && place === NOT_ENROLLED) exportParams.set("notEnrolled", "true");
-  else if (sessionId && place !== ALL) exportParams.set("classArmId", place);
+  whichClasses(exportParams);
 
   const done = (close: () => void, text: string | ((reply: Reply) => string)) => (answer: Reply) => {
     flushSync(close);
@@ -124,8 +129,16 @@ export function StudentsPanel({ schoolCode, campuses, canEdit }: { schoolCode: s
           label="Class"
           value={place}
           onChange={(e) => (setPlace(e.target.value), setPage(1))}
-          disabled={!sessionId}
-          hint={sessionId ? `For ${choices.current?.label}` : choices.loading ? undefined : "No open or planned session yet."}
+          disabled={!placed}
+          hint={
+            running
+              ? "Where each student is now"
+              : sessionId
+                ? `For ${choices.current?.label}`
+                : choices.loading
+                  ? undefined
+                  : "No open or planned session yet."
+          }
           options={[{ value: ALL, label: "All students" }, { value: NOT_ENROLLED, label: "Not in a class yet" }, ...choices.arms]}
         />
         <SelectField
@@ -186,7 +199,7 @@ export function StudentsPanel({ schoolCode, campuses, canEdit }: { schoolCode: s
                 <p className="text-sm text-fg-2">
                   {student.enrolment ? (
                     `${student.enrolment.classGroupName} ${student.enrolment.armName}`
-                  ) : sessionId ? (
+                  ) : placed ? (
                     <span className="text-fg-muted">Not in a class</span>
                   ) : (
                     "—"

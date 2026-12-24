@@ -12,9 +12,11 @@ import type { DispatchListItem } from "@/lib/communication/service";
 
 interface DispatchLogsViewProps {
   schoolCode: string;
+  /// A failed message has just been queued again: send what is due.
+  onRetried: () => void;
 }
 
-export function DispatchLogsView({ schoolCode }: DispatchLogsViewProps) {
+export function DispatchLogsView({ schoolCode, onRetried }: DispatchLogsViewProps) {
   const [statusFilter, setStatusFilter] = useState<string>("ALL");
   const [channelFilter, setChannelFilter] = useState<string>("ALL");
   const [searchRecipient, setSearchRecipient] = useState<string>("");
@@ -55,6 +57,7 @@ export function DispatchLogsView({ schoolCode }: DispatchLogsViewProps) {
     }
 
     setActionSuccess("Dispatch queued for retry.");
+    onRetried();
     await reload(true);
   };
 
