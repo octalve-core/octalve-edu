@@ -1,12 +1,12 @@
 # 0079: An e-mail is words, and one function draws them as a page
 
 - **Period / Focus:** 2026-12-23 (the format of every outgoing e-mail, and messages that say what is true)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-email-html` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-email-html` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:05:49 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:22 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -44,7 +44,7 @@ A message to a family says only what is true: it names no page that does not exi
 ### Module C: The templates screen and docs
 - [x] `TemplatesManager.tsx`: the preview shows the words, with a sample value for every tag the shipped templates use.
 - [x] Catalogue rows of every changed source file.
-- [ ] Tests (written after the slices are merged).
+- [x] Tests (written after the slices were merged): `unit/email-render` and `integration/communication-own-wording`.
 
 ### Module D: Messages say what is true (first change 2026-12-23 09:44 UTC)
 - [x] `templates.ts`: the results, invoice and reminder texts carry no web address; they say to ask the school, and their placeholder lists follow. `EARLIER_DEFAULT_BODIES` holds every earlier text, for every channel.
@@ -85,5 +85,5 @@ A message to a family says only what is true: it names no page that does not exi
 
 ## 6. Output & Deliverables
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** this file; `docs/functions/shared.md`, `docs/functions/school-app.md`, `docs/components/school-app.md`, `docs/components/shared.md`

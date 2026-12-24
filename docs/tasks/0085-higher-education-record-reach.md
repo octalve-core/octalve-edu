@@ -1,12 +1,12 @@
 # 0085: Who may read and change a pupil's higher-education record
 
 - **Period / Focus:** 2026-12-23 (course registration, grading, transcripts, departments and courses)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-higher-ed-reach` into `dev` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-higher-ed-reach` into `dev` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:31:00 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:23 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -65,5 +65,5 @@ The higher-education routes (`/api/v1/schools/[code]/higher-ed/`) hold to the ru
 
 ## 6. Output & Deliverables
 - **Commits:** —
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** this file, `docs/functions/school-app.md`, `docs/functions/shared.md`

@@ -1,12 +1,12 @@
 # 0090: Payment tools, finance dialogs and error pages
 
 - **Period / Focus:** 2026-12-23 (the Quick Tools for payments, the dialogs of an invoice, the pages shown when something breaks)
-- **Status:** In Progress
+- **Status:** Built; its rules have unit tests, its screens no browser test; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-payment-tools` into `dev` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-payment-tools` into `dev` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:51:14 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:24 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -69,5 +69,5 @@ A payment can be recorded, or a payment link made, from the Quick Tools; a payme
 
 ## 6. Output & Deliverables
 - **Commits:** —
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** this file; the catalogue rows named in Module D

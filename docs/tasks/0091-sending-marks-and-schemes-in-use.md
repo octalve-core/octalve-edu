@@ -1,13 +1,13 @@
 # 0091: A person sends the marks they may send, a scheme that marks depend on stays, and the card says when it is not official
 
 - **Period / Focus:** 2026-12-23 (a batch of fixes in the results and assessment screens)
-- **Status:** In Progress (the code is written; the tests are written and run in the next step)
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** Medium
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-marks-and-schemes` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-marks-and-schemes` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:44:36 UTC
-- **Ended:** -
-- **Duration:** -
+- **Ended:** 2026-12-23 17:35:24 UTC
+- **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
 
@@ -71,5 +71,5 @@ On a marks sheet that several people work on, everyone can send what is theirs t
 
 ## 6. Output & Deliverables
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** `docs/functions/school-app.md`, `docs/components/school-app.md`

@@ -1,12 +1,12 @@
 # 0080: A question picture is kept under a key that ends in its file extension
 
 - **Period / Focus:** 2026-12-23 (question bank pictures, task 0024 slice D)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High (with Cloudinary as the image store, no question picture can be saved)
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-picture-key` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-picture-key` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:02:03 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:22 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -61,5 +61,5 @@ A picture added to a question is saved, shown and removed whichever image store 
 
 ## 6. Output & Deliverables
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** `docs/functions/school-app.md`

@@ -1,12 +1,12 @@
 # 0078: Coursework is changed, read and marked by the people who answer for it
 
 - **Period / Focus:** 2026-12-23 (first slice of the repair phase before the AlEemaan port)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-coursework-access` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-coursework-access` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 08:45:00 UTC
-- **Ended:** (after the shared test run)
+- **Ended:** 2026-12-23 17:35:22 UTC
 - **Duration:** (open)
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -77,5 +77,5 @@ One rule says who may change a piece of coursework and who may read, mark and re
 
 ## 6. Output & Deliverables
 - **Commits:** (after the shared test run)
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** `docs/functions/school-app.md`, `docs/components/school-app.md`, `docs/pages/school-app.md`

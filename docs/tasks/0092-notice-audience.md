@@ -1,12 +1,12 @@
 # 0092: A notice reaches the people it is addressed to
 
 - **Period / Focus:** 2026-12-23 (announcements: who a class or campus notice reaches, its dates, and what an unreadable one answers)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-notice-audience` into `dev` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-notice-audience` into `dev` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:44:22 UTC
-- **Ended:** —
+- **Ended:** 2026-12-23 17:35:24 UTC
 - **Duration:** —
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -74,5 +74,5 @@ A notice addressed to a class arm or a campus is read by the pupils, guardians a
 ## 6. Output & Deliverables
 
 - **Commits:** none yet
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** this file; `docs/functions/school-app.md`, `docs/functions/shared.md`, `docs/components/school-app.md`

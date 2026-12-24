@@ -1,12 +1,12 @@
 # 0084: A form is written for classes and with questions its writer can reach
 
 - **Period / Focus:** 2026-12-23 (found while repairing coursework access, task 0078)
-- **Status:** In Progress
+- **Status:** Built and tested; PR #164 into `dev`
 - **Priority:** High
 - **Assignee:** Claude
-- **Target Branch / PR:** `claude/octalve-forms-reach` / PR: not opened
+- **Target Branch / PR:** `claude/octalve-forms-reach` / [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Started:** 2026-12-23 09:15:00 UTC
-- **Ended:** (after the shared test run)
+- **Ended:** 2026-12-23 17:35:23 UTC
 - **Duration:** (open)
 
 > **How to tick:** change `[ ]` to `[x]`. The table shows the characters, not a clickable box.
@@ -69,5 +69,5 @@ A practice set, a questionnaire or paper work is written for classes of its own 
 
 ## 6. Output & Deliverables
 - **Commits:** (after the shared test run)
-- **PR:** not opened
+- **PR:** [PR #164](https://github.com/octalve-core/octalve-edu/pull/164)
 - **Docs:** `docs/functions/school-app.md`
