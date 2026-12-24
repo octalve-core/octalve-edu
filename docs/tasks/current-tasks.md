@@ -1004,3 +1004,13 @@
 - [x] Tests: the whole suite in four lanes: 4800 passed, 3 failed, 57 skipped; the three failures were faults in the set-up of two test files, corrected and passing on the same build; the new tests fail on the build without the fixes. Type check and lint without errors
 - [ ] Not done: the rows that need the maintainer's choice (ISS-0053, 0063, 0067, 0077) and the product gaps and larger changes (ISS-0055, 0064, 0065, 0069, 0070, 0074, 0076, 0079, 0080)
 
+## TASK-0094: Invitations, form answers, error answers and accessibility
+
+[Task file](0094-invitations-answers-and-accessibility.md). Built on `claude/octalve-faults-third`, on top of the second batch; not pushed or merged. No migration.
+
+- [x] A new invitation replaces a live one only where the sender could revoke it
+- [x] A questionnaire's anonymity is settled once it is out, and a practice history holds its answers until the session is finished
+- [x] Unexpected errors answer in general words and are logged
+- [x] Chosen states are said, colours meet the contrast ratio, and the drawer and two forms hold focus
+- [x] A guardian with the full practice view is not told to finish a session that only the pupil can finish
+- [x] Tests: the whole suite on the branch in three lanes: 4821 passed, 1 failed, 57 skipped. The failure is a timing test of the sign-in code, which passed when its file was run again. ISS-0088 was fixed after that run: its test failed on the build without the fix and passes with it, on a desktop and a phone screen, with the rest of the learn screens. The new tests of the batch fail on the build without their fixes. Type check without errors; lint without errors

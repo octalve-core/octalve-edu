@@ -423,3 +423,7 @@ Record: `docs/HANDOVER.md` section 6.50 and the task file. Nineteen rows that ne
 Record: `docs/HANDOVER.md` section 6.49 and the task files. Reading AlEemaan's updates against this code turned up faults here: who may change, read or see things across campuses, roles and audiences; money changed by two requests at once; e-mail text drawn as markup; and several smaller ones. They are fixed on 14 branches off `dev`. Test state: one full run of every Playwright project on the combined branches, 4768 passed, 6 failed, 57 skipped (five failures were mistakes in tests, since corrected; the sixth was timing and passed on its own).
 
 **Next action:** the maintainer says whether to push and open pull requests; confirm the behaviour changes and the open choices in HANDOVER 6.49; then the open rows of the issues register and the port itself.
+
+## Third batch from the review (2026-12-23) - task 0094, one local branch, not pushed
+
+Record: `docs/HANDOVER.md` section 6.51 and the task file. ISS-0079, 0080, 0083 to 0086 and 0088 are fixed on `claude/octalve-faults-third`, on top of the second batch. Test state: the whole suite, 4821 passed, 1 failed, 57 skipped (the failure is a timing test of the sign-in code, which passed when run again).

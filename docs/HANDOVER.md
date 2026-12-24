@@ -196,6 +196,16 @@ The branch is on top of `claude/octalve-faults-integration` (6.49), so it cannot
 
 **Still open:** ISS-0053, 0063, 0067 and 0077 need the maintainer's choice; ISS-0055, 0064, 0065, 0069, 0070, 0074, 0076, 0079, 0080 and the rest of 0078 are product gaps or larger changes.
 
+### 6.51 Invitations, form answers, error answers and accessibility (task 0094, 2026-12-23) - on `claude/octalve-faults-third`, NOT pushed, NOT merged
+
+On top of `claude/octalve-faults-more` (6.50), so it cannot merge before it. It takes ISS-0079, 0080, 0083 to 0086 and 0088; ISS-0087 is recorded and waits for a choice. Task file: `docs/tasks/0094-invitations-answers-and-accessibility.md`.
+
+**Behaviour that changes (for the maintainer to confirm):** a campus administrator who invites an address that holds a live invitation from the school or another campus is refused (a lapsed one is replaced); anonymity cannot be changed once a questionnaire is out; the lesson and notice forms close on Escape.
+
+**Rules this adds for new code:** replacing something is held to the rule for removing it; an unexpected error is answered with `unexpected()` (`src/lib/api/envelope.ts`), never with its own text; a box over the page is the shared `Dialog` or a native `<dialog>`; a chosen button says so (`aria-pressed`).
+
+**Test state:** the whole suite on the branch in three lanes: 4821 passed, 1 failed, 57 skipped. The failure is a timing test of the sign-in code, which passed when its file was run again. ISS-0088 was fixed after that run: its test failed on the build without the fix and passes with it, on a desktop and a phone screen, with the rest of the learn screens. The new tests of the batch fail on the build without their fixes.
+
 ### 6.49 Faults found while planning the port from AlEemaan, fixed on 14 local branches (tasks 0078 to 0092, 2026-12-23) - NOT pushed, NOT merged
 
 Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/octalve-faults-integration` holds all of them and these docs, merged as they were tested. Read this before changing coursework, e-mail, invoices, attendance, the timetable, guardians, results, notices or the Quick Tools: the fix may already be on a branch.
