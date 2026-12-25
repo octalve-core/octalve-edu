@@ -2,8 +2,8 @@ import type { Page } from "@playwright/test";
 import { expect } from "../support/fixtures";
 
 /// Where a signed-in person lands: the front door sends someone with exactly one school straight into it
-/// (`/schools/<code>`), and everyone else stays on `/dashboard` (a picker, or "ask your administrator").
-export const HOME_URL = /\/(dashboard|schools\/[a-z0-9-]+)$/;
+/// (`/schools/<code>`), a platform administrator with none to `/platform`, and everyone else stays on `/dashboard` (a picker, or "ask your administrator").
+export const HOME_URL = /\/(dashboard|platform|schools\/[a-z0-9-]+)$/;
 
 /// Alerts in the page's <main>. Next.js also renders its own (empty)
 /// `<next-route-announcer role="alert">` outside <main>, so a bare

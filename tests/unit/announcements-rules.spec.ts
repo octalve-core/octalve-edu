@@ -1,10 +1,13 @@
+import "../support/env";
+import { Permission } from "@prisma/client";
 import { test, expect } from "@playwright/test";
 import {
   isAnnouncementActive,
+  isAnnouncementOut,
   matchesAudience,
   isAnnouncementVisible,
+  sameRoles,
   sortAnnouncements,
-  canAuthorAnnouncements,
   canManageAnnouncement,
   Role,
   AnnouncementStatus,
@@ -13,6 +16,8 @@ import {
   expiryInstant,
 } from "@/lib/announcements/rules";
 import { createAnnouncementSchema, updateAnnouncementSchema } from "@/lib/announcements/http";
+import { noticeReach, type NoticeAuthor } from "@/lib/announcements/reach";
+import type { Tx } from "@/lib/tenant/for-tenant";
 
 test.describe("Announcements Pure Rules", () => {
   const fixedNow = new Date("2026-10-15T10:00:00Z");
@@ -186,11 +191,6 @@ test.describe("Announcements Pure Rules", () => {
     });
 
     test("permissions evaluation", () => {
-      expect(canAuthorAnnouncements(Role.ADMIN)).toBe(true);
-      expect(canAuthorAnnouncements(Role.TEACHING_STAFF)).toBe(true);
-      expect(canAuthorAnnouncements(Role.STUDENT)).toBe(false);
-      expect(canAuthorAnnouncements(Role.PARENT)).toBe(false);
-
       expect(canManageAnnouncement(sampleItem, { userId: "admin-x", role: Role.ADMIN })).toBe(true);
       expect(canManageAnnouncement(sampleItem, { userId: "author-1", role: Role.TEACHING_STAFF })).toBe(true);
       expect(canManageAnnouncement(sampleItem, { userId: "other-user", role: Role.TEACHING_STAFF })).toBe(false);
@@ -252,5 +252,73 @@ test.describe("who a notice reaches, and until when (task 0092)", () => {
       expect(schema.safeParse({ ...base, expiresAt: null }).success).toBe(true);
       expect(schema.safeParse({ ...base, publishedAt: null }).success).toBe(false);
     }
+  });
+});
+
+test.describe("whom a member may address a notice to (task 0097)", () => {
+  // The classes this person's staff record names: an assignment and a timetable slot.
+  const tx = {
+    staffRecord: {
+      findFirst: async () => ({ assignments: [{ classArmId: "a1" }], timetableSlots: [{ classArmId: "a2" }, { classArmId: "a1" }] }),
+    },
+  } as unknown as Tx;
+  const reachOf = (role: Role, campusId: string | null, permissions: Permission[] = []) =>
+    noticeReach(tx, "t", { userId: "u", role, campusId, permissions } satisfies NoticeAuthor);
+  const publish = [Permission.CAN_PUBLISH_CONTENT];
+
+  test("the school's administrator reaches the whole school, whatever campus their membership names", async () => {
+    for (const campusId of [null, "c1"]) expect(await reachOf(Role.ADMIN, campusId)).toEqual({ to: "SCHOOL" });
+  });
+
+  test("a campus administrator reaches their campus, and one without a campus nobody", async () => {
+    expect(await reachOf(Role.CAMPUS_ADMIN, "c1")).toEqual({ to: "CAMPUS", campusId: "c1" });
+    expect(await reachOf(Role.CAMPUS_ADMIN, null)).toBeNull();
+  });
+
+  test("staff who may publish reach their campus, or the whole school when they are bound to none; a teacher who may publish does too", async () => {
+    for (const role of [Role.NON_TEACHING_STAFF, Role.TEACHING_STAFF]) {
+      expect(await reachOf(role, "c1", publish), role).toEqual({ to: "CAMPUS", campusId: "c1" });
+      expect(await reachOf(role, null, publish), role).toEqual({ to: "SCHOOL" });
+    }
+  });
+
+  test("a teacher reaches the classes they teach, and no other permission widens that", async () => {
+    for (const permissions of [[], [Permission.CAN_MANAGE_FINANCE]]) {
+      const reach = await reachOf(Role.TEACHING_STAFF, "c1", permissions);
+      expect(reach).toMatchObject({ to: "CLASSES", campusId: "c1" });
+      expect(reach?.to === "CLASSES" && [...reach.classArmIds].sort()).toEqual(["a1", "a2"]);
+    }
+  });
+
+  test("other staff, pupils and parents write no notices", async () => {
+    expect(await reachOf(Role.NON_TEACHING_STAFF, "c1", [Permission.CAN_MANAGE_FINANCE])).toBeNull();
+    for (const role of [Role.NON_TEACHING_STAFF, Role.STUDENT, Role.PARENT]) expect(await reachOf(role, "c1"), role).toBeNull();
+  });
+
+  test("a pupil of no campus is on every campus's list of a class of the whole school, so a notice to that class at one campus reaches them", () => {
+    const viewer = (over: Partial<ViewerProfile>): ViewerProfile => ({ userId: "u", role: Role.STUDENT, classArmIds: ["wide"], ...over });
+    const notice = { targetRoles: [], campusId: "c1", classArmId: "wide" };
+    expect(matchesAudience(notice, viewer({ openArmIds: ["wide"] }))).toBe(true);
+    expect(matchesAudience(notice, viewer({ openArmIds: ["other"] }))).toBe(false);
+    expect(matchesAudience(notice, viewer({ campusIds: ["c2"] }))).toBe(false); // a pupil of another campus
+    expect(matchesAudience({ ...notice, classArmId: null }, viewer({ openArmIds: ["wide"] }))).toBe(false); // to the campus, not to the class
+    expect(matchesAudience({ ...notice, targetRoles: [Role.PARENT] }, viewer({ openArmIds: ["wide"] }))).toBe(false);
+  });
+
+  test("a notice is out while it is published and not over, one dated ahead included", () => {
+    const now = new Date("2026-12-24T10:00:00Z");
+    const out = (status: AnnouncementStatus, expiresAt: string | null) =>
+      isAnnouncementOut({ status, expiresAt: expiresAt === null ? null : new Date(expiresAt) }, now);
+    expect(out(AnnouncementStatus.PUBLISHED, null)).toBe(true);
+    expect(out(AnnouncementStatus.PUBLISHED, "2026-12-24T10:00:01Z")).toBe(true);
+    expect(out(AnnouncementStatus.PUBLISHED, "2026-12-24T10:00:00Z")).toBe(false);
+    for (const status of [AnnouncementStatus.DRAFT, AnnouncementStatus.ARCHIVED]) expect(out(status, null), status).toBe(false);
+  });
+
+  test("two lists of roles are the same in any order and however often a role is named", () => {
+    expect(sameRoles([], [])).toBe(true);
+    expect(sameRoles([Role.STUDENT, Role.PARENT], [Role.PARENT, Role.STUDENT, Role.PARENT])).toBe(true);
+    expect(sameRoles([], [Role.STUDENT])).toBe(false);
+    expect(sameRoles([Role.STUDENT, Role.PARENT], [Role.STUDENT])).toBe(false);
   });
 });

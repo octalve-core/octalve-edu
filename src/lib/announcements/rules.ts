@@ -23,6 +23,8 @@ export interface ViewerProfile {
   /// The other campuses and the class arms whose notices reach them, worked out on the server (`noticeViewer` in ./audience.ts).
   campusIds?: readonly string[];
   classArmIds?: readonly string[];
+  /// The classes of the whole school in which a pupil of NO campus has their place: a campus's list of the class names that pupil too (`rollPupilsOf`).
+  openArmIds?: readonly string[];
 }
 
 /// The last moment of an expiry: a day (`YYYY-MM-DD`) counts whole, to its end in UTC, as the app's days are; a full datetime is itself.
@@ -54,10 +56,22 @@ export function isAnnouncementActive(
   return true;
 }
 
+/// Published and not over: its readers have it now, or will on its date.
+export function isAnnouncementOut(announcement: Pick<AnnouncementLike, "status" | "expiresAt">, now = new Date()): boolean {
+  if (announcement.status !== AnnouncementStatus.PUBLISHED) return false;
+  return !announcement.expiresAt || new Date(announcement.expiresAt).getTime() > now.getTime();
+}
+
+/// The same roles, in any order and however often each is named.
+export function sameRoles(a: readonly Role[], b: readonly Role[]): boolean {
+  const [left, right] = [new Set(a), new Set(b)];
+  return left.size === right.size && [...left].every((role) => right.has(role));
+}
+
 /**
  * Checks whether an announcement's audience targets match the viewer's profile.
  * - Empty targetRoles means school-wide broadcast (matches all roles).
- * - Null campusId means all campuses; a set one must be the campus of the viewer's membership or one of `campusIds`.
+ * - Null campusId means all campuses; a set one must be the campus of the viewer's membership or one of `campusIds`, or the notice is to one of the viewer's `openArmIds`.
  * - Null classArmId means all class arms; a set one must be one of the viewer's `classArmIds`.
  */
 export function matchesAudience(
@@ -73,7 +87,9 @@ export function matchesAudience(
 
   // 2. Campus match
   if (announcement.campusId) {
-    if (announcement.campusId !== viewer.campusId && !viewer.campusIds?.includes(announcement.campusId)) {
+    const ofTheCampus = announcement.campusId === viewer.campusId || viewer.campusIds?.includes(announcement.campusId);
+    const onItsClassList = announcement.classArmId && viewer.openArmIds?.includes(announcement.classArmId);
+    if (!ofTheCampus && !onItsClassList) {
       return false;
     }
   }
@@ -129,13 +145,6 @@ export function sortAnnouncements<T extends Pick<AnnouncementLike, "isPinned" | 
     const bTime = new Date(b.publishedAt).getTime();
     return bTime - aTime;
   });
-}
-
-/**
- * Evaluates whether a user role has authority to author announcements.
- */
-export function canAuthorAnnouncements(role: Role): boolean {
-  return role === Role.ADMIN || role === Role.CAMPUS_ADMIN || role === Role.TEACHING_STAFF;
 }
 
 /**

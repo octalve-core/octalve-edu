@@ -240,11 +240,19 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
 
     // Teacher marks attendance as PRESENT
     const markRes = await admin.run((tx) =>
-      markArmAttendance(tx, school.id, classArmId, teacherUser.id, "TEACHING_STAFF", {
-        date: today,
-        source: "ONLINE",
-        records: [{ studentId: studentRecordId, status: AttendanceStatus.PRESENT }],
-      }),
+      markArmAttendance(
+        tx,
+        school.id,
+        classArmId,
+        teacherUser.id,
+        "TEACHING_STAFF",
+        {
+          date: today,
+          source: "ONLINE",
+          records: [{ studentId: studentRecordId, status: AttendanceStatus.PRESENT }],
+        },
+        null,
+      ),
     );
     expect(markRes.ok).toBe(true);
     if (!markRes.ok) return;
@@ -417,14 +425,18 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
     expect(slots.slots[0].startTime).toBe("08:00");
 
     // Publish Announcement targeted to Students and Parents
-    const noticeRes = await createAnnouncement(school.id, adminUser.id, {
-      title: "Welcome to Academic Session 2026/2027",
-      body: "Orientation begins next Monday. All fee payments must be finalized.",
-      targetRoles: [Role.STUDENT, Role.PARENT],
-      status: "PUBLISHED",
-      isPinned: false,
-      classArmId,
-    });
+    const noticeRes = await createAnnouncement(
+      school.id,
+      { userId: adminUser.id, role: Role.ADMIN },
+      {
+        title: "Welcome to Academic Session 2026/2027",
+        body: "Orientation begins next Monday. All fee payments must be finalized.",
+        targetRoles: [Role.STUDENT, Role.PARENT],
+        status: "PUBLISHED",
+        isPinned: false,
+        classArmId,
+      },
+    );
     expect(noticeRes.ok).toBe(true);
 
     // Student fetches announcement feed

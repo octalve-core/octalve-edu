@@ -21,11 +21,11 @@ const GOVERNED = new Set(["TEACHING_STAFF", "NON_TEACHING_STAFF"]);
 const campusAllows = (own: string | null, rowCampus: string | null) => own === null || rowCampus === null || own === rowCampus;
 const notFound = () => attendanceFailure("NOT_FOUND");
 
-/// The pupils a class roll (the roll call, the class list and the class report-card file) names to this reader. A campus administrator, and non-teaching staff bound
-/// to a campus, are named the pupils of their campus and of none, the same pupils whose single report card they may open (task 0087). An ADMIN, a member bound to no
-/// campus and a teacher of the class are named the whole roll. A campus administrator with no campus owns nothing and is named no one.
+/// The pupils a class roll (the roll call, the mark sheet, the class list and the class report-card file) names to this reader. Whoever is bound to a campus, a teacher
+/// of the class included (task 0098), is named the pupils of their campus and of none, the same pupils whose single report card they may open (task 0087). An ADMIN and a
+/// member bound to no campus are named the whole roll. A campus administrator with no campus owns nothing and is named no one.
 export function rollPupilsOf(role: string, campusId: string | null): Prisma.StudentRecordWhereInput {
-  if (role !== "CAMPUS_ADMIN" && role !== "NON_TEACHING_STAFF") return {};
+  if (role === "ADMIN") return {};
   if (campusId === null) return role === "CAMPUS_ADMIN" ? { id: { in: [] } } : {};
   return { OR: [{ campusId: null }, { campusId }] };
 }

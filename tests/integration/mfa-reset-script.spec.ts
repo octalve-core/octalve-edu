@@ -4,6 +4,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { Role, createUser, db, enableMfa, uniqueEmail } from "../support/db";
 import { createChallenge } from "@/lib/auth/mfa/challenge";
+import { beginEnrolment, hasActiveMfa } from "@/lib/auth/mfa/service";
 import { createSession } from "@/lib/auth/session";
 
 // `pnpm mfa:reset -- <email>`: the operator's way back in for someone who lost both their authenticator and
@@ -77,9 +78,7 @@ test.describe("scripts/mfa-reset.mjs", () => {
     const user = await createUser();
     await enableMfa(user.id);
     expect((await script(user.email)).code).toBe(0);
-    const { hasActiveMfa } = await import("@/lib/auth/mfa/service");
     expect(await hasActiveMfa(user.id)).toBe(false);
-    const { beginEnrolment } = await import("@/lib/auth/mfa/service");
     expect(await beginEnrolment(user.id, { issuer: "x", account: "y" })).not.toBeNull();
   });
 });

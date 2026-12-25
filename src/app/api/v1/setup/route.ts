@@ -13,17 +13,17 @@ import { isBreachedPassword, BREACHED_MESSAGE } from "@/lib/auth/pwned-password"
 import { slugifyTenantCode, isValidTenantCode } from "@/lib/tenant/validate-code";
 import { setTenantContext } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
+import { mfaConfigured } from "@/lib/auth/mfa/secret-box";
+import { createFirstPlatformAdmin } from "@/lib/setup/platform";
 import { defaultSchoolType } from "@/lib/setup/school-type";
+import { isSetupComplete, setupKind } from "@/lib/setup/status";
+import { expectedSetupToken, setupTokenMatches } from "@/lib/setup/token";
 
-// Solo-only (PRD §4's "one-time setup wizard" onboarding row). SaaS tenants
-// are created by the future self-serve signup flow, not this — so the whole
-// route is a 404 outside Solo, not just a UI redirect.
-function requireSoloMode(): boolean {
-  return process.env.DEPLOYMENT_MODE === "solo";
-}
+// First-run set-up (PRD §4's "one-time setup wizard" onboarding row; task 0096). What it sets up is `setupKind()`'s answer: a Solo install's one
+// school and its administrator, or the first platform administrator of an installation for several schools, which offers it only while SETUP_TOKEN
+// guards it. Where there is none, the whole route is a 404, not just the page.
 
-const setupSchema = z.object({
-  schoolName: z.string().trim().min(1, "School name is required"),
+const account = {
   name: z.string().trim().min(1, "Administrator name is required"),
   email: z.string().trim().email("Valid email address is required").toLowerCase(),
   password: z.string().superRefine((value, ctx) => {
@@ -31,47 +31,39 @@ const setupSchema = z.object({
     if (problem) ctx.addIssue({ code: "custom", message: problem });
   }),
   setupToken: z.string().optional(),
-});
+};
+const schoolSchema = z.object({ schoolName: z.string().trim().min(1, "School name is required"), ...account });
+const platformSchema = z.object(account).transform((person) => ({ ...person, schoolName: null }));
+
+const unexpected = (error: unknown) => {
+  console.error("[SETUP_POST_ERROR]", error);
+  return fail("An unexpected error occurred during setup. Please try again.", 500, "INTERNAL");
+};
 
 /**
  * GET /api/v1/setup
- * Public. Returns whether the Solo instance's first-run setup is complete.
+ * Public. Returns whether this server's first-run setup is complete.
  */
 export async function GET() {
-  if (!requireSoloMode()) {
+  if (setupKind() === null) {
     return fail("Not found", 404, "NOT_FOUND");
   }
 
-  try {
-    const settings = await prisma.systemSettings.findUnique({
-      where: { id: "global" },
-    });
-
-    return ok({
-      setupComplete: !!settings?.setupComplete,
-      requiresToken: Boolean(process.env.SETUP_TOKEN),
-    });
-  } catch (err) {
-    console.error("[SETUP_STATUS_ERROR]", err);
-    // Fail open on a DB blip so a deployer isn't locked out of their own
-    // bootstrap step by a transient connection error (same call proplity's
-    // wizard makes for the equivalent case).
-    return ok({
-      setupComplete: false,
-      requiresToken: Boolean(process.env.SETUP_TOKEN),
-    });
-  }
+  // Unknown (the database did not answer) is told as "not complete", so a deployer isn't locked out of their own bootstrap step by a transient connection error.
+  return ok({ setupComplete: (await isSetupComplete()) === true, requiresToken: expectedSetupToken() !== null });
 }
 
 /**
  * POST /api/v1/setup
- * One-time bootstrap: creates the Solo instance's single Tenant and its
- * first ADMIN. Guarded by CSRF + IP rate limiting + optional SETUP_TOKEN +
- * an atomic conditional update (only one concurrent request can ever flip
- * setupComplete false -> true) + an AuditLog row in the same transaction.
+ * One-time bootstrap: the Solo instance's single Tenant and its first ADMIN, or
+ * the first platform administrator of an installation for several schools.
+ * Guarded by CSRF + IP rate limiting + SETUP_TOKEN (optional in Solo, required
+ * otherwise) + an atomic step in the database (only one concurrent request can
+ * ever complete it) + a row in the matching log in the same transaction.
  */
 export async function POST(req: NextRequest) {
-  if (!requireSoloMode()) {
+  const kind = setupKind();
+  if (kind === null) {
     return fail("Not found", 404, "NOT_FOUND");
   }
 
@@ -96,28 +88,42 @@ export async function POST(req: NextRequest) {
     return fail("The type of school is set by the server, not by this form.", 400, "VALIDATION");
   }
 
-  const parsed = setupSchema.safeParse(body);
+  const parsed = kind === "school" ? schoolSchema.safeParse(body) : platformSchema.safeParse(body);
   if (!parsed.success) {
     return fail(parsed.error.issues[0]?.message ?? "Invalid payload", 400, "VALIDATION");
   }
 
-  const { schoolName, email, password, name, setupToken } = parsed.data;
+  const { email, password, name, setupToken, schoolName } = parsed.data;
 
-  // The first administrator's password is the most valuable one on the install.
+  const expectedToken = expectedSetupToken();
+  if (expectedToken !== null && !setupTokenMatches(expectedToken, req.headers.get("x-setup-token") || setupToken || "")) {
+    return fail("Invalid or missing setup token. Check your server environment settings.", 401, "BAD_SETUP_TOKEN");
+  }
+
+  // The first administrator's password is the most valuable one on the install. (After the token: a request without it must not make this server call out.)
   if (await isBreachedPassword(password)) {
     return fail(BREACHED_MESSAGE, 400, "VALIDATION");
   }
 
-  const expectedToken = process.env.SETUP_TOKEN;
-  if (expectedToken) {
-    const providedToken = req.headers.get("x-setup-token") || setupToken || "";
-    const expectedBuf = Buffer.from(expectedToken);
-    const providedBuf = Buffer.from(providedToken);
-
-    const isValidToken = expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf);
-
-    if (!isValidToken) {
-      return fail("Invalid or missing setup token. Check your server environment settings.", 401, "BAD_SETUP_TOKEN");
+  // An installation for several schools: the account and nothing else. Its schools are made on the platform pages.
+  if (schoolName === null) {
+    try {
+      const made = await createFirstPlatformAdmin({ name, email, password });
+      if (!made.ok) return fail("Setup has already been completed.", 409, "ALREADY_COMPLETE");
+      console.log(`[FIRST_RUN_SETUP] First platform administrator created: ${email} from IP ${clientIp}`);
+      await refundAttempt(limitKey);
+      return ok(
+        {
+          message: "Platform administrator created successfully. Setup is now complete.",
+          admin: { id: made.id, name, email },
+          // The platform pages need two-step verification, which needs a key on this server: said now, while the deployer is still at the settings.
+          twoStepReady: mfaConfigured(),
+        },
+        {},
+        201,
+      );
+    } catch (error) {
+      return unexpected(error);
     }
   }
 
@@ -219,7 +225,6 @@ export async function POST(req: NextRequest) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       return fail("A record with a conflicting unique value already exists.", 409, "CONFLICT");
     }
-    console.error("[SETUP_POST_ERROR]", error);
-    return fail("An unexpected error occurred during setup. Please try again.", 500, "INTERNAL");
+    return unexpected(error);
   }
 }

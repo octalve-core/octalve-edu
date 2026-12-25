@@ -58,6 +58,8 @@ All foundational and expansion phases are 100% implemented, verified, landed on 
 
 ## 3. Database Migrations Status (100% Deployed & Synchronized)
 
+> **Since task 0050 (2026-11-11) the history is one baseline**, `20260927053552_baseline` (6.28); the lines below are the record from before it. **After it:** `20261224210000_first_platform_admin` (task 0096, 6.53), on its branch, not on any hosted database.
+
 The repository holds 32 database migrations; the first 31 are applied on the local database and on the live remote database, the 32nd is not yet applied on the live one (see below):
 
 - **Local Docker Database:** `postgresql://octalve:octalve@localhost:5433/octalve_edu` — 31 migrations applied (the 32nd on the test databases, which the suite migrates).
@@ -109,7 +111,18 @@ Staff attendance, staff leave, staff offboarding, recruitment, and performance a
 
 ## 6. Current work (2026-12-24)
 
-**In flight:** five pull requests into `dev`, merged one after the other when the maintainer approves: #164 (6.49), #165 (6.50), #166 (6.51), #167 (6.52), then the notes. The choices that wait for the maintainer are in those sections.
+**On `dev` since 2026-12-24:** #164 (6.49), #165 (6.50), #166 (6.51), #167 (6.52) and #168 (the notes), merged with the maintainer's approval; their behaviour changes are confirmed. `master` and `prod` have none of it yet.
+
+**In flight:** `claude/octalve-setup-notices-classes` (6.53, tasks 0096 to 0098), one migration.
+
+**The maintainer's answers of 2026-12-24** (they settle the choices that 6.49 to 6.52 left open):
+1. **Release** `dev` to `master` and `master` to `prod` after the merge. It waits for the maintainer's own steps: the Vercel Production Branch, two empty databases, the variables (`docs/DEPLOYMENT.md` sections 2 and 3). Each promotion pull request still needs their approval.
+2. **Roles:** a person can belong to several campuses of a school, with a role at each. To be designed (an ADR) and built before the staff and guardian parts of the port.
+3. **Families** sign in with accounts and, in addition, with access codes as in AlEemaan.
+4. **The first account** is made on a set-up page guarded by a token (task 0096).
+5. **Discount approval** is made to work, with the finance part of the port (ISS-0063).
+6. **Notices:** teachers reach the classes they teach, other staff who may publish their own campuses, administrators the school (task 0097).
+7. **Shared classes:** a teacher sees the pupils of the campuses they belong to (task 0098).
 
 ### 6.00 State on 2026-10-27 (start here; this supersedes "Start here" of 2026-10-21 below, which is kept as the record)
 
@@ -218,6 +231,20 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 **Rules this adds for new code:** a total shown on a screen is added up by the database over everything the viewer may see (`summariseInvoices`), never over the page that was loaded; the order of a paged list ends in a column that is unique; words typed into a search are escaped before they reach `contains`.
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
+
+### 6.53 The first platform administrator, whom a notice is for, and shared classes (tasks 0096, 0097 and 0098, 2026-12-24) - on `claude/octalve-setup-notices-classes`, tested, not merged
+
+Off `dev` `3c311df`. It takes ISS-0053 and ISS-0067 as the maintainer decided them, and ISS-0090 to 0094. Task files: `docs/tasks/0096-first-platform-administrator.md`, `0097-who-a-notice-is-for.md`, `0098-shared-classes-by-campus.md`.
+
+**One migration, `20261224210000_first_platform_admin`** (two functions and a trigger; no table changes): the maintainer runs it before the code is deployed. **`SETUP_TOKEN` opens `/setup`** on an installation for several schools: at least 16 characters, only while the database has no account, removed afterwards (`docs/DEPLOYMENT.md` 3.6; ADR 0016, amended).
+
+**Behaviour that changes (for the maintainer to confirm):** a teacher bound to a campus no longer sees, marks or grades the pupils other campuses have in a class of the whole school; a teacher writes notices to the classes they teach, one class each, and staff bound to a campus who may publish write to that campus; a platform administrator who belongs to no school lands on `/platform`.
+
+**Taken as read, say if it should be otherwise:** a teacher who holds the publishing permission counts as publishing staff; publishing staff bound to no campus reach the whole school; notices written before the rule keep their audience; a campus administrator still cannot name a class of the whole school in a notice.
+
+**Rules this adds for new code:** `User.isPlatformAdmin` is changed by the owner of the tables only (a trigger); a list of a class's pupils is filtered by `rollPupilsOf`, and what is saved is judged by the same filter; whom a member may address is `noticeReach`, never a check of roles on a screen; a form that edits something sends only what was changed; a link whose key holds the school's id is taken away by setting its own column to null, never with `disconnect`.
+
+**Test state:** The whole suite on the branch in three lanes: 4928 passed, 7 failed, 57 skipped. Five of the seven ran out of time while the machine was overloaded (the development inbox, the quick tools, two of the sign-in screen, the hand-over after a set-up); each passes when its file is run on its own. The other two were faults of the tests, now corrected: one expected no platform administrator in a database that earlier files had used, and one, older than this work, used a module that only another file's run had loaded. Type check clean; lint without errors. The new tests fail on the build without the change.
 
 ### 6.49 Faults found while planning the port from AlEemaan, fixed on 14 branches (tasks 0078 to 0092, 2026-12-23) - together on `claude/octalve-faults-integration`, tested, PR #164 into `dev`
 

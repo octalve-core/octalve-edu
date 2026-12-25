@@ -42,6 +42,7 @@ Until now a school had one kind of administrator (`ADMIN`) who could do everythi
 - `src/lib/auth/administer.ts`, `src/lib/auth/campus-scope.ts`
 - `src/lib/members/service.ts`, `src/lib/invitations/service.ts`, `src/lib/finance/service.ts`
 - `src/lib/platform/`, `src/app/api/v1/platform/`, `scripts/make-platform-admin.mjs`, `scripts/invite-first-admin.mjs`
+- `src/lib/setup/`, `src/app/api/v1/setup/route.ts`, `prisma/migrations/20261224210000_first_platform_admin/` (amendment of 2026-12-24)
 - `prisma/migrations/20261022090000_campus_admin_role/`, `prisma/migrations/20261022090100_campus_admin_and_platform/`, `prisma/migrations/20261023090000_tenant_stats/`, `prisma/migrations/20261023090100_first_admin_invite/`
 
 ## Amendment (2026-10-11, same day; accepted with the record on 2026-10-13): counters and the first-administrator re-invite
@@ -61,3 +62,17 @@ The numbers are coarse and may be momentarily behind a transaction in flight; th
 **Operator script** `pnpm platform-admin:invite-first-admin -- <school-code> <email> --as <platform-administrator-email>`: the same rule and the same two audit rows, run on the server with the migrator's connection for when the application cannot be used; it prints the invitation link instead of mailing it, and **requires `--as`** so the platform log always names a real platform administrator (no anonymous operator rows).
 
 **Not decided here:** audited support access (still its own ADR, design first).
+
+## Amendment (2026-12-24): the first platform administrator is made by the set-up page
+
+Decided by: the maintainer, 2026-12-24, asked how the first account of an empty installation should come to exist (the options were an operator's command or a Solo install): "we can use a setup page with a setup token in the env like that of aleemaan". Built as task 0096.
+
+The record above says the flag is "set only by an operator script". The script changes an account that exists, so an empty installation had nobody who could sign in. Now:
+
+- **`/setup` on an installation for several schools makes its first platform administrator, once.** It exists only while `SETUP_TOKEN` holds at least 16 characters; without one the page and the route are a 404, as they were. It makes the account and nothing else: schools are still made on the platform pages.
+- **It works on an empty database only.** `platform_first_admin(name, email, password hash)` (`SECURITY DEFINER`, like the other `platform_*` functions) takes the one `SystemSettings` row, refuses if a set-up is recorded **or any account exists**, and writes the person, the record and the platform's log row (`PLATFORM_ADMIN_GRANTED`, "First set-up (/setup)") together. Two requests at once make one account.
+- **The token is the application's to check**, compared as digests, before the password is looked at; a request without it writes nothing. The limit of five failed attempts from one address applies.
+- **The flag is now guarded in the database.** The trigger `user_platform_admin_guard` lets only the owner of the tables set or change `User.isPlatformAdmin`: the operator scripts and the function above. The application's own account cannot, whatever its code asks for.
+- **Unchanged:** `pnpm platform-admin:make` makes an existing account another platform administrator and is the way back if every one is lost; the platform pages still need two-step verification, which the end of the set-up says, with a warning when the server has no `MFA_ENCRYPTION_KEY`.
+
+**Enforced by** `tests/api/platform-setup.spec.ts` (over HTTP, with and without a token), `tests/integration/platform-setup.spec.ts` (the trigger and the function, as the application's account), `tests/unit/setup-kind.spec.ts`, `tests/e2e/platform-setup.spec.ts`.

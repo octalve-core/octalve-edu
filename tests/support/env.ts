@@ -174,6 +174,9 @@ export function httpsServerEnv(): Record<string, string> {
   return { ...serverEnv(HTTPS_URL), TRUST_FORWARDED_HOST: "true" };
 }
 
+/// The set-up token of the multi-tenant server (task 0096): it offers /setup while its database is empty. The misconfigured server below is the same mode with NO token, so it offers none.
+export const SAAS_SETUP_TOKEN = "test-setup-token-0123456789";
+
 /// The multi-tenant server: production-shaped, `DEPLOYMENT_MODE=saas`.
 export function saasServerEnv(): Record<string, string> {
   // The SaaS-shaped server also uses the shared Redis rate-limit store (the other servers use memory), so the store
@@ -181,6 +184,7 @@ export function saasServerEnv(): Record<string, string> {
   return {
     ...serverEnv(SAAS_URL),
     DEPLOYMENT_MODE: "saas",
+    SETUP_TOKEN: SAAS_SETUP_TOKEN,
     RATE_LIMIT_STORE: "redis",
     REDIS_URL: TEST_REDIS_URL,
     PWNED_PASSWORD_CHECK: "on",

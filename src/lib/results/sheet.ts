@@ -195,7 +195,8 @@ async function enteredByNames(tx: Tx, tenantId: string, userIds: readonly string
 /**
  * The sheet for one subject in one arm and period: the pupils on the arm's roll for the period's session, the scheme's parts (the class's own scheme, else the school's single one, else a
  * single total out of 100) and what is saved so far, with, for each draft, whether this person may send it for review and whose it is when it is not theirs (several people can enter marks on one
- * sheet: task 0091). A teacher outside the assignment gets NOT_ASSIGNED; another campus's arm, an archived arm and an unknown id are all NOT_FOUND.
+ * sheet: task 0091). A teacher outside the assignment gets NOT_ASSIGNED; another campus's arm, an archived arm and an unknown id are all NOT_FOUND. The pupils named are those
+ * `rollPupilsOf` gives the reader, the same ones `recordStudentResults` lets them save: a teacher bound to a campus has that campus's pupils of a school-wide class (task 0098).
  */
 export async function getSheet(
   tx: Tx,
@@ -244,7 +245,13 @@ export async function getSheet(
   }
 
   const enrolments = await tx.studentEnrollment.findMany({
-    where: { tenantId, sessionId: period.sessionId, classArmId: arm.id, status: EnrollmentStatus.ACTIVE, student: { archivedAt: null } },
+    where: {
+      tenantId,
+      sessionId: period.sessionId,
+      classArmId: arm.id,
+      status: EnrollmentStatus.ACTIVE,
+      student: { archivedAt: null, ...rollPupilsOf(caller.role, caller.campusId) },
+    },
     select: { student: { select: { id: true, admissionNo: true, firstName: true, lastName: true, standing: true } } },
     orderBy: [{ student: { lastName: "asc" } }, { student: { firstName: "asc" } }, { studentId: "asc" }],
   });
@@ -323,7 +330,7 @@ export interface RosterRow {
 /**
  * The pupils of an arm for a period, with how many of their results are published, for the report-cards tab. An administrator reads every arm; a teacher the arms they are assigned (a subject
  * assignment or a timetable slot, as for a roll call) and the arms of their approver scope; other staff the campus rule only. Another campus's arm is NOT_FOUND. The pupils named are
- * those `rollPupilsOf` gives the reader: on a school-wide class a campus administrator, and other staff bound to a campus, see their own campus's pupils and those of none.
+ * those `rollPupilsOf` gives the reader: on a school-wide class whoever is bound to a campus, a teacher included, sees their own campus's pupils and those of none.
  */
 export async function classRoster(
   tx: Tx,

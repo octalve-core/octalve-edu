@@ -40,7 +40,8 @@ export const PATCH = withAuth(
     }
     const audience = await announcementAudience(auth, body, "update");
     if (audience instanceof Response) return audience;
-    const editor = { userId: auth.userId, role: auth.tenant.role, campusId: auth.tenant.campusId };
+    const { role, campusId, permissions } = auth.tenant;
+    const editor = { userId: auth.userId, role, campusId, permissions };
     const result = await updateAnnouncement(auth.tenant.tenantId, id, editor, {
       ...body,
       ...(audience.campusId !== undefined ? { campusId: audience.campusId } : {}),

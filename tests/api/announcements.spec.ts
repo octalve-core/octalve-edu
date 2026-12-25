@@ -2,7 +2,16 @@ import "../support/env";
 import { test, expect } from "@playwright/test";
 import { SAAS_URL } from "../support/env";
 import { Role, AnnouncementStatus } from "@prisma/client";
-import { addMembership, createTenant, createUser, removeCreatedTenants, seedInstance, type TestTenant, type TestUser } from "../support/db";
+import {
+  addMembership,
+  createTenant,
+  createUser,
+  db,
+  removeCreatedTenants,
+  seedInstance,
+  type TestTenant,
+  type TestUser,
+} from "../support/db";
 import { api, cookieHeader, loginAs } from "../support/http";
 
 let a: TestTenant;
@@ -11,6 +20,7 @@ let adminA: TestUser;
 let teacherA: TestUser;
 let studentA: TestUser;
 let adminB: TestUser;
+let classOfA: string; // the class teacherA teaches
 
 const cookie: Record<string, string> = {};
 
@@ -35,6 +45,16 @@ test.beforeAll(async () => {
   await addMembership(studentA.id, a.id, Role.STUDENT);
   await addMembership(adminB.id, b.id, Role.ADMIN);
 
+  const group = await db.classGroup.create({ data: { tenantId: a.id, name: "JSS 1", sortOrder: 1 } });
+  classOfA = (await db.classArm.create({ data: { tenantId: a.id, classGroupId: group.id, name: "A" } })).id;
+  const subject = await db.subject.create({ data: { tenantId: a.id, name: "Civics", code: "CIVNOT" } });
+  const staff = await db.staffRecord.create({
+    data: { tenantId: a.id, userId: teacherA.id, category: "TEACHING", firstName: "Ada", lastName: "Teacher" },
+  });
+  await db.staffSubjectAssignment.create({
+    data: { tenantId: a.id, staffRecordId: staff.id, subjectId: subject.id, classArmId: classOfA },
+  });
+
   cookie.adminA = await cookieFor(adminA);
   cookie.teacherA = await cookieFor(teacherA);
   cookie.studentA = await cookieFor(studentA);
@@ -48,6 +68,7 @@ test.afterAll(async () => {
 test.describe("Announcements API & Audience Isolation", () => {
   let broadcastNoticeId: string;
   let staffOnlyNoticeId: string;
+  let classNoticeId: string;
 
   test("admin can create a school-wide broadcast notice", async () => {
     const res = await api(`/api/v1/schools/${a.code}/announcements`, {
@@ -73,7 +94,7 @@ test.describe("Announcements API & Audience Isolation", () => {
     broadcastNoticeId = res.json.data.id;
   });
 
-  test("teacher can create a targeted announcement for staff", async () => {
+  test("admin can create a targeted announcement for staff", async () => {
     const res = await api(`/api/v1/schools/${a.code}/announcements`, {
       method: "POST",
       body: {
@@ -83,12 +104,32 @@ test.describe("Announcements API & Audience Isolation", () => {
         status: AnnouncementStatus.PUBLISHED,
         isPinned: false,
       },
-      cookie: cookie.teacherA,
+      cookie: cookie.adminA,
       baseUrl: SAAS_URL,
     });
 
     expect(res.status).toBe(201);
     staffOnlyNoticeId = res.json.data.id;
+  });
+
+  // Whom a teacher may address, case by case, is tests/api/announcements-reach.spec.ts.
+  test("teacher can create an announcement for the class they teach, which it names in full", async () => {
+    const res = await api(`/api/v1/schools/${a.code}/announcements`, {
+      method: "POST",
+      body: {
+        title: "Bring your atlas",
+        body: "We start the map work on Monday.",
+        targetRoles: [Role.STUDENT, Role.PARENT],
+        classArmId: classOfA,
+        status: AnnouncementStatus.PUBLISHED,
+      },
+      cookie: cookie.teacherA,
+      baseUrl: SAAS_URL,
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.json.data).toMatchObject({ classArmId: classOfA, classArmName: "JSS 1 A", campusId: null });
+    classNoticeId = res.json.data.id;
   });
 
   test("student cannot create announcements (403)", async () => {
@@ -134,17 +175,44 @@ test.describe("Announcements API & Audience Isolation", () => {
   });
 
   test("author can update own announcement", async () => {
-    const res = await api(`/api/v1/schools/${a.code}/announcements/${staffOnlyNoticeId}`, {
-      method: "PATCH",
-      body: {
-        title: "Staff Meeting Rescheduled to 3:30PM",
-      },
-      cookie: cookie.teacherA,
+    const rename = (id: string) =>
+      api(`/api/v1/schools/${a.code}/announcements/${id}`, {
+        method: "PATCH",
+        body: { title: "Bring your atlas and a ruler" },
+        cookie: cookie.teacherA,
+        baseUrl: SAAS_URL,
+      });
+
+    const res = await rename(classNoticeId);
+    expect(res.status).toBe(200);
+    expect(res.json.data.title).toBe("Bring your atlas and a ruler");
+    expect((await rename(staffOnlyNoticeId)).status).toBe(403); // one they read but did not write
+  });
+
+  test("an edit may send the whole notice again, a campus and a class it does not have included, and may take them away", async () => {
+    const save = (id: string, body: Record<string, unknown>) =>
+      api(`/api/v1/schools/${a.code}/announcements/${id}`, { method: "PATCH", body, cookie: cookie.adminA, baseUrl: SAAS_URL });
+    const whole = { title: "Term dates", body: "See the calendar.", targetRoles: [], campusId: null, classArmId: null };
+    const made = await api(`/api/v1/schools/${a.code}/announcements`, {
+      method: "POST",
+      body: whole,
+      cookie: cookie.adminA,
       baseUrl: SAAS_URL,
     });
+    const id = made.json.data.id as string;
+    const campusId = (await db.campus.create({ data: { tenantId: a.id, name: "Annex" } })).id;
 
-    expect(res.status).toBe(200);
-    expect(res.json.data.title).toBe("Staff Meeting Rescheduled to 3:30PM");
+    for (const [change, now] of [
+      [{ title: "Term dates, put right" }, { title: "Term dates, put right", campusId: null, classArmId: null }],
+      [{ campusId }, { campusId, classArmId: null }],
+      [{ classArmId: classOfA }, { campusId: null, classArmId: classOfA }], // `whole` says no campus again
+      [{}, { campusId: null, classArmId: null }],
+    ] as const) {
+      const res = await save(id, { ...whole, ...change });
+      expect(res.status, `${JSON.stringify(change)}: ${res.text}`).toBe(200);
+      expect(res.json.data).toMatchObject(now);
+      expect(await db.announcement.findUniqueOrThrow({ where: { id } })).toMatchObject({ tenantId: a.id, ...now });
+    }
   });
 
   test("cross-tenant isolation: Tenant B admin cannot read, edit or delete Tenant A notice", async () => {

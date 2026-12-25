@@ -3,8 +3,8 @@
 //
 //   pnpm platform-admin:make -- <email>
 //
-// Makes the person with this address a PLATFORM ADMINISTRATOR (`User.isPlatformAdmin`): the way to create the first one — the setup wizard never
-// does — and the way back if every one is lost. A platform administrator lists, creates and suspends schools and changes a school's type; they
+// Makes the person with this address, who has an account already, a PLATFORM ADMINISTRATOR (`User.isPlatformAdmin`): the way to add another one, and
+// the way back if every one is lost. (The first one, on an empty installation, is made by the set-up page: task 0096.) A platform administrator lists, creates and suspends schools and changes a school's type; they
 // read NO school's data. Run it on the server, as the person who administers it, after confirming who is asking: it is deliberately NOT reachable
 // over HTTP. Idempotent. The person does not need to belong to any school. The platform pages also require two-step verification, so the script
 // says so when the person has not turned it on. Writes a row to the platform's own audit log.

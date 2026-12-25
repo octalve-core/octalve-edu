@@ -62,9 +62,9 @@ export const POST = withAuth(
     const noAccess = await armAccess(auth, id);
     if (noAccess) return noAccess;
 
-    const role = auth.tenant.role;
+    const { role, campusId } = auth.tenant;
 
-    const result = await auth.tenant.run((tx) => markArmAttendance(tx, auth.tenant.tenantId, id, auth.userId, role, input));
+    const result = await auth.tenant.run((tx) => markArmAttendance(tx, auth.tenant.tenantId, id, auth.userId, role, input, campusId));
 
     if (!result.ok) {
       return attendanceFailure(result.failure);

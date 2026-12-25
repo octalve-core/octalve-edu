@@ -1022,3 +1022,28 @@
 - [x] The totals are added up by the database over every invoice the viewer may see
 - [x] The search and the filters look through all invoices; the list is paged, and each invoice is on one page only
 - [x] Tests: the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, refused a database connection; their files pass when run on their own (55 of 55). The new tests fail on the build without the change. Type check clean; lint without errors, and no warning in a file this task changes; `format:check` lists two files this task did not change.
+
+## TASK-0096: The set-up page makes the first platform administrator
+
+[Task file](0096-first-platform-administrator.md). Built on `claude/octalve-setup-notices-classes`, off `dev`. One migration, `20261224210000_first_platform_admin`.
+
+- [x] `/setup` on an installation for several schools, once, on an empty database, with a token of at least 16 characters; a 404 without one
+- [x] Only the owner of the tables can set or change who is a platform administrator
+- [x] The deployment guide says how to make the first account
+- [x] Tests: the whole suite on the branch in three lanes: 4928 passed, 7 failed, 57 skipped. Five of the seven ran out of time while the machine was overloaded (the development inbox, the quick tools, two of the sign-in screen, the hand-over after a set-up); each passes when its file is run on its own. The other two were faults of the tests, now corrected: one expected no platform administrator in a database that earlier files had used, and one, older than this work, used a module that only another file's run had loaded. Type check clean; lint without errors.
+
+## TASK-0097: Whom a member may address a notice to
+
+[Task file](0097-who-a-notice-is-for.md). On the same branch. No migration.
+
+- [x] A teacher writes to the classes they teach, publishing staff to their campus, administrators to the school
+- [x] The form offers each member what the server takes from them; a notice names its class and roles in full
+- [x] Tests: the same run as TASK-0096
+
+## TASK-0098: A teacher sees the pupils of their campus in a class of the whole school
+
+[Task file](0098-shared-classes-by-campus.md). On the same branch. No migration.
+
+- [x] The roll, the mark sheet, the class list and the class report file name the pupils of the reader's campus and of none
+- [x] A roll is saved for those pupils only
+- [x] Tests: the same run as TASK-0096

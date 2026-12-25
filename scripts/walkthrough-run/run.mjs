@@ -204,7 +204,7 @@ async function main() {
     APP_ENV: "staging",
     DEV_TOOLS: "true",
     DEV_TOOLS_TOKEN,
-    // The wizard asks for the token only in Solo; SaaS has no /setup (a 404), so the token is harmless there.
+    // Asked for by /setup in both modes: Solo sets up the school there, SaaS its first platform administrator (task 0096).
     SETUP_TOKEN,
     EMAIL_TRANSPORT: "",
     RESEND_API_KEY: "",

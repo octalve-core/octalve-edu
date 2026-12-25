@@ -150,8 +150,8 @@ export const invoiceScope = (auth: Auth, id: string) =>
   });
 
 /// The audience a CAMPUS_ADMIN may put on an announcement: their own campus (the default on create; naming any other, or the whole school, is a 403)
-/// and, if a class arm is named, an arm of that campus. Other roles pass through unchanged — teachers keep the audience rules they had, and an ADMIN
-/// is school-wide. On `update` an omitted campus stays as it is.
+/// and, if a class arm is named, an arm of that campus. Other roles pass through unchanged: whom they may address is judged with the notice itself
+/// (`noticeReach` in lib/announcements/reach.ts). On `update` an omitted campus stays as it is.
 export async function announcementAudience(
   auth: Auth,
   input: { campusId?: string | null; classArmId?: string | null },

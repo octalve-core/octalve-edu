@@ -10,15 +10,19 @@ import { PasswordField } from "@/components/ui/PasswordField";
 import { TextField } from "@/components/ui/TextField";
 import { CheckCircleIcon } from "@/components/ui/icons";
 import { PASSWORD_MAX_BYTES, passwordByteLength } from "@/lib/auth/password-policy";
+import type { SetupKind } from "@/lib/setup/status";
 
 interface SetupWizardFormProps {
+  /// "school": a school and its administrator (a Solo install). "platform": the account that runs an installation for several schools, and no school.
+  kind: SetupKind;
   requiresToken: boolean;
   /// A production build configured for plain HTTP (see setup/page.tsx).
   insecureBaseUrl: boolean;
 }
 
-export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardFormProps) {
+export function SetupWizardForm({ kind, requiresToken, insecureBaseUrl }: SetupWizardFormProps) {
   const router = useRouter();
+  const forPlatform = kind === "platform";
 
   const [schoolName, setSchoolName] = useState("");
   const [name, setName] = useState("");
@@ -30,6 +34,7 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [createdAdminEmail, setCreatedAdminEmail] = useState<string | null>(null);
+  const [twoStepReady, setTwoStepReady] = useState(true);
 
   const errorRef = useRef<HTMLDivElement>(null);
 
@@ -42,7 +47,7 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
   // (emoji / non-Latin letters take 2-4 bytes each).
   const tooLong = passwordByteLength(password) > PASSWORD_MAX_BYTES;
   const canSubmit =
-    schoolName.trim().length > 0 &&
+    (forPlatform || schoolName.trim().length > 0) &&
     name.trim().length > 0 &&
     email.trim().length > 0 &&
     hasMinLength &&
@@ -71,7 +76,7 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
           ...(setupToken.trim() ? { "x-setup-token": setupToken.trim() } : {}),
         },
         body: JSON.stringify({
-          schoolName: schoolName.trim(),
+          ...(forPlatform ? {} : { schoolName: schoolName.trim() }),
           name: name.trim(),
           email: email.trim().toLowerCase(),
           password,
@@ -85,6 +90,7 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
         throw new Error(body?.error?.message ?? "Failed to complete setup");
       }
 
+      setTwoStepReady(body?.data?.twoStepReady !== false);
       setCreatedAdminEmail(email.trim().toLowerCase());
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "An unexpected error occurred.");
@@ -104,9 +110,27 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
           </span>
           <h1 className="mt-5 text-2xl font-bold tracking-tight text-fg">Setup complete</h1>
           <p className="mt-2 text-sm leading-relaxed text-fg-muted">
-            The administrator account for <span className="font-medium text-fg">{createdAdminEmail}</span> has been created. This setup
-            wizard is now permanently disabled.
+            The {forPlatform ? "platform administrator" : "administrator"} account for{" "}
+            <span className="font-medium text-fg">{createdAdminEmail}</span> has been created. This setup wizard is now permanently
+            disabled.
           </p>
+          {forPlatform && (
+            <div className="mt-5 space-y-4 text-left">
+              {!twoStepReady && (
+                <Alert variant="warning" title="Two-step verification isn't ready on this server">
+                  Set <code className="font-mono">MFA_ENCRYPTION_KEY</code> and deploy again: the platform pages open only to an account
+                  that has two-step verification turned on.
+                </Alert>
+              )}
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
+                <li>Sign in and turn on two-step verification under Account. The platform pages ask for it.</li>
+                <li>Open Platform and create your first school.</li>
+                <li>
+                  Remove <code className="font-mono">SETUP_TOKEN</code> from the server&apos;s settings. It has done its work.
+                </li>
+              </ol>
+            </div>
+          )}
           <Button className="mt-6 w-full" onClick={() => router.push("/login")} autoFocus>
             Continue to sign in
           </Button>
@@ -121,7 +145,9 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
         <p className="text-xs font-semibold tracking-wider text-brand-fg uppercase">First-run setup</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-fg">Initialize this instance</h1>
         <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
-          This runs once, on a fresh install. It creates your school and its first administrator account, then disables itself.
+          {forPlatform
+            ? "This runs once, on a fresh install. It creates the platform administrator, the account that creates the schools, then disables itself."
+            : "This runs once, on a fresh install. It creates your school and its first administrator account, then disables itself."}
         </p>
 
         <div className="mt-6 space-y-4 empty:mt-0">
@@ -141,17 +167,19 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
 
         {/* method="post": a native submit (no JS / before hydration) must never put the password in the URL. */}
         <form method="post" onSubmit={handleSubmit} className="mt-6 space-y-5">
-          <TextField
-            label="School name"
-            name="schoolName"
-            value={schoolName}
-            onChange={(e) => setSchoolName(e.target.value)}
-            placeholder="e.g. Bright Future Academy"
-            autoComplete="organization"
-            disabled={isSubmitting}
-            required
-            autoFocus
-          />
+          {!forPlatform && (
+            <TextField
+              label="School name"
+              name="schoolName"
+              value={schoolName}
+              onChange={(e) => setSchoolName(e.target.value)}
+              placeholder="e.g. Bright Future Academy"
+              autoComplete="organization"
+              disabled={isSubmitting}
+              required
+              autoFocus
+            />
+          )}
 
           <TextField
             label="Administrator name"
@@ -162,6 +190,7 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
             autoComplete="name"
             disabled={isSubmitting}
             required
+            autoFocus={forPlatform}
           />
 
           <TextField
@@ -170,7 +199,7 @@ export function SetupWizardForm({ requiresToken, insecureBaseUrl }: SetupWizardF
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@yourschool.com"
+            placeholder={forPlatform ? "you@example.com" : "admin@yourschool.com"}
             autoComplete="email"
             inputMode="email"
             autoCapitalize="none"

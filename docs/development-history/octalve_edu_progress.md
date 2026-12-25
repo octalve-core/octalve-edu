@@ -431,3 +431,9 @@ Record: `docs/HANDOVER.md` section 6.51 and the task file. ISS-0079, 0080, 0083 
 ## Finance totals and invoice list (2026-12-24) - task 0095, PR #167
 
 Record: `docs/HANDOVER.md` section 6.52 and the task file. ISS-0064 and ISS-0089 are fixed on `claude/octalve-finance-totals`, on top of the third batch. Whole suite: 4829 passed, 57 skipped, 3 failed for want of a database connection; those files pass when run alone.
+
+## The first platform administrator, notices and shared classes (2026-12-24) - tasks 0096 to 0098
+
+Record: `docs/HANDOVER.md` section 6.53 and the task files. The set-up page makes the first platform administrator of an empty installation (one migration, and `SETUP_TOKEN`); a notice goes no further than its author may write; a class that the whole school shares shows a teacher the pupils of their campus. Built on `claude/octalve-setup-notices-classes`. Test state: the whole suite on the branch in three lanes: 4928 passed, 7 failed, 57 skipped. Five of the seven ran out of time while the machine was overloaded (the development inbox, the quick tools, two of the sign-in screen, the hand-over after a set-up); each passes when its file is run on its own. The other two were faults of the tests, now corrected: one expected no platform administrator in a database that earlier files had used, and one, older than this work, used a module that only another file's run had loaded. Type check clean; lint without errors.
+
+**Next action:** the maintainer's steps for the release (`docs/DEPLOYMENT.md` sections 2 and 3); then the design for a role at each campus.

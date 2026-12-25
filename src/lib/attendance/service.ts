@@ -161,6 +161,7 @@ export async function markArmAttendance(
   actorUserId: string,
   actorRole: string,
   input: BulkMarkAttendanceInput,
+  actorCampusId: string | null,
 ): Promise<ServiceResult<{ count: number; summary: AttendanceCountSummary }>> {
   // 1. Boundary and authorization checks
   if (isFutureDate(input.date)) {
@@ -181,15 +182,21 @@ export async function markArmAttendance(
     return { ok: false, failure: "NOT_FOUND" };
   }
 
-  // 3. Every student must be on THIS arm's roll (the one getArmRollCall shows): their place now is in this arm, not archived, each once. Decided before the
-  // first write, so a refused request changes nothing.
+  // 3. Every student must be on THIS arm's roll as getArmRollCall shows it to this person: their place now is in this arm, not archived, one `rollPupilsOf` names
+  // to them, each once. Decided before the first write, so a refused request changes nothing.
   const open = await openSessions(tx, tenantId);
   if (!classInSession(classArm.classGroup.campusId, open)) {
     return { ok: false, failure: "SESSION_NOT_ACTIVE" };
   }
   const ids = input.records.map((record) => record.studentId);
   const onRoll = await tx.studentEnrollment.findMany({
-    where: { tenantId, classArmId, studentId: { in: ids }, student: { archivedAt: null }, ...currentPlaces(open) },
+    where: {
+      tenantId,
+      classArmId,
+      studentId: { in: ids },
+      student: { archivedAt: null, ...rollPupilsOf(actorRole, actorCampusId) },
+      ...currentPlaces(open),
+    },
     select: { studentId: true },
   });
   if (new Set(ids).size !== ids.length || new Set(onRoll.map((row) => row.studentId)).size !== ids.length) {

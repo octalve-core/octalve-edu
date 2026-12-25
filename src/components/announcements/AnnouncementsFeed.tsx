@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { Role } from "@prisma/client";
+import type { NoticeChoices } from "@/lib/announcements/reach";
 import type { AnnouncementDto } from "@/lib/announcements/service";
+import { ROLE_LABELS } from "@/lib/roles";
 import { AnnouncementComposerModal } from "./AnnouncementComposerModal";
 import { useApi } from "@/components/academics/useApi";
 
@@ -12,20 +14,20 @@ export interface AnnouncementsFeedProps {
   userId: string;
   /// The member's own campus (a campus administrator manages what belongs to it).
   campusId?: string | null;
-  campuses: { id: string; name: string }[];
+  /// Whom this member may address a notice to; null: they write none.
+  choices: NoticeChoices | null;
 }
 
-export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = null, campuses }: AnnouncementsFeedProps) {
-  const canAuthor = userRole === Role.ADMIN || userRole === Role.CAMPUS_ADMIN || userRole === Role.TEACHING_STAFF;
+export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = null, choices }: AnnouncementsFeedProps) {
+  const teachesNoClass = choices?.reach === "CLASSES" && choices.classes.length === 0;
   // Display only; the API enforces it (a campus administrator manages their own campus's announcements, whoever wrote them).
   const mayManage = (item: AnnouncementDto) =>
-    userRole === Role.ADMIN ||
-    item.authorUserId === userId ||
-    (userRole === Role.CAMPUS_ADMIN && campusId !== null && item.campusId === campusId);
+    choices !== null &&
+    (userRole === Role.ADMIN ||
+      item.authorUserId === userId ||
+      (userRole === Role.CAMPUS_ADMIN && campusId !== null && item.campusId === campusId));
 
   const { reply, loading, error, reload } = useApi(`/api/v1/schools/${schoolCode}/announcements`);
-  // The class choices of a notice are the class groups' arms (task 0064: this asked for a route that does not exist and read the wrong shape, so the choice was always empty).
-  const { reply: classesReply } = useApi(canAuthor ? `/api/v1/schools/${schoolCode}/academics/class-groups?limit=100` : null);
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingAnnouncement, setEditingAnnouncement] = useState<AnnouncementDto | null>(null);
@@ -33,17 +35,6 @@ export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = nul
   const announcements = useMemo<AnnouncementDto[]>(() => {
     return (reply?.data?.items as AnnouncementDto[] | undefined) ?? [];
   }, [reply]);
-
-  const classArms = useMemo(() => {
-    const list: { id: string; name: string }[] = [];
-    const groups = (classesReply?.data?.classGroups as { name: string; arms: { id: string; name: string }[] }[] | undefined) ?? [];
-    for (const group of groups) {
-      for (const arm of group.arms || []) {
-        list.push({ id: arm.id, name: `${group.name} ${arm.name}` });
-      }
-    }
-    return list;
-  }, [classesReply]);
 
   const handleEdit = (item: AnnouncementDto) => {
     const canEdit = mayManage(item);
@@ -67,7 +58,8 @@ export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = nul
           <p className="mt-0.5 text-xs text-fg-muted">Important updates, events, and bulletins from school administration.</p>
         </div>
 
-        {canAuthor && (
+        {teachesNoClass && <p className="text-xs text-fg-muted">You can post notices once you are assigned a class.</p>}
+        {choices && !teachesNoClass && (
           <button
             type="button"
             onClick={handleCreate}
@@ -114,11 +106,13 @@ export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = nul
                     {isDraft && <span className="rounded-full bg-warn-bg px-2.5 py-0.5 text-[10px] font-semibold text-warn-fg">Draft</span>}
 
                     {item.targetRoles.length === 0 ? (
-                      <span className="rounded-full bg-field px-2.5 py-0.5 text-[10px] font-medium text-fg-muted">School-wide</span>
+                      <span className="rounded-full bg-field px-2.5 py-0.5 text-[10px] font-medium text-fg-muted">
+                        {item.campusId || item.classArmId ? "Everyone" : "School-wide"}
+                      </span>
                     ) : (
                       item.targetRoles.map((r) => (
                         <span key={r} className="rounded-full bg-field px-2 py-0.5 text-[10px] font-medium text-fg-muted">
-                          {r}
+                          {ROLE_LABELS[r]}
                         </span>
                       ))
                     )}
@@ -182,7 +176,7 @@ export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = nul
       )}
 
       {/* Drawn only while it is open and keyed by the notice it edits: the form takes its starting values when it is drawn (task 0064). */}
-      {canAuthor && composerOpen && (
+      {choices && composerOpen && (
         <AnnouncementComposerModal
           key={editingAnnouncement?.id ?? "new"}
           schoolCode={schoolCode}
@@ -190,9 +184,7 @@ export function AnnouncementsFeed({ schoolCode, userRole, userId, campusId = nul
           onClose={() => setComposerOpen(false)}
           onSaved={() => reload()}
           initialAnnouncement={editingAnnouncement}
-          campuses={campuses}
-          campusRequired={userRole === Role.CAMPUS_ADMIN}
-          classArms={classArms}
+          choices={choices}
         />
       )}
     </section>

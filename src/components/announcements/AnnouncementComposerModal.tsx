@@ -2,6 +2,8 @@
 
 import { useId, useState } from "react";
 import { Role, AnnouncementStatus } from "@prisma/client";
+import type { NoticeChoices } from "@/lib/announcements/reach";
+import { sameRoles } from "@/lib/announcements/rules";
 import type { AnnouncementDto } from "@/lib/announcements/service";
 import { Dialog } from "@/components/ui/Dialog";
 
@@ -11,10 +13,8 @@ export interface AnnouncementComposerModalProps {
   onClose: () => void;
   onSaved: () => void;
   initialAnnouncement?: AnnouncementDto | null;
-  campuses: { id: string; name: string }[];
-  /// A campus administrator's announcements always belong to their campus: no "All Campuses" choice.
-  campusRequired?: boolean;
-  classArms: { id: string; name: string }[];
+  /// Whom this member may address a notice to: a campus administrator's always belong to their campus (no "All Campuses" choice), a teacher's to a class they teach.
+  choices: NoticeChoices;
 }
 
 const TARGETABLE_ROLES: { role: Role; label: string }[] = [
@@ -24,6 +24,14 @@ const TARGETABLE_ROLES: { role: Role; label: string }[] = [
   { role: Role.NON_TEACHING_STAFF, label: "Non-teaching Staff" },
   { role: Role.ADMIN, label: "Administrators" },
 ];
+/// The roles that belong to a class; a notice to one reaches nobody else.
+const CLASS_ROLES: Role[] = [Role.STUDENT, Role.PARENT, Role.TEACHING_STAFF];
+/// What no role chosen means.
+const EVERYONE: Record<NoticeChoices["reach"], string> = {
+  SCHOOL: "School-wide Broadcast",
+  CAMPUS: "Everyone at the Campus",
+  CLASSES: "Everyone in the Class",
+};
 
 export function AnnouncementComposerModal({
   schoolCode,
@@ -31,16 +39,24 @@ export function AnnouncementComposerModal({
   onClose,
   onSaved,
   initialAnnouncement,
-  campuses,
-  campusRequired = false,
-  classArms,
+  choices,
 }: AnnouncementComposerModalProps) {
   const uid = useId();
+  const { reach, campuses, classes } = choices;
+  const toClasses = reach === "CLASSES";
+  const before = initialAnnouncement ?? null;
+  // A notice being edited may be addressed to more than this member can choose now, or to a class archived since. Its own campus and class stay on offer, as they are.
+  const campusKept = before !== null && (before.campusId === null ? reach === "CAMPUS" : !campuses.some((c) => c.id === before.campusId));
+  const classKept = before !== null && (before.classArmId === null ? toClasses : !classes.some((c) => c.id === before.classArmId));
+  const roles = TARGETABLE_ROLES.filter(({ role }) => !toClasses || CLASS_ROLES.includes(role) || before?.targetRoles.includes(role));
+
   const [title, setTitle] = useState(initialAnnouncement?.title ?? "");
   const [body, setBody] = useState(initialAnnouncement?.body ?? "");
   const [targetRoles, setTargetRoles] = useState<Role[]>(initialAnnouncement?.targetRoles ?? []);
-  const [campusId, setCampusId] = useState<string>(initialAnnouncement?.campusId ?? (campusRequired ? (campuses[0]?.id ?? "") : ""));
-  const [classArmId, setClassArmId] = useState<string>(initialAnnouncement?.classArmId ?? "");
+  const [campusId, setCampusId] = useState<string>(before ? (before.campusId ?? "") : reach === "CAMPUS" ? (campuses[0]?.id ?? "") : "");
+  const [classArmId, setClassArmId] = useState<string>(
+    before ? (before.classArmId ?? "") : toClasses && classes.length === 1 ? classes[0].id : "",
+  );
   const [status, setStatus] = useState<AnnouncementStatus>(initialAnnouncement?.status ?? AnnouncementStatus.PUBLISHED);
   const [isPinned, setIsPinned] = useState<boolean>(initialAnnouncement?.isPinned ?? false);
   const [expiresAt, setExpiresAt] = useState<string>(initialAnnouncement?.expiresAt ? initialAnnouncement.expiresAt.slice(0, 10) : "");
@@ -65,12 +81,19 @@ export function AnnouncementComposerModal({
     setSaving(true);
     setError(null);
 
+    // Of an audience that is already there only what was changed is sent: the server judges a notice's audience when it changes. A teacher's notice has the campus of its class.
+    const audience = before
+      ? {
+          ...(sameRoles(targetRoles, before.targetRoles) ? {} : { targetRoles }),
+          ...(campusId === (before.campusId ?? "") ? {} : { campusId: campusId || null }),
+          ...(classArmId === (before.classArmId ?? "") ? {} : { classArmId: classArmId || null }),
+        }
+      : { targetRoles, classArmId: classArmId || null, ...(toClasses ? {} : { campusId: campusId || null }) };
+
     const payload = {
       title: title.trim(),
       body: body.trim(),
-      targetRoles,
-      campusId: campusId || null,
-      classArmId: classArmId || null,
+      ...audience,
       status,
       isPinned,
       expiresAt: expiresAt || null, // the day itself: the server keeps the notice until that day ends
@@ -124,7 +147,11 @@ export function AnnouncementComposerModal({
   };
 
   return (
-    <Dialog open={isOpen} onClose={onClose} title={initialAnnouncement ? "Edit Announcement" : "Create Broadcast Notice"}>
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title={before ? "Edit Announcement" : toClasses ? "Create Class Notice" : "Create Broadcast Notice"}
+    >
       {error && <div className="mt-4 rounded-xl border border-danger-line bg-danger-bg p-3 text-sm text-danger-text">{error}</div>}
 
       <form onSubmit={handleSave} className="mt-4 space-y-4">
@@ -161,10 +188,10 @@ export function AnnouncementComposerModal({
 
         <div>
           <p id={`${uid}-roles`} className="block text-xs font-medium text-fg-muted mb-1.5">
-            Target Audience Roles (Empty = School-wide Broadcast)
+            Target Audience Roles (Empty = {EVERYONE[reach]})
           </p>
           <div role="group" aria-labelledby={`${uid}-roles`} className="flex flex-wrap gap-2">
-            {TARGETABLE_ROLES.map(({ role, label }) => {
+            {roles.map(({ role, label }) => {
               const checked = targetRoles.includes(role);
               return (
                 <button
@@ -183,38 +210,48 @@ export function AnnouncementComposerModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label htmlFor={`${uid}-campus`} className="block text-xs font-medium text-fg-muted">
-              Campus{campusRequired ? "" : " (Optional)"}
-            </label>
-            <select
-              id={`${uid}-campus`}
-              value={campusId}
-              onChange={(e) => setCampusId(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
-            >
-              {!campusRequired && <option value="">All Campuses</option>}
-              {campuses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className={toClasses ? "" : "grid grid-cols-2 gap-3"}>
+          {!toClasses && (
+            <div>
+              <label htmlFor={`${uid}-campus`} className="block text-xs font-medium text-fg-muted">
+                Campus{reach === "CAMPUS" ? "" : " (Optional)"}
+              </label>
+              <select
+                id={`${uid}-campus`}
+                value={campusId}
+                onChange={(e) => setCampusId(e.target.value)}
+                className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
+              >
+                {campusKept && <option value={before?.campusId ?? ""}>{before?.campusName ?? "All Campuses"} (as it is now)</option>}
+                {reach === "SCHOOL" && <option value="">All Campuses</option>}
+                {campuses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label htmlFor={`${uid}-arm`} className="block text-xs font-medium text-fg-muted">
-              Class Arm (Optional)
+              {toClasses ? "Class" : "Class Arm (Optional)"}
             </label>
             <select
               id={`${uid}-arm`}
               value={classArmId}
               onChange={(e) => setClassArmId(e.target.value)}
+              required={toClasses && !classKept}
               className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
             >
-              <option value="">All Class Arms</option>
-              {classArms.map((arm) => (
+              {classKept && <option value={before?.classArmId ?? ""}>{before?.classArmName ?? "No single class"} (as it is now)</option>}
+              {!toClasses && <option value="">All Class Arms</option>}
+              {toClasses && !classKept && (
+                <option value="" disabled>
+                  Choose a class
+                </option>
+              )}
+              {classes.map((arm) => (
                 <option key={arm.id} value={arm.id}>
                   {arm.name}
                 </option>
@@ -294,7 +331,7 @@ export function AnnouncementComposerModal({
               disabled={saving || deleting}
               className="rounded-xl bg-brand-strong px-4 py-2 text-xs font-medium text-white hover:bg-brand-strong-hover disabled:opacity-50"
             >
-              {saving ? "Saving..." : initialAnnouncement ? "Update Notice" : "Broadcast Notice"}
+              {saving ? "Saving..." : before ? "Update Notice" : toClasses ? "Post to Class" : "Broadcast Notice"}
             </button>
           </div>
         </div>
