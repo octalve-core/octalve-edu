@@ -1100,3 +1100,11 @@
 
 - [x] The lists of people count a role at a campus
 - [x] Tests: On top of all four steps: unit and database tests, all 2221; web request tests, 2258 in one run, and the 7 that failed there with the 37 behind them pass when their files are run again; browser tests, 905 passed and 58 skipped, and the 3 that failed pass when run alone. Every failure was in a test or came from the machine: six in the second-campus run gave the people being managed two campuses, one test had no academic session, one dated an entry yesterday and counted this month's, the rest ran out of database connections, read a button while it was changing colour, or (the Users page, once) failed under load and passed six times alone. Type check and production build clean, lint without errors; the format check flags two files that are as on dev. The 8 request tests of this step fail on step 3's code.
+
+## TASK-0100: Checks on GitHub
+
+[Task file](0100-checks-on-github.md). Built on `claude/octalve-github-checks`. No migration.
+
+- [x] Types, lint, build and quick tests on every pull request; the whole suite started by hand
+- [x] Rehearsed on a computer in a fresh clone with no `.env`: 2219 unit and integration tests passed
+- [ ] First run on GitHub

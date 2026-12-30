@@ -66,6 +66,12 @@ several runs of the same source can go at the same time — what is tested, and 
 - Before a PR, `pnpm test` (one lane, `pnpm build` first) remains the reference; `test:lanes` is for the inner loop and for long runs. If a result ever differs between the two, the one-lane
   run is right and the difference is a bug in test isolation — fix that.
 
+## On GitHub
+
+- **`.github/workflows/ci.yml`** runs on every pull request into `dev`, `master` and `prod`, and on every merge into them: types, lint, Prettier on the changed files, the production build, and the `unit` and `integration` projects (the integration tests also compare the Prisma schema with the migrations).
+- **`.github/workflows/full-suite.yml`** runs every project in thirteen parts, each with its own database and Redis. It is started by hand, on any branch: `gh workflow run full-suite.yml --ref <branch>`, or Actions, "Whole test suite", "Run workflow". The browser tests have most of the parts, because they take most of the time.
+- Neither reads a secret: the databases are throwaway containers, and the tests bring their own settings (`tests/support/env.ts`). There is no `.env` there, so a test that needs a value only a developer's `.env` holds fails.
+
 ## Layout — what each project proves
 
 | Project | Folder | Runs against | Proves |
