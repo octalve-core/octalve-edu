@@ -1047,3 +1047,28 @@
 - [x] The roll, the mark sheet, the class list and the class report file name the pupils of the reader's campus and of none
 - [x] A roll is saved for those pupils only
 - [x] Tests: the same run as TASK-0096
+
+## TASK-0099: Transcripts in the support area for results, a practice summary of finished sessions
+
+[Task file](0099-transcripts-and-practice-summary.md). Built on `claude/octalve-transcripts-and-practice`, on top of PR #169. No migration.
+
+- [x] A support view reads a transcript with the area for results
+- [x] The guardian's practice summary counts the finished sessions, and the screen says so
+- [x] Tests: 378 API tests and the screens of every part the branch touches (section 6.54 of the handover)
+
+## TASK-0105: The order of a release, the tables that are only added to, and wrong codes
+
+[Task file](0105-release-order-and-append-only-rights.md). On the same branch. One migration, `20261224220000_append_only_privileges`.
+
+- [x] The deployment guide works as written on an empty database
+- [x] The application's role can only add to the thirteen tables that record what happened
+- [x] Five wrong codes for a sensitive change and the person waits
+- [x] Tests: the same runs as TASK-0099, and a rehearsal of the guide
+- [ ] The whole application under a database owner that is not a superuser
+
+## TASK-0106: What is done for a whole school at once takes a fixed number of steps
+
+[Task file](0106-whole-school-actions-in-a-fixed-number-of-steps.md). On the same branch. No migration.
+
+- [x] Import, billing, publishing, a program's bill run and certificates, and every kind of message to many
+- [x] Tests: the same runs as TASK-0099, and one that counts the statements

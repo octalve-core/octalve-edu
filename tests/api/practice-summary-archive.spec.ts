@@ -110,6 +110,44 @@ test("the guardian's summary does not change when an attempt is restored either"
   expect(summary).toMatchObject({ totalAttempted: 4, totalCorrect: 1 });
 });
 
+test("the guardian's summary leaves a session out until the pupil has finished it", async () => {
+  const { bankItemId } = await db.practiceAttempt.findUniqueOrThrow({ where: { id: attemptIds[0]! } });
+  const session = await db.practiceSession.create({
+    data: {
+      tenantId: school.id,
+      campusId: school.campuses[0]!.id,
+      studentId: pupilN.student.id,
+      subjectLabel: "Mathematics",
+      subjectKey: "mathematics",
+      topic: "Decimals",
+      size: 2,
+      itemIds: [bankItemId],
+      feedbackMode: "EACH",
+    },
+  });
+  await db.practiceAttempt.create({
+    data: {
+      tenantId: school.id,
+      sessionId: session.id,
+      studentId: pupilN.student.id,
+      bankItemId,
+      version: 1,
+      answer: "a",
+      correct: true,
+    },
+  });
+  const summary = async () => (await history(guardian.cookie)).json.data.summary;
+
+  try {
+    expect(await summary()).toMatchObject({ totalSessions: 1, totalAttempted: 4, totalCorrect: 1 });
+    const done = await api(`${base}/portal/practice/sessions/${session.id}/finish`, { method: "POST", cookie: pupilN.cookie, body: {} });
+    expect(done.status, done.text).toBe(200);
+    expect(await summary()).toMatchObject({ totalSessions: 2, totalAttempted: 5, totalCorrect: 2 });
+  } finally {
+    await db.practiceSession.delete({ where: { id: session.id } });
+  }
+});
+
 test("a session that shows its answers at the end sends none of them until it is finished", async () => {
   const { bankItemId } = await db.practiceAttempt.findUniqueOrThrow({ where: { id: attemptIds[0]! } });
   const session = await db.practiceSession.create({

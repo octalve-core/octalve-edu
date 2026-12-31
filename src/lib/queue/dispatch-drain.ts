@@ -135,7 +135,7 @@ async function readDue(tenantId: string, take: number, now: Date, policy: DuePol
   const candidates = await forTenant(trustedTenantId(tenantId)).transaction((tx) =>
     tx.notificationDispatch.findMany({
       where: candidatesWhere(tenantId, now, policy),
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }], // messages queued together share their time
       take: take * 3 + 1,
     }),
   );

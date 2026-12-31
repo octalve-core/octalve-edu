@@ -5,7 +5,7 @@ import { asDate, today } from "@/lib/standing/common";
 import { canManage, type ProgramViewer } from "./access";
 import { completionResults } from "./assessment-service";
 import { meetsRule, type CompletionRule } from "./assessment-rules";
-import { change, done, reading, refuse, writeAudit, type Result } from "./common";
+import { change, done, reading, refuse, writeAudit, writeAudits, type Result } from "./common";
 import {
   MAX_ISSUE_BATCH,
   MIN_REASON_LENGTH,
@@ -17,7 +17,7 @@ import {
   programCompletable,
   type Signatory,
 } from "./completion-rules";
-import { nextNumber, owingByPerson } from "./fees-service";
+import { nextNumbers, owingByPerson } from "./fees-service";
 import type { PlaceState } from "./people-rules";
 import { rollPeople, type RollPerson } from "./people-service";
 import { groupPath, toIsoDate } from "./rules";
@@ -351,14 +351,11 @@ export async function completeProgram(
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // Certificates
 
-async function nextSerial(tx: Tx, tenantId: string, year: number): Promise<string> {
-  return certificateSerial(year, await nextNumber(tx, tenantId, "certificate", year));
-}
-
 export type IssueResult = { issued: number; skipped: { participantId: string; name: string; reason: string }[] };
 
 /// Issues certificates for completed places, one or all in one step: a person who already has one in force is skipped (so doing it twice makes nothing new). The wording, the name and the
 /// signatories are copied onto the certificate as they are now. A person who owes fees is skipped when the program says "no certificate while fees are owed". Each is audited.
+/// They are saved together, so a full batch takes as many statements as one certificate (task 0106).
 export async function issueCertificates(
   auth: TenantAuthContext,
   programId: string,
@@ -393,7 +390,7 @@ export async function issueCertificates(
       const skipped: IssueResult["skipped"] = [];
       const year = new Date().getUTCFullYear();
       const issuedOn = today();
-      let issued = 0;
+      const due: typeof people = [];
       const wantedSet = wanted ? new Set(wanted) : null;
       if (wantedSet)
         for (const id of wantedSet)
@@ -404,7 +401,7 @@ export async function issueCertificates(
           skipped.push({ participantId: person.id, name: person.name, reason: "Still owes fees." });
           continue;
         }
-        if (issued >= MAX_ISSUE_BATCH) {
+        if (due.length >= MAX_ISSUE_BATCH) {
           skipped.push({
             participantId: person.id,
             name: person.name,
@@ -412,48 +409,59 @@ export async function issueCertificates(
           });
           continue;
         }
-        const completedOn = person.endedOn ? toIsoDate(person.endedOn) : issuedOn;
-        const previous = await tx.programCertificate.findFirst({
-          where: { tenantId, programId, participantId: person.id, status: "REVOKED" },
-          orderBy: { createdAt: "desc" },
-          select: { id: true },
-        });
-        const text = fillWording(program.certBody, {
-          name: person.name,
-          program: program.name,
-          from: longDate(toIsoDate(person.joinedOn)),
-          to: longDate(completedOn),
-          school,
-        });
-        const created = await tx.programCertificate.create({
-          data: {
-            tenantId,
-            programId,
-            participantId: person.id,
-            serialNo: await nextSerial(tx, tenantId, year),
-            issuedOn: asDate(issuedOn),
-            completedOn: asDate(completedOn),
-            title: fillWording(program.certTitle, { name: person.name, program: program.name, from: "", to: "", school }),
-            bodyText: text,
-            personName: person.name,
-            programName: program.name,
-            schoolName: school,
-            signatories: signatories as unknown as Prisma.InputJsonValue,
-            replacesId: previous?.id ?? null,
-            issuedByUserId: actorUserId,
-          },
-        });
-        await writeAudit(tx, tenantId, {
-          programId,
-          actorUserId,
-          action: "CERTIFICATE_ISSUED",
-          targetType: "Certificate",
-          targetId: created.id,
-          after: { serialNo: created.serialNo, participantId: person.id },
-        });
-        issued += 1;
+        due.push(person);
       }
-      return done({ issued, skipped });
+      if (due.length > 0) {
+        // A new certificate names the one it replaces: the last that was withdrawn from the person.
+        const withdrawn = await tx.programCertificate.findMany({
+          where: { tenantId, programId, status: "REVOKED" },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, participantId: true },
+        });
+        const replaces = new Map(withdrawn.map((certificate) => [certificate.participantId, certificate.id]));
+        const serials = await nextNumbers(tx, tenantId, "certificate", year, due.length);
+        const created = await tx.programCertificate.createManyAndReturn({
+          data: due.map((person, i) => {
+            const completedOn = person.endedOn ? toIsoDate(person.endedOn) : issuedOn;
+            return {
+              tenantId,
+              programId,
+              participantId: person.id,
+              serialNo: certificateSerial(year, serials[i]),
+              issuedOn: asDate(issuedOn),
+              completedOn: asDate(completedOn),
+              title: fillWording(program.certTitle, { name: person.name, program: program.name, from: "", to: "", school }),
+              bodyText: fillWording(program.certBody, {
+                name: person.name,
+                program: program.name,
+                from: longDate(toIsoDate(person.joinedOn)),
+                to: longDate(completedOn),
+                school,
+              }),
+              personName: person.name,
+              programName: program.name,
+              schoolName: school,
+              signatories: signatories as unknown as Prisma.InputJsonValue,
+              replacesId: replaces.get(person.id) ?? null,
+              issuedByUserId: actorUserId,
+            };
+          }),
+          select: { id: true, serialNo: true, participantId: true },
+        });
+        await writeAudits(
+          tx,
+          tenantId,
+          created.map(({ id, serialNo, participantId }) => ({
+            programId,
+            actorUserId,
+            action: "CERTIFICATE_ISSUED",
+            targetType: "Certificate",
+            targetId: id,
+            after: { serialNo, participantId },
+          })),
+        );
+      }
+      return done({ issued: due.length, skipped });
     },
     { allowArchived: true },
   );

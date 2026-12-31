@@ -289,7 +289,7 @@ export const findDuplicate = (tx: Tx, tenantId: string, fields: CleanFields, exc
   });
 
 /// The year a generated number carries (decision P3): the start year of the campus's current session, else the calendar year.
-async function admissionYear(tx: Tx, tenantId: string, campusId: string | null, now: Date): Promise<number> {
+export async function admissionYear(tx: Tx, tenantId: string, campusId: string | null, now: Date): Promise<number> {
   const sessions = await tx.academicSession.findMany({
     where: { tenantId, archivedAt: null, status: "ACTIVE" },
     select: { id: true, campusId: true, status: true, closeAt: true, startDate: true },
@@ -302,23 +302,78 @@ async function admissionYear(tx: Tx, tenantId: string, campusId: string | null, 
   return current ? current.startDate.getUTCFullYear() : now.getUTCFullYear();
 }
 
-/// Takes the next number(s) from the school's counter until one is free, or gives up after `ADMISSION_RETRY_LIMIT` (decision P3). The counter row's lock
-/// serialises concurrent creates; the increment is in the caller's transaction, so a failed insert leaves no gap. Returns null when exhausted.
-export async function generateAdmissionNo(tx: Tx, tenantId: string, year: number): Promise<string | null> {
-  for (let attempt = 0; attempt < ADMISSION_RETRY_LIMIT; attempt++) {
-    const rows = await tx.$queryRaw<{ seq: number }[]>`
-      INSERT INTO "AdmissionCounter" ("tenantId", "year", "next") VALUES (${tenantId}, ${year}::int, 2)
-      ON CONFLICT ("tenantId", "year") DO UPDATE SET "next" = "AdmissionCounter"."next" + 1
-      RETURNING ("next" - 1)::int AS seq`;
-    const candidate = formatAdmissionNo(year, rows[0].seq);
-    if (!(await admissionTaken(tx, tenantId, candidate))) return candidate;
-  }
-  return null;
+/// Which of these admission numbers the school has given out, whoever holds them (archived students keep theirs). Lower case, as the unique index compares them.
+async function takenAdmissionNos(tx: Tx, tenantId: string, admissionNos: string[]): Promise<Set<string>> {
+  const rows = await tx.$queryRaw<{ no: string }[]>`
+    SELECT lower("admissionNo") AS no FROM "StudentRecord"
+    WHERE "tenantId" = ${tenantId} AND lower("admissionNo") = ANY(${admissionNos.map((no) => no.toLowerCase())}::text[])`;
+  return new Set(rows.map((row) => row.no));
 }
 
-/// Creates one student INSIDE the caller's transaction (the import calls this per row, under one lock). Assumes `lockStudents` is held and the caller
-/// is wrapped in `rollingBack` (running out of admission numbers is refused by throwing, after the counter has moved).
-export async function insertStudent(
+export type RegisterRow = { firstName: string; lastName: string; dateOfBirth: string; admissionNo: string };
+
+/// What the register holds about the people of a file, in two statements: `holders`, whoever has one of these admission numbers (archived students keep theirs), and `sameBirthday`, the
+/// live students born on one of these days, among whom a duplicate (`duplicateKey`, decision P4) is looked for.
+export async function registerFor(
+  tx: Tx,
+  tenantId: string,
+  admissionNos: string[],
+  birthDates: string[],
+): Promise<{ holders: RegisterRow[]; sameBirthday: RegisterRow[] }> {
+  const view = (row: { firstName: string; lastName: string; dateOfBirth: Date; admissionNo: string }): RegisterRow => ({
+    ...row,
+    dateOfBirth: toIsoDate(row.dateOfBirth),
+  });
+  const holders = await tx.$queryRaw<{ firstName: string; lastName: string; dateOfBirth: Date; admissionNo: string }[]>`
+    SELECT "firstName", "lastName", "dateOfBirth", "admissionNo" FROM "StudentRecord"
+    WHERE "tenantId" = ${tenantId} AND lower("admissionNo") = ANY(${admissionNos.map((no) => no.toLowerCase())}::text[])`;
+  const sameBirthday = await tx.studentRecord.findMany({
+    where: { tenantId, archivedAt: null, dateOfBirth: { in: [...new Set(birthDates)].map(fromIsoDate) } },
+    select: { firstName: true, lastName: true, dateOfBirth: true, admissionNo: true },
+  });
+  return { holders: holders.map(view), sameBirthday: sameBirthday.map(view) };
+}
+
+/// Takes the next `need` free numbers of a year from the school's counter, in order, passing over those already given out and those in `reserved` (lower case), or gives up after
+/// `ADMISSION_RETRY_LIMIT` of them in a row (decision P3). The counter row's lock serialises concurrent creates; the increment is in the caller's transaction, so a failed insert leaves no gap.
+/// Returns null when exhausted.
+export async function generateAdmissionNos(
+  tx: Tx,
+  tenantId: string,
+  year: number,
+  need: number,
+  reserved: ReadonlySet<string> = new Set(),
+): Promise<string[] | null> {
+  const free: string[] = [];
+  let passedOver = 0;
+  while (free.length < need) {
+    const block = need - free.length;
+    const rows = await tx.$queryRaw<{ first: number }[]>`
+      INSERT INTO "AdmissionCounter" ("tenantId", "year", "next") VALUES (${tenantId}, ${year}::int, ${block}::int + 1)
+      ON CONFLICT ("tenantId", "year") DO UPDATE SET "next" = "AdmissionCounter"."next" + ${block}::int
+      RETURNING ("next" - ${block}::int)::int AS first`;
+    const candidates = Array.from({ length: block }, (_, i) => formatAdmissionNo(year, rows[0].first + i));
+    const taken = await takenAdmissionNos(tx, tenantId, candidates);
+    for (const candidate of candidates) {
+      if (!taken.has(candidate) && !reserved.has(candidate)) {
+        free.push(candidate);
+        passedOver = 0;
+      } else if (++passedOver >= ADMISSION_RETRY_LIMIT) {
+        return null;
+      }
+    }
+  }
+  return free;
+}
+
+/// The next free number, or null when exhausted.
+export async function generateAdmissionNo(tx: Tx, tenantId: string, year: number): Promise<string | null> {
+  return (await generateAdmissionNos(tx, tenantId, year, 1))?.[0] ?? null;
+}
+
+/// Creates one student INSIDE the caller's transaction. Assumes `lockStudents` is held and the caller is wrapped in `rollingBack` (running out of admission
+/// numbers is refused by throwing, after the counter has moved). An import saves many at once and has its own step for it (import.ts).
+async function insertStudent(
   tx: Tx,
   tenantId: string,
   actorUserId: string,
@@ -577,11 +632,23 @@ async function armForEnrolment(tx: Tx, tenant: TenantCtx, studentCampusId: strin
   return { ok: true as const, arm };
 }
 
+/// Whether a student of this campus may be given a place in this session and arm: the rule of every enrolment, one at a time or a whole file of them.
+export async function placeFor(
+  tx: Tx,
+  tenant: TenantCtx,
+  studentCampusId: string | null,
+  input: { sessionId: string; classArmId: string },
+  now: Date,
+) {
+  const session = await sessionForEnrolment(tx, tenant, studentCampusId, input.sessionId, now);
+  return session.ok ? armForEnrolment(tx, tenant, studentCampusId, input.classArmId) : session;
+}
+
 const enrolmentRow = (tx: Tx, id: string) => tx.studentEnrollment.findUniqueOrThrow({ where: { id }, include: ENROLMENT_INCLUDE });
 
-/// Enrols a student INSIDE the caller's transaction (the CSV import calls this per row). Assumes the student was read through the caller's visibility and is
+/// Enrols a student INSIDE the caller's transaction. Assumes the student was read through the caller's visibility and is
 /// live. Same rules as `enrolStudent`; callers wrap in `rollingBack` (a lost race is refused by throwing).
-export async function enrolWithin(
+async function enrolWithin(
   tx: Tx,
   tenant: TenantCtx,
   actorUserId: string,
@@ -591,9 +658,7 @@ export async function enrolWithin(
 ): Promise<PeopleResult<{ enrolment: EnrolmentView; reenrolled: boolean }>> {
   const { tenantId } = tenant;
   const studentId = student.id;
-  const session = await sessionForEnrolment(tx, tenant, student.campusId, input.sessionId, now);
-  if (!session.ok) return session;
-  const arm = await armForEnrolment(tx, tenant, student.campusId, input.classArmId);
+  const arm = await placeFor(tx, tenant, student.campusId, input, now);
   if (!arm.ok) return arm;
   await lockStudent(tx, tenantId, studentId);
   // An expelled pupil is not placed again by enrolling them: the way back is Reinstate, under Standing (task 0028).

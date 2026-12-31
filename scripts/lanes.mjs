@@ -262,13 +262,14 @@ async function testCommand(args) {
   }
   // Extra Playwright arguments (a project, a file filter) narrow what is scheduled: they are applied to every invocation, so the
   // schedule only needs the groups they leave in.
+  const onlyFiles = passthrough.filter((a) => !a.startsWith("-"));
   const groups =
     lanes === 1
       ? []
       : listGroups().filter(
           (g) =>
             (passthrough.filter((a) => a.startsWith("--project=")).length === 0 || passthrough.includes(`--project=${g.project}`)) &&
-            passthrough.filter((a) => !a.startsWith("-")).every((f) => g.file.includes(f) || f.includes(g.file)),
+            (onlyFiles.length === 0 || onlyFiles.some((f) => g.file.includes(f) || f.includes(g.file))), // several filters: a file that fits any of them, as Playwright takes them
         );
   const plan = lanes === 1 ? [{ seconds: 0, groups: [] }] : schedule(groups, loadTimings(), lanes);
   console.log(

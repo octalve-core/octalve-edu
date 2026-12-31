@@ -139,6 +139,27 @@ test.describe("inside the view", () => {
     expect(await db.academicSession.count({ where: { tenantId: school.id, label: "X" } })).toBe(0);
   });
 
+  for (const [area, status] of [
+    ["results", 200],
+    ["academics", 403],
+  ] as const) {
+    test(`a pupil's transcript is read with the area for results: ${status} with "${area}"`, async () => {
+      const pupil = await db.studentRecord.create({
+        data: {
+          tenantId: school.id,
+          campusId: school.campuses[0].id,
+          firstName: "Ada",
+          lastName: "Transcript",
+          dateOfBirth: new Date("2005-05-05"),
+          admissionNo: `SUP/${area}`,
+        },
+      });
+      await grant([area]);
+      expect((await open()).status).toBe(200);
+      expect((await api(`${base()}/higher-ed/transcript/${pupil.id}`, as("platform"))).status).toBe(status);
+    });
+  }
+
   test("every request that is allowed is written to the school's log and the platform's", async () => {
     await grant(["academics"]);
     await open();

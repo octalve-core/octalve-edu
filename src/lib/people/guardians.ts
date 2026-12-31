@@ -259,9 +259,9 @@ export async function addGuardian(
   );
 }
 
-/// Links a guardian INSIDE the caller's transaction (the CSV import calls this per row). Assumes the student was read through the caller's visibility and is
+/// Links a guardian INSIDE the caller's transaction. Assumes the student was read through the caller's visibility and is
 /// live. Validates the input first (nothing is written for a bad one); callers wrap in `rollingBack`.
-export async function addGuardianWithin(
+async function addGuardianWithin(
   tx: Tx,
   tenant: TenantCtx,
   actorUserId: string,

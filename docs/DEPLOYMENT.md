@@ -66,16 +66,18 @@ The app connects as **`app_user`**, a role that is subject to row-level security
    ```
 
    Keep the file somewhere private; it holds every school's data.
-4. Apply the migrations to each empty database (section 4, steps 3 and 6 give the command and the checks).
-5. **Make the `app_user` role (in each database), then check it works. This has not been tried on the hosted database.** With `DIRECT_URL` in the environment for this command only, and `DATABASE_URL` set to the `app_user` connection string you want (the user name must be `app_user`; the password is yours):
+4. **Make the `app_user` role in each database BEFORE the migrations.** The first migration names the role, so without it `prisma migrate deploy` stops and leaves a failed migration behind (section 6 says how to recover). With `DIRECT_URL` in the environment for this command only, and `DATABASE_URL` set to the `app_user` connection string you want (the user name must be `app_user`; the password is yours):
 
    ```bash
    export DIRECT_URL='…' DATABASE_URL='postgresql://app_user:<password>@<host>/<db>?sslmode=require'
-   pnpm db:roles          # creates app_user if missing and grants it the runtime privileges (data only: no DDL, no changes to the audit log)
+   pnpm db:roles          # makes app_user if it is missing; on an empty database it then says that the migrations come next
    unset DIRECT_URL DATABASE_URL
    ```
 
+   A role belongs to the database SERVER, not to one database: when Production and Preview are two databases on one server they share `app_user` and its password, and the second run only lets it connect.
+
    `CREATE ROLE` needs the `CREATEROLE` privilege. **A managed database may not give it to you** (the hosted Prisma Postgres at `db.prisma.io` may not: unchecked). If the command prints a refusal it also prints the exact `CREATE ROLE` statement for someone with the right to run it; if your provider offers no way to make a role with `NOSUPERUSER NOBYPASSRLS`, **stop and choose another provider** (any plain PostgreSQL that lets you create roles, for example) rather than setting `ALLOW_RLS_BYPASS`.
+5. Apply the migrations to each empty database (section 4, steps 3 and 6 give the command and the checks). They give `app_user` its rights: data only, no change to the tables' structure, and the tables that record what happened can only be added to.
 6. The `DATABASE_URL`, `POSTGRES_URL` and `PRISMA_DATABASE_URL` that Vercel's database integration put on the project are most likely the **owner's**: the app will refuse to serve with one of them as `DATABASE_URL`. Replace `DATABASE_URL` with the `app_user` string and put the owner string in `DIRECT_URL`.
 
 **Keep tests away from the hosted database.** `pnpm test` derives a `<name>_test` database from `DIRECT_URL` and creates it on whatever server that URL points at (as the owner, because it arranges fixtures across schools). Never run the tests, and never keep a hosted URL in a checkout's `.env`, in a shell where you also run tests.
@@ -180,13 +182,14 @@ Write down: the migrations (in order), the new variables, and anything in `docs/
    pnpm prisma migrate status       # what is pending
    pnpm prisma migrate deploy       # applies the pending ones, in order, and nothing else (NOT `migrate dev`: README explains why)
    pnpm prisma migrate status       # must say: Database schema is up to date
-   pnpm db:roles                    # re-applies app_user's privileges to anything the migrations added
    unset DIRECT_URL DATABASE_URL
    ```
 
+   `app_user` must exist before the first run (3.2, step 4). A migration gives it the rights to what it adds, so `pnpm db:roles` is not needed after every release; running it again (as in 3.2, step 4) changes nothing. It is needed after a restore that left the rights out (`pg_restore --no-privileges`).
+
 2. A migration that fails stops the run and leaves a failed row: read the error, do not rerun blindly, and do not deploy the code.
 
-Today's pending migrations on a new empty database, in order: the baseline `20260927053552_baseline`, then `20261224210000_first_platform_admin` (task 0096: two functions and a trigger, no table changes; the set-up page needs it).
+Today's pending migrations on a new empty database, in order: the baseline `20260927053552_baseline`; `20261224210000_first_platform_admin` (task 0096: two functions and a trigger, no table changes; the set-up page needs it); `20261224220000_append_only_privileges` (task 0105: replaces one function and runs it, no table changes).
 
 **Step 4. Set what is new.** Add every new variable from step 2 (3.3) for **Preview** and, with its own value where it is a secret, for **Production**. Remember a variable reaches new deployments only.
 
@@ -236,9 +239,10 @@ A green "Ready" is **not** proof: a server that cannot reach its data, or that r
 | Symptom | Cause to check first |
 | --- | --- |
 | Every school page is a 500 and the log names a database role ("superuser", "BYPASSRLS", "OWNS the tables") | `DATABASE_URL` is the owner's (3.1, 3.2 step 6). Use the `app_user` string. Do not set `ALLOW_RLS_BYPASS`. |
-| `permission denied` for a table, from the app | `app_user` lacks the runtime privileges: run `pnpm db:roles` with `DIRECT_URL` after the migration (step 3). |
+| `permission denied` for a table, from the app | `app_user` lacks the runtime privileges (a restore without them, most likely): run `pnpm db:roles` with `DIRECT_URL` (3.2, step 4). |
 | `prisma migrate deploy` says "Set DIRECT_URL" or fails to connect | `DIRECT_URL` is not in the environment of that terminal (it is not read from Vercel). |
-| `migrate deploy` says the database is not empty or has a failed migration | The database is not a new empty one (2.3), or an earlier run failed. Read `prisma migrate status`; do not mark anything resolved until you know which. |
+| `migrate deploy` says the database is not empty or has a failed migration | The database is not a new empty one (2.3), or an earlier run failed. Read `prisma migrate status`; do not mark anything resolved until you know which (the next row is the one case that is safe to). |
+| `migrate deploy` stops with `role "app_user" does not exist` | The role was not made first (3.2, step 4). Nothing of the migration was kept, but its failed row blocks the next run. With `DIRECT_URL` and `DATABASE_URL` set as there: `pnpm db:roles`, then `pnpm prisma migrate resolve --rolled-back 20260927053552_baseline`, then `pnpm prisma migrate deploy` again. |
 | A deployment fails to build with a cron error | `vercel.json` has a schedule the plan does not allow (more often than daily on the free plan). |
 | The cron route answers 503 | `CRON_SECRET` is missing or shorter than 16 characters in that deployment: add it and redeploy. |
 | No emails arrive | `EMAIL_FROM` and `RESEND_API_KEY` missing, or the sending domain is not verified. |

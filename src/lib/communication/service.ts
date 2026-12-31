@@ -183,7 +183,7 @@ export async function listDispatches(tenantId: string, query: QueryDispatchesInp
       tx.notificationDispatch.count({ where }),
       tx.notificationDispatch.findMany({
         where,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], // the messages of a broadcast share their time: without the id a page could repeat one and leave another out
         skip: (query.page - 1) * query.limit,
         take: query.limit,
       }),
@@ -317,7 +317,7 @@ export async function createBroadcast(
             student: { archivedAt: null, ...(input.campusId ? { campusId: input.campusId } : {}) },
             ...(armStudentIds ? { studentId: { in: armStudentIds } } : {}),
           },
-          orderBy: { createdAt: "asc" },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
           select: {
             guardianId: true,
             student: {
@@ -452,7 +452,7 @@ export async function createBroadcast(
     priority: input.channel === NotificationChannel.SMS ? 1 : 5,
   }));
 
-  // 3. Queue in BullMQ
+  // 3. Queue them: every message or none
   await enqueueBulkNotificationDispatches(dispatches);
 
   return { count: dispatches.length, channel: input.channel, withoutAddress };

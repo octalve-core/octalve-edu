@@ -84,6 +84,26 @@ export async function rollingBack<T>(run: () => Promise<T>): Promise<T | ReturnT
   }
 }
 
+export type PeopleAuditEntry = {
+  targetType: string;
+  action: string;
+  targetId: string;
+  beforeValue?: Prisma.InputJsonValue;
+  afterValue?: Prisma.InputJsonValue;
+  reason?: string;
+};
+
+const auditRow = (tenantId: string, actorUserId: string, entry: PeopleAuditEntry): Prisma.AuditLogCreateManyInput => ({
+  tenantId,
+  actorUserId,
+  action: entry.action,
+  targetType: entry.targetType,
+  targetId: entry.targetId,
+  ...(entry.beforeValue ? { beforeValue: entry.beforeValue } : {}),
+  ...(entry.afterValue ? { afterValue: entry.afterValue } : {}),
+  ...(entry.reason ? { reason: entry.reason } : {}),
+});
+
 /// One audit row for a people entity, written in the caller's transaction. Personal data stays out of it: ids, admission numbers and the NAMES of
 /// changed fields — never a date of birth, phone or email value.
 export const auditPeople = (
@@ -96,16 +116,8 @@ export const auditPeople = (
   beforeValue?: Prisma.InputJsonValue,
   afterValue?: Prisma.InputJsonValue,
   reason?: string,
-) =>
-  tx.auditLog.create({
-    data: {
-      tenantId,
-      actorUserId,
-      action,
-      targetType,
-      targetId,
-      ...(beforeValue ? { beforeValue } : {}),
-      ...(afterValue ? { afterValue } : {}),
-      ...(reason ? { reason } : {}),
-    },
-  });
+) => tx.auditLog.create({ data: auditRow(tenantId, actorUserId, { targetType, action, targetId, beforeValue, afterValue, reason }) });
+
+/// The same rows for many entities at once (an import): under the same rule about personal data.
+export const auditPeopleTogether = (tx: Tx, tenantId: string, actorUserId: string, entries: PeopleAuditEntry[]) =>
+  tx.auditLog.createMany({ data: entries.map((entry) => auditRow(tenantId, actorUserId, entry)) });

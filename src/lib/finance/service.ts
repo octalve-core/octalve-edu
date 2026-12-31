@@ -126,21 +126,24 @@ export async function queryFeeStructures(tenantId: VerifiedTenantId, filter?: { 
 
 const INVOICE_NUMBER_SKIP_LIMIT = 50;
 
-/// The next free invoice number for a school: one past the number of invoices it holds, and on past any number already used (an invoice that was removed, or a number typed
-/// by hand), at most INVOICE_NUMBER_SKIP_LIMIT times, then the bill run is refused and rolled back. The caller holds the school's invoice-number lock.
-async function allocateInvoiceNo(tx: Tx, tenantId: string, schoolCode: string, year: number): Promise<string> {
+/// The next `need` free invoice numbers of a school, in order: from one past the number of invoices it holds, passing over the numbers already used (an invoice that was removed, or a
+/// number typed by hand). When it would have to pass over more than INVOICE_NUMBER_SKIP_LIMIT, the bill run is refused and rolled back. The caller holds the school's invoice-number lock.
+async function allocateInvoiceNos(tx: Tx, tenantId: string, schoolCode: string, year: number, need: number): Promise<string[]> {
   const held = await tx.invoice.count({ where: { tenantId } });
-  for (let seq = held + 1; seq <= held + 1 + INVOICE_NUMBER_SKIP_LIMIT; seq++) {
-    const candidate = generateInvoiceNumber(schoolCode, year, seq);
-    const used = await tx.invoice.findUnique({ where: { tenantId_invoiceNo: { tenantId, invoiceNo: candidate } }, select: { id: true } });
-    if (!used) return candidate;
-  }
-  throw new FinanceRefusal("Could not allocate an invoice number. Please try again.");
+  const candidates = Array.from({ length: need + INVOICE_NUMBER_SKIP_LIMIT }, (_, i) =>
+    generateInvoiceNumber(schoolCode, year, held + 1 + i),
+  );
+  const rows = await tx.invoice.findMany({ where: { tenantId, invoiceNo: { in: candidates } }, select: { invoiceNo: true } });
+  const used = new Set(rows.map((row) => row.invoiceNo));
+  const free = candidates.filter((candidate) => !used.has(candidate)).slice(0, need);
+  if (free.length < need) throw new FinanceRefusal("Could not allocate an invoice number. Please try again.");
+  return free;
 }
 
 /**
  * Idempotently generates term invoices for all enrolled students in a period.
  * (Roadmap §1.5 T2: idempotent per student+period).
+ * A whole school is billed in one transaction, so everything is read and written in a fixed number of statements, however many pupils there are (task 0106).
  */
 export async function generateInvoicesForPeriod(
   tenantId: VerifiedTenantId,
@@ -166,81 +169,37 @@ export async function generateInvoicesForPeriod(
     }
 
     const enrollments = await tx.studentEnrollment.findMany({
-      where: {
-        tenantId,
-        sessionId: period.sessionId,
-        status: "ACTIVE",
-      },
-      include: {
-        student: true,
-        classArm: true,
-      },
+      where: { tenantId, sessionId: period.sessionId, status: "ACTIVE" },
+      select: { studentId: true, classArm: { select: { classGroupId: true } } },
     });
+    // Idempotency guard: a pupil who already has an invoice for this period is left alone.
+    const billed = await tx.invoice.findMany({ where: { tenantId, periodId }, select: { studentId: true } });
+    const alreadyBilled = new Set(billed.map((invoice) => invoice.studentId));
 
-    let created = 0;
-    let skipped = 0;
-    const createdInvoiceIds: string[] = [];
-    const year = new Date().getFullYear();
-
-    for (const enrollment of enrollments) {
-      // Idempotency guard: student already has an invoice for this period
-      const existing = await tx.invoice.findUnique({
-        where: {
-          tenantId_studentId_periodId: {
-            tenantId,
-            studentId: enrollment.studentId,
-            periodId,
-          },
+    const bills = enrollments.flatMap(({ studentId, classArm }) => {
+      // The fees of the pupil's class, and those of every class (no class group).
+      const fees = feeStructures.filter((f) => !f.classGroupId || f.classGroupId === classArm.classGroupId);
+      if (alreadyBilled.has(studentId) || fees.length === 0) return [];
+      return [
+        {
+          studentId,
+          totalAmount: fees.reduce((sum, f) => sum.add(f.amount), new Prisma.Decimal(0)),
+          lineItems: fees.map((f) => ({ feeStructureId: f.id, name: f.name, amount: f.amount.toString() })),
         },
+      ];
+    });
+    const created = bills.length;
+    const skipped = enrollments.length - created;
+
+    if (created > 0) {
+      const numbers = await allocateInvoiceNos(tx, tenantId, schoolCode, new Date().getFullYear(), created);
+      const invoices = await tx.invoice.createManyAndReturn({
+        data: bills.map((bill, i) => ({ ...bill, tenantId, periodId, invoiceNo: numbers[i], dueDate: options?.dueDate ?? null })),
+        select: { id: true },
       });
-
-      if (existing) {
-        skipped++;
-        continue;
-      }
-
-      // Filter fee structures applicable to student's class group (or universal ones where classGroupId is null)
-      const applicableFees = feeStructures.filter((f) => !f.classGroupId || f.classGroupId === enrollment.classArm.classGroupId);
-
-      if (applicableFees.length === 0) {
-        skipped++;
-        continue;
-      }
-
-      let totalAmount = new Prisma.Decimal(0);
-      const lineItems = applicableFees.map((f) => {
-        totalAmount = totalAmount.add(f.amount);
-        return {
-          feeStructureId: f.id,
-          name: f.name,
-          amount: f.amount.toString(),
-        };
-      });
-
-      const invoiceNo = await allocateInvoiceNo(tx, tenantId, schoolCode, year);
-
-      const createdInvoice = await tx.invoice.create({
-        data: {
-          tenantId,
-          studentId: enrollment.studentId,
-          periodId,
-          invoiceNo,
-          totalAmount,
-          amountPaid: new Prisma.Decimal(0),
-          status: InvoiceStatus.UNPAID,
-          dueDate: options?.dueDate ?? null,
-          lineItems,
-        },
-      });
-
-      createdInvoiceIds.push(createdInvoice.id);
-      created++;
-    }
-
-    if (createdInvoiceIds.length > 0) {
       await triggerInvoiceIssuedAlerts(tx, {
         tenantId,
-        invoiceIds: createdInvoiceIds,
+        invoiceIds: invoices.map((invoice) => invoice.id),
         actorUserId: options?.actorUserId || "system",
       });
     }

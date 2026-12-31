@@ -126,15 +126,17 @@ export function PracticeHistory({
     return (
       <section aria-label="How practice is going" className="space-y-4">
         <h2 className="text-lg font-semibold text-fg">How practice is going</h2>
-        <p className="text-sm text-fg-2">This shows how many questions were practised and how it went, never the questions themselves.</p>
+        <p className="text-sm text-fg-2">
+          This shows how many questions were practised in finished sessions and how it went, never the questions themselves.
+        </p>
         {s.totalAttempted === 0 ? (
           <p className="rounded-2xl border border-dashed border-line-strong p-8 text-center text-sm text-fg-muted">
-            Nothing has been practised yet.
+            No practice session has been finished yet.
           </p>
         ) : (
           <>
             <ul className="space-y-1 text-sm text-fg">
-              <li>Sessions: {s.totalSessions}</li>
+              <li>Finished sessions: {s.totalSessions}</li>
               <li>Questions answered: {s.totalAttempted}</li>
               <li>
                 Right: {s.totalCorrect} of {s.totalAttempted} ({s.overallAccuracy}%)

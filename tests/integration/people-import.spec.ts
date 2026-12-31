@@ -227,6 +227,61 @@ test.describe("re-running a file", () => {
   });
 });
 
+test.describe("the numbers an import gives", () => {
+  const nextNumber = async () => (await db.admissionCounter.findFirst({ where: { tenantId: a.id } }))?.next ?? null;
+  const typed = (n: number) =>
+    db.studentRecord.create({
+      data: {
+        tenantId: a.id,
+        firstName: `Typed${n}`,
+        lastName: "Already",
+        dateOfBirth: new Date("2010-01-01"),
+        admissionNo: `2026/${String(n).padStart(4, "0")}`,
+      },
+    });
+
+  test("numbers somebody typed before are passed over, and the next pupil carries on after the last one given", async () => {
+    await typed(1);
+    await typed(3);
+    const report = await run(simple(["Sade", "Okoro", "2012-05-01"], ["Tunde", "Bello", "2011-03-04"], ["Chi", "Eze", "2013-03-03"]));
+    expect(report.rows.map((r) => r.admissionNo)).toEqual(["2026/0002", "2026/0004", "2026/0005"]);
+    expect(await nextNumber()).toBe(6);
+    const after = await createStudent(admin(), boss.id, { firstName: "Next", lastName: "One", dateOfBirth: "2012-01-01" }, NOW);
+    expect(after).toMatchObject({ ok: true, student: { admissionNo: "2026/0006" } });
+  });
+
+  test("a number that the file types on a later row is not given to an earlier one", async () => {
+    const csv = file([...HEADER, "admission_no"], ["No", "Number", "2012-05-01", ""], ["Has", "Number", "2012-05-02", "2026/0001"]);
+    const report = await run(csv);
+    expect(report).toMatchObject({ committed: true, counts: { created: 2, errors: 0 } });
+    expect(report.rows.map((r) => r.admissionNo)).toEqual(["2026/0002", "2026/0001"]);
+  });
+
+  test("when no free number is found nothing is saved, and the counter is where it was", async () => {
+    await Promise.all(Array.from({ length: 50 }, (_, i) => typed(i + 1)));
+    const result = await importStudents(admin(), boss.id, { csv: simple(["Sade", "Okoro", "2012-05-01"]), dryRun: false }, NOW);
+    expect(result).toMatchObject({ ok: false, reason: "ADMISSION_NUMBER_EXHAUSTED" });
+    expect(await db.studentRecord.count({ where: { tenantId: a.id } })).toBe(50);
+    expect(await nextNumber()).toBeNull();
+  });
+
+  test("somebody added in spite of a namesake is logged with the number of the other", async () => {
+    await createStudent(admin(), boss.id, { firstName: "Sade", lastName: "Okoro", dateOfBirth: "2012-05-01", admissionNo: "OLD/1" }, NOW);
+    const csv = file([...HEADER, "admission_no"], ["Sade", "Okoro", "2012-05-01", "NEW/1"]);
+    const result = await importStudents(admin(), boss.id, { csv, dryRun: false, allowDuplicate: true }, NOW);
+    expect(result).toMatchObject({ ok: true, report: { committed: true, counts: { created: 1 } } });
+    const twin = await db.studentRecord.findFirstOrThrow({ where: { tenantId: a.id, admissionNo: "NEW/1" } });
+    const entry = await db.auditLog.findFirstOrThrow({ where: { tenantId: a.id, action: "STUDENT_CREATED", targetId: twin.id } });
+    expect(entry.afterValue).toEqual({
+      admissionNo: "NEW/1",
+      campusId: null,
+      generated: false,
+      duplicateOverridden: true,
+      existingAdmissionNo: "OLD/1",
+    });
+  });
+});
+
 test.describe("the file itself", () => {
   test("header problems are reported before any row is read: unknown columns, a duplicated column, a missing required one, no students, a stray quote", async () => {
     const before = await counts();

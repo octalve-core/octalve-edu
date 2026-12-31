@@ -35,9 +35,9 @@ export type AuditEntry = {
 };
 
 /// Append-only: this is the only place a ProgramAudit row is written, and the database role the application runs as cannot update or delete one.
-export async function writeAudit(tx: Tx, tenantId: string, entry: AuditEntry): Promise<void> {
-  await tx.programAudit.create({
-    data: {
+export async function writeAudits(tx: Tx, tenantId: string, entries: AuditEntry[]): Promise<void> {
+  await tx.programAudit.createMany({
+    data: entries.map((entry) => ({
       tenantId,
       programId: entry.programId,
       actorUserId: entry.actorUserId,
@@ -47,9 +47,10 @@ export async function writeAudit(tx: Tx, tenantId: string, entry: AuditEntry): P
       beforeValue: entry.before ?? Prisma.DbNull,
       afterValue: entry.after ?? Prisma.DbNull,
       reason: entry.reason ?? null,
-    },
+    })),
   });
 }
+export const writeAudit = (tx: Tx, tenantId: string, entry: AuditEntry): Promise<void> => writeAudits(tx, tenantId, [entry]);
 
 /// One structure change at a time per program: a row lock on the program, so "remove this level" cannot race "add a group at this level", and two clients cannot both pass the same
 /// count check.

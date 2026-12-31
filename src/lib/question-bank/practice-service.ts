@@ -609,15 +609,18 @@ export async function getPracticeHistory(
     }
 
     if (guardianView === "SUMMARY") {
+      // Finished sessions only (task 0099): what a pupil is still working on is theirs until they are done with it.
+      const finished = { finishedAt: { not: null } };
       const sessionsCount = await tx.practiceSession.count({
-        where: { tenantId: params.tenantId, studentId: params.studentId },
+        where: { tenantId: params.tenantId, studentId: params.studentId, ...finished },
       });
 
-      // Every attempt counts, archived or not: archiving tidies the pupil's own list, it does not take an answer out of what is reported.
+      // Every attempt of those counts, archived or not: archiving tidies the pupil's own list, it does not take an answer out of what is reported.
       const attempts = await tx.practiceAttempt.findMany({
         where: {
           tenantId: params.tenantId,
           studentId: params.studentId,
+          session: finished,
         },
         include: {
           bankItem: { select: { subjectLabel: true, topic: true } },
