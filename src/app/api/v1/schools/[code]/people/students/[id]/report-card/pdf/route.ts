@@ -36,7 +36,7 @@ export const GET = withAuth(
       singleCardPdf(
         tx,
         auth.tenant.tenantId,
-        { role: auth.tenant.role, userId: auth.userId },
+        { role: auth.tenant.role, userId: auth.userId, campusId: auth.tenant.campusId, postCampusId: auth.tenant.postCampusId },
         id,
         query.periodId,
         appOrigin(new URL(req.url).origin),

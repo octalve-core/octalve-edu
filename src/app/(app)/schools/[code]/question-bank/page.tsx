@@ -6,6 +6,7 @@ import { hasActiveMfa } from "@/lib/auth/mfa/service";
 import { mayAuthorIn } from "@/lib/question-bank/rules";
 import { loadViewer } from "@/lib/question-bank/viewer";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
+import { actorIn } from "@/lib/tenant/acting";
 
 export const metadata: Metadata = { title: "Question bank" };
 export const dynamic = "force-dynamic";
@@ -27,7 +28,7 @@ export default async function QuestionBankPage({ params }: { params: Promise<{ c
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
-    viewer: await loadViewer(tx, tenant.tenantId, session.userId),
+    viewer: await loadViewer(tx, actorIn(tenant, session.userId)),
   }));
   const hasMfa = isAdmin ? await hasActiveMfa(session.userId) : false;
   const canReview = viewer.isSchoolAdmin || viewer.memberships.some((m) => m.role === "CAMPUS_ADMIN") || viewer.reviewerRows.length > 0;
@@ -49,7 +50,7 @@ export default async function QuestionBankPage({ params }: { params: Promise<{ c
         }
       />
       <QuestionBankSections
-        schoolCode={tenant.tenantCode}
+        schoolCode={tenant.address}
         hasMfa={hasMfa}
         actorRole={tenant.role}
         ownCampusId={tenant.campusId}

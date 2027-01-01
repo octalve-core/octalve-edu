@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { actorIn, type Actor } from "@/lib/tenant/acting";
 import { writeBankAudit } from "@/lib/question-bank/audit";
 import { cleanText } from "@/lib/question-bank/item-input";
 import { normalizeLabel } from "@/lib/question-bank/labels";
@@ -78,10 +79,10 @@ const why = (verdict: ReturnType<typeof mayDecide>, action: DecisionAction): Fai
 
 type Begun = { ok: false; failure: Fail } | { ok: true; row: ItemRow; viewer: BankViewer };
 
-async function begin(tx: Tx, tenantId: string, userId: string, id: string, action: DecisionAction): Promise<Begun> {
-  const row = await lockItem(tx, tenantId, id);
+async function begin(tx: Tx, actor: Actor, id: string, action: DecisionAction): Promise<Begun> {
+  const row = await lockItem(tx, actor.tenantId, id);
   if (!row) return { ok: false, failure: NOT_FOUND };
-  const viewer = await loadViewer(tx, tenantId, userId);
+  const viewer = await loadViewer(tx, actor);
   if (!staffMaySee(viewer, factsOf(row), new Date())) return { ok: false, failure: NOT_FOUND };
   const refusal = why(mayDecide(viewer, factsOf(row), action), action);
   if (refusal) return { ok: false, failure: refusal };
@@ -93,7 +94,7 @@ export type DecisionResult = { ok: true; item: ItemView } | Fail;
 export async function approveItem(tenant: TenantCtx, input: { userId: string; id: string; body: ApproveBody }): Promise<DecisionResult> {
   const { tenantId } = tenant;
   return tenant.run(async (tx): Promise<DecisionResult> => {
-    const step = await begin(tx, tenantId, input.userId, input.id, "approve");
+    const step = await begin(tx, actorIn(tenant, input.userId), input.id, "approve");
     if (!step.ok) return step.failure;
     const { row, viewer } = step;
     const { body } = input;
@@ -187,7 +188,7 @@ async function decide(
 ): Promise<DecisionResult> {
   const { tenantId } = tenant;
   return tenant.run(async (tx): Promise<DecisionResult> => {
-    const step = await begin(tx, tenantId, input.userId, input.id, action);
+    const step = await begin(tx, actorIn(tenant, input.userId), input.id, action);
     if (!step.ok) return step.failure;
     const { row, viewer } = step;
     const status = action === "reject" ? "REJECTED" : "RETIRED";
@@ -237,7 +238,7 @@ export const retireItem = (tenant: TenantCtx, input: { userId: string; id: strin
 export async function reviewQueue(tenant: TenantCtx, input: { userId: string; campusId?: string }): Promise<{ items: ItemView[] }> {
   const { tenantId } = tenant;
   return tenant.run(async (tx) => {
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     const reviewerCampuses = new Set<string | null>(viewer.reviewerRows.map((row) => row.campusId));
     const administered = viewer.memberships.flatMap((m) =>
       m.role === "ADMIN" ? [null] : m.role === "CAMPUS_ADMIN" && m.campusId ? [m.campusId] : [],

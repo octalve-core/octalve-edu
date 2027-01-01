@@ -36,13 +36,13 @@ async function institutionOf(tx: Tx, tenantId: string): Promise<string> {
 export async function singleCardPdf(
   tx: Tx,
   tenantId: string,
-  viewer: { role: string; userId: string },
+  viewer: Parameters<typeof getStudentReportCard>[4],
   studentId: string,
   periodId: string,
   origin: string,
   now: Date = new Date(),
 ): Promise<PdfFile | PdfFailure> {
-  const res = await getStudentReportCard(tx, tenantId, studentId, periodId, viewer.role, viewer.userId);
+  const res = await getStudentReportCard(tx, tenantId, studentId, periodId, viewer);
   if (!hasData(res)) return { ok: false, failure: res.failure, message: "message" in res ? res.message : undefined };
   const rendered = renderReportCardsPdf([toPdfCard(res.data)], {
     institution: await institutionOf(tx, tenantId),
@@ -90,7 +90,7 @@ export async function classCardsPdf(
     };
   const cards: PdfCard[] = [];
   for (const row of rows) {
-    const res = await getStudentReportCard(tx, tenantId, row.studentId, query.periodId, caller.role, caller.userId);
+    const res = await getStudentReportCard(tx, tenantId, row.studentId, query.periodId, caller);
     // The roster has decided whose cards are in the file; a card that still cannot be built is a fault, not a pupil to skip silently.
     if (!hasData(res)) return { ok: false, failure: res.failure, message: "message" in res ? res.message : undefined };
     cards.push(toPdfCard(res.data));

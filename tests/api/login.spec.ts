@@ -1,6 +1,6 @@
 import { HTTP_PORT, HTTP_URL } from "../support/env";
 import { test, expect } from "@playwright/test";
-import { Role, createUser, db, sha256Hex, uniqueEmail, uniqueIp } from "../support/db";
+import { Role, addPost, createUser, db, sha256Hex, uniqueEmail, uniqueIp } from "../support/db";
 import { api, cookieHeader, loginAs, parseSetCookie, sessionCookie } from "../support/http";
 
 const LOGIN = "/api/v1/auth/login";
@@ -123,6 +123,25 @@ test.describe("POST /api/v1/auth/login — remember me", () => {
     expect(near(new Date(String(sessionCookie(remembered)!.attributes.get("expires"))), Date.now() + 7 * DAY_MS)).toBe(true);
     row = await db.session.findFirstOrThrow({ where: { tokenHash: sha256Hex(remembered.token!) } });
     expect(near(row.absoluteExpires, Date.now() + 7 * DAY_MS)).toBe(true);
+  });
+
+  test("somebody who administers a campus only by a post there has an administrator's session (ADR 0019)", async () => {
+    const teacher = await createUser({ role: Role.TEACHING_STAFF });
+    const { tenantId } = await db.tenantMembership.findFirstOrThrow({ where: { userId: teacher.id } });
+    const campus = await db.campus.create({ data: { tenantId, name: "Session campus" } });
+    const cap = async () => {
+      const res = await loginAs(teacher, { remember: true });
+      return (await db.session.findFirstOrThrow({ where: { tokenHash: sha256Hex(res.token!) } })).absoluteExpires;
+    };
+    try {
+      const post = await addPost(teacher.id, tenantId, Role.TEACHING_STAFF, campus.id);
+      expect(near(await cap(), Date.now() + 90 * DAY_MS), "a further teaching post changes nothing").toBe(true);
+      await db.staffPost.update({ where: { id: post.id }, data: { role: Role.CAMPUS_ADMIN } });
+      expect(near(await cap(), Date.now() + 7 * DAY_MS)).toBe(true);
+    } finally {
+      await db.staffPost.deleteMany({ where: { userId: teacher.id } });
+      await db.campus.delete({ where: { id: campus.id } });
+    }
   });
 
   test("both kinds of session actually work", async () => {

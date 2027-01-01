@@ -752,7 +752,7 @@ export async function createQuiz(tenantId: string, actor: Actor, data: CreateQui
     const place = await placeNewWork(tx, tenantId, actor, data);
     if (!place.ok) return place;
     const sources = data.questions.flatMap((q) => (q.sourceItemId ? [q.sourceItemId] : []));
-    if (!(await bankSources(tx, { tenantId, userId: actor.userId, ids: sources })))
+    if (!(await bankSources(tx, { tenantId, userId: actor.userId, postCampusId: actor.postCampusId, ids: sources })))
       return refuse("NOT_FOUND", "No such question in the question bank.");
 
     const quiz = await tx.quiz.create({

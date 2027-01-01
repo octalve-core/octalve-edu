@@ -3,10 +3,11 @@
 import { Button } from "@/components/ui/Button";
 import { useFormsApi } from "@/components/forms/FormsApi";
 import { CopyIcon } from "@/components/ui/icons";
+import { schoolCodeOf } from "@/lib/tenant/address";
 
 /// The link of a public questionnaire with a button to copy it, and the weakness of a public form in words. The link works once the questionnaire is published, and stops when it is closed: a closed
 /// questionnaire's box says so (task 0074), because nothing publishes a closed questionnaire again. It carries the school's code as well as the token (`/q/<code>/<token>`): the public API is
-/// addressed by school, and a token of another school's questionnaire is "not found".
+/// addressed by school, and a token of another school's questionnaire is "not found". The school's OWN code, whichever campus the writer is working at (ADR 0019): the people who open it hold no post.
 export function PublicLinkBox({
   shareToken,
   published,
@@ -21,7 +22,7 @@ export function PublicLinkBox({
   const { schoolCode } = useFormsApi();
   const link =
     shareToken && published
-      ? `${typeof window === "undefined" ? "" : window.location.origin}/q/${encodeURIComponent(schoolCode)}/${shareToken}`
+      ? `${typeof window === "undefined" ? "" : window.location.origin}/q/${encodeURIComponent(schoolCodeOf(schoolCode))}/${shareToken}`
       : null;
   return (
     <div className="space-y-2 rounded-xl border border-line bg-field p-3 text-sm">

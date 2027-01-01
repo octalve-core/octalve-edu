@@ -34,6 +34,7 @@ export default async function SchoolPage({ params }: { params: Promise<{ code: s
           userId: session.user.id,
           role: tenant.role,
           campusId: tenant.campusId,
+          postCampusId: tenant.postCampusId,
           permissions: tenant.permissions,
         }),
   }));
@@ -77,7 +78,7 @@ export default async function SchoolPage({ params }: { params: Promise<{ code: s
       {/* Notices are the school's own words to its families: not an area a support grant can name, so a support view does not show them. */}
       {!tenant.support && (
         <AnnouncementsFeed
-          schoolCode={tenant.tenantCode}
+          schoolCode={tenant.address}
           userRole={tenant.role}
           userId={session.user.id}
           campusId={tenant.campusId}

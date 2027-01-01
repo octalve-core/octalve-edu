@@ -3,6 +3,7 @@ import { fail, ok } from "@/lib/api/envelope";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { getPracticeSetResponsesForStaff, FormsServiceError } from "@/lib/forms/forms-service";
+import { actorIn } from "@/lib/tenant/acting";
 
 // A practice set's responses for the staff who may read its results (the service existed; nothing reached it). Same options as the questionnaire analytics: the results permission.
 export const GET = withAuth(
@@ -10,7 +11,7 @@ export const GET = withAuth(
     const { id: formId } = await ctx.params;
     try {
       const responses = await auth.tenant.run(async (tx) =>
-        getPracticeSetResponsesForStaff(tx, { formId, tenantId: auth.tenant.tenantId, userId: auth.userId }),
+        getPracticeSetResponsesForStaff(tx, { formId, ...actorIn(auth.tenant, auth.userId) }),
       );
       return ok({ responses });
     } catch (err) {

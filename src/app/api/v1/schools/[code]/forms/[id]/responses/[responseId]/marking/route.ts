@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { getResponseForMarking, markFormAnswer, markFormAttempt, ManualMarkingError } from "@/lib/forms/manual-marking-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { Permission } from "@prisma/client";
 
 const AnswerMarkingItem = z.object({
@@ -25,8 +26,7 @@ export const GET = withAuth(
     try {
       const response = await auth.tenant.run(async (tx) => {
         return getResponseForMarking(tx, {
-          tenantId: auth.tenant.tenantId,
-          userId: auth.userId,
+          ...actorIn(auth.tenant, auth.userId),
           formId,
           responseId,
         });
@@ -62,6 +62,7 @@ export const PATCH = withAuth(
             formId,
             responseId,
             teacherUserId: auth.userId,
+            postCampusId: auth.tenant.postCampusId,
             answers: parsed.data.answers!,
           });
         });
@@ -75,6 +76,7 @@ export const PATCH = withAuth(
             responseId,
             answerId: parsed.data.answerId!,
             teacherUserId: auth.userId,
+            postCampusId: auth.tenant.postCampusId,
             score: parsed.data.score!,
             feedback: parsed.data.feedback,
           });

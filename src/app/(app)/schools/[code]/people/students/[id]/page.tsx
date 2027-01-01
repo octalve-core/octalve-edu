@@ -30,7 +30,7 @@ export default async function StudentPage({ params }: { params: Promise<{ code: 
       <PageHeader title="Student" description={`${fullName(found.student)} at ${tenant.tenantName}.`} />
       <div className="mt-6">
         <StudentDetail
-          schoolCode={tenant.tenantCode}
+          schoolCode={tenant.address}
           studentId={id}
           campuses={campuses}
           canEdit={isAdministrator(tenant.role) && !tenant.support}

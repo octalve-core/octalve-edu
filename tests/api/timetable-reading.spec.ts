@@ -1,5 +1,6 @@
 import "../support/env";
 import { test, expect } from "@playwright/test";
+import { byPost } from "../support/by-post";
 import { SAAS_URL } from "../support/env";
 import { Role, createTenant, db, removeCreatedTenants, seedInstance, type TestTenant } from "../support/db";
 import { api } from "../support/http";
@@ -76,7 +77,8 @@ test("a campus administrator sees their campus's lessons and the whole school's"
 });
 
 test("a teacher sees their campus's, the whole school's and their own lessons", async () => {
-  expect(await seenBy(teacher)).toEqual(["north", "southOwn", "wide"]);
+  // At a post, their own lessons at another campus belong to the role they hold there (ADR 0019).
+  expect(await seenBy(teacher)).toEqual(byPost() ? ["north", "wide"] : ["north", "southOwn", "wide"]);
 });
 
 test("a pupil and their approved guardian see the pupil's class only", async () => {

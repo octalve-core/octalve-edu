@@ -13,7 +13,13 @@ export const GET = withAuth(
       classRoster(
         tx,
         auth.tenant.tenantId,
-        { role: auth.tenant.role, campusId: auth.tenant.campusId, userId: auth.userId, permissions: auth.tenant.permissions ?? [] },
+        {
+          role: auth.tenant.role,
+          campusId: auth.tenant.campusId,
+          postCampusId: auth.tenant.postCampusId,
+          userId: auth.userId,
+          permissions: auth.tenant.permissions ?? [],
+        },
         query,
       ),
     );

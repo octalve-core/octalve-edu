@@ -40,10 +40,10 @@ export default async function PeoplePage({
         title="People"
         description={`The students and staff of ${tenant.tenantName}. Nobody here is ever deleted — people who leave are archived.`}
       />
-      <SectionNav schoolCode={tenant.tenantCode} current={section} />
+      <SectionNav schoolCode={tenant.address} current={section} />
       <div className="mt-8">
-        {section === "students" && <StudentsPanel schoolCode={tenant.tenantCode} campuses={campuses} canEdit={canEdit} />}
-        {section === "staff" && <StaffPanel schoolCode={tenant.tenantCode} campuses={campuses} canEdit={canEdit} />}
+        {section === "students" && <StudentsPanel schoolCode={tenant.address} campuses={campuses} canEdit={canEdit} />}
+        {section === "staff" && <StaffPanel schoolCode={tenant.address} campuses={campuses} canEdit={canEdit} />}
       </div>
     </div>
   );

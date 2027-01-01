@@ -1,4 +1,5 @@
 import type { FormKind } from "@prisma/client";
+import type { Actor } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { loadViewer } from "@/lib/question-bank/viewer";
 import { mayAccessForm, type FormAccess } from "@/lib/question-bank/rules";
@@ -15,9 +16,9 @@ const FACTS = { id: true, kind: true, campusId: true, createdById: true } as con
 /// found"), so a form's id is never confirmed to someone outside its campus. `kind` narrows to one kind of form.
 export async function reachForm(
   tx: Tx,
-  params: { tenantId: string; userId: string; formId: string; access: FormAccess; kind?: FormKind },
+  params: Actor & { formId: string; access: FormAccess; kind?: FormKind },
 ): Promise<ReachedForm | null> {
-  const viewer = await loadViewer(tx, params.tenantId, params.userId);
+  const viewer = await loadViewer(tx, params);
   const form = await tx.form.findFirst({
     where: { id: params.formId, tenantId: params.tenantId, ...(params.kind ? { kind: params.kind } : {}) },
     select: FACTS,

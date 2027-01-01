@@ -10,7 +10,12 @@ import { getSheet } from "@/lib/results/sheet";
 export const GET = withAuth(
   validate({ query: sheetQuerySchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { query }) => {
     const res = await auth.tenant.run((tx) =>
-      getSheet(tx, auth.tenant.tenantId, { role: auth.tenant.role, campusId: auth.tenant.campusId, userId: auth.userId }, query),
+      getSheet(
+        tx,
+        auth.tenant.tenantId,
+        { role: auth.tenant.role, campusId: auth.tenant.campusId, postCampusId: auth.tenant.postCampusId, userId: auth.userId },
+        query,
+      ),
     );
     return res.ok ? ok(res.data) : resultFailure(res.failure, res.message);
   }),

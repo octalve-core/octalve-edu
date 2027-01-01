@@ -42,11 +42,11 @@ export default async function ResultsPage({
             : `The marks and report cards of ${tenant.tenantName}. Entering marks is for teachers and administrators.`
         }
       />
-      <ResultsNav schoolCode={tenant.tenantCode} current={tab} hide={enters ? [] : ["marks"]} />
+      <ResultsNav schoolCode={tenant.address} current={tab} hide={enters ? [] : ["marks"]} />
       <div className="mt-8">
-        {tab === "marks" && <MarksPanel schoolCode={tenant.tenantCode} readOnly={readOnly} />}
-        {tab === "review" && <ReviewPanel schoolCode={tenant.tenantCode} canApprove={canApprove} isAdmin={isAdmin && !tenant.support} />}
-        {tab === "cards" && <CardsPanel schoolCode={tenant.tenantCode} institution={tenant.tenantName} />}
+        {tab === "marks" && <MarksPanel schoolCode={tenant.address} readOnly={readOnly} />}
+        {tab === "review" && <ReviewPanel schoolCode={tenant.address} canApprove={canApprove} isAdmin={isAdmin && !tenant.support} />}
+        {tab === "cards" && <CardsPanel schoolCode={tenant.address} institution={tenant.tenantName} />}
       </div>
     </div>
   );

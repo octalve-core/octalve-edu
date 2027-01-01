@@ -1,8 +1,9 @@
 import type { Permission, Role, SchoolType } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { assertRlsEnforced } from "@/lib/tenant/assert-rls";
+import { postAt } from "@/lib/tenant/acting";
+import { parseSchoolAddress, schoolAddress } from "@/lib/tenant/address";
 import { forUser } from "@/lib/tenant/for-tenant";
-import { isValidTenantCode } from "@/lib/tenant/validate-code";
 import { liveSupportView, type SupportView } from "@/lib/support/session";
 import { trustedTenantId, type VerifiedTenantId } from "@/lib/tenant/verified-tenant";
 
@@ -10,20 +11,30 @@ import { trustedTenantId, type VerifiedTenantId } from "@/lib/tenant/verified-te
 // is a LOOKUP KEY, never a claim: it is resolved to a tenant, and the caller's own membership in that tenant is
 // then looked up. No membership → refused, whatever the URL says. This is the only place a request becomes a
 // `VerifiedTenantId`.
+//
+// A person can hold a role at each of several campuses (ADR 0019). A request acts at ONE of them: the segment names either
+// the main role (`<code>`) or the post at a campus (`<code>~<campus>`), and what comes back is that role, with its campus
+// and its permissions, in the same shape. Nothing after this point needs to know that there are others.
 
 export type TenantContext = {
   tenantId: VerifiedTenantId;
+  /// The school's OWN code: for what is written for somebody else (an e-mail, a printed page) and for the logs.
   tenantCode: string;
+  /// How this request named the school: its code for the main role, `<code>~<campus>` for a post. Every link and request made FOR THIS PERSON is built from it, so that what is
+  /// opened at one campus stays at that campus.
+  address: string;
+  /// The campus of the post the request acts at, or null for the main role. A service that reads the person again passes it on (lib/tenant/acting.ts).
+  postCampusId: string | null;
   tenantName: string;
   /// What kind of school this is — it decides the kind of academic period (term / semester / cohort). Read from the tenant row.
   schoolType: SchoolType;
-  /// The caller's role IN THIS TENANT — never "any role anywhere".
+  /// The role the caller acts in IN THIS TENANT: their main role, or the one of the post the address names. Never "any role anywhere".
   role: Role;
-  /// The campus the membership is anchored to. An ADMIN is tenant-wide whatever this is (it is bookkeeping for an
+  /// The campus that role is anchored to. An ADMIN is tenant-wide whatever this is (it is bookkeeping for an
   /// admin — AlEemaan's branch rule, kept identical on purpose); other roles are scoped to it.
   campusId: string | null;
-  /// The extra capabilities the caller holds IN THIS TENANT (plan §1.7). Empty for an ADMIN (who implies them all — see
-  /// lib/auth/authorize.ts) and for anyone not granted any. Read from the same membership row as the role, on every request.
+  /// The extra capabilities that role carries IN THIS TENANT (plan §1.7). Empty for an ADMIN (who implies them all — see
+  /// lib/auth/authorize.ts) and for anyone not granted any. Read from the same row as the role, on every request.
   permissions: readonly Permission[];
   /// Present ONLY inside a platform administrator's support view of this school (ADR 0017): the role above is ADMIN so the school's own screens read normally,
   /// but the view is read-only and limited to these areas until `endsAt` - lib/auth/with-auth.ts and requireTenantPage enforce that.
@@ -32,8 +43,8 @@ export type TenantContext = {
 
 export type ResolveResult =
   | { ok: true; tenant: TenantContext }
-  /// 403: no such school, a malformed code, or the caller is not a member — deliberately ONE answer, so the response
-  /// cannot be used to find out which schools exist.
+  /// 403: no such school, a malformed address, the caller is not a member, or they hold no post at the campus it names —
+  /// deliberately ONE answer, so the response cannot be used to find out which schools or campuses exist.
   /// 500: the installation cannot be trusted to isolate schools — `DEPLOYMENT_MODE=solo` but the database does not hold
   /// exactly one tenant, or the database role does not really enforce row-level security — fail closed. The cause goes to
   /// the log; the caller only learns that the installation is misconfigured.
@@ -58,12 +69,14 @@ async function soloTenant(): Promise<{ id: string; code: string; name: string } 
 
 export async function resolveTenant(input: {
   userId: string;
+  /// The address segment: `<code>` or `<code>~<campus>` (lib/tenant/address.ts).
   code: string;
   /// The support view this sign-in has open (session.support). Only consulted when the person has NO membership in the school: a real member is a member.
   support?: { tenantId: string; openedAt: Date };
 }): Promise<ResolveResult> {
-  const code = typeof input.code === "string" ? input.code.trim().toLowerCase() : "";
-  if (!isValidTenantCode(code)) return FORBIDDEN;
+  const address = parseSchoolAddress(input.code);
+  if (!address) return FORBIDDEN;
+  const { code, campusId } = address;
 
   // The database role must really be subject to row-level security (checked once per process) — before any tenant
   // data is looked up. Garbage codes above never reach it: refusing them says nothing about the install.
@@ -87,16 +100,20 @@ export async function resolveTenant(input: {
 
   // The caller's membership in the tenant with this code, read through the user context (the one path by which a
   // person may see their own memberships before any tenant is known). Tenant is not tenant-scoped data.
-  const membership = await forUser(input.userId).transaction((tx) =>
-    tx.tenantMembership.findFirst({
-      // A deactivated membership is no membership: the person was removed from this school (the row stays for history).
+  const { membership, acting } = await forUser(input.userId).transaction(async (tx) => {
+    const membership = await tx.tenantMembership.findFirst({
+      // A deactivated membership is no membership: the person was removed from this school (the row stays for history), and their posts with it.
       // A suspended school is, to its members, a school that does not answer: the same refusal as no membership (platform administrators suspend schools).
       where: { userId: input.userId, tenant: { ...tenantFilter, suspendedAt: null }, deactivatedAt: null },
       select: { role: true, campusId: true, permissions: true, tenant: { select: { id: true, code: true, name: true, schoolType: true } } },
-    }),
-  );
+    });
+    if (!membership || campusId === null) return { membership, acting: membership };
+    // The post the address names. The same person's, in the same school: the membership above is what makes it count.
+    return { membership, acting: await postAt(tx, { tenantId: membership.tenant.id, userId: input.userId, campusId }) };
+  });
   if (!membership) {
-    if (!input.support) return FORBIDDEN;
+    // A support view is of the school, never of a post in it.
+    if (!input.support || campusId !== null) return FORBIDDEN;
     const school = await prisma.tenant.findFirst({
       where: { ...tenantFilter, id: input.support.tenantId, suspendedAt: null },
       select: { id: true, code: true, name: true, schoolType: true },
@@ -108,6 +125,8 @@ export async function resolveTenant(input: {
       tenant: {
         tenantId: trustedTenantId(school.id), // verified: the database function has just named a live grant for exactly this school
         tenantCode: school.code,
+        address: school.code,
+        postCampusId: null,
         tenantName: school.name,
         schoolType: school.schoolType,
         role: "ADMIN",
@@ -118,16 +137,20 @@ export async function resolveTenant(input: {
     };
   }
 
+  if (!acting) return FORBIDDEN;
+
   return {
     ok: true,
     tenant: {
       tenantId: trustedTenantId(membership.tenant.id), // verified: the caller's own membership row names it
       tenantCode: membership.tenant.code,
+      address: schoolAddress(membership.tenant.code, campusId),
+      postCampusId: campusId,
       tenantName: membership.tenant.name,
       schoolType: membership.tenant.schoolType,
-      role: membership.role,
-      campusId: membership.campusId,
-      permissions: membership.permissions,
+      role: acting.role,
+      campusId: acting.campusId,
+      permissions: acting.permissions,
     },
   };
 }

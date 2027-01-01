@@ -35,7 +35,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ code: 
 
   return (
     <InvoiceDetailView
-      schoolCode={tenant.tenantCode}
+      schoolCode={tenant.address}
       invoice={plain(invoice) as unknown as InvoiceDetailData}
       canManageFinance={canManageFinance && !tenant.support}
       canPayOnline={canPayOnline(tenant) && !tenant.support}

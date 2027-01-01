@@ -13,7 +13,12 @@ const BOM = String.fromCharCode(0xfeff);
 export const GET = withAuth(
   validate({ query: sheetQuerySchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { query }) => {
     const res = await auth.tenant.run((tx) =>
-      markTemplate(tx, auth.tenant.tenantId, { role: auth.tenant.role, campusId: auth.tenant.campusId, userId: auth.userId }, query),
+      markTemplate(
+        tx,
+        auth.tenant.tenantId,
+        { role: auth.tenant.role, campusId: auth.tenant.campusId, postCampusId: auth.tenant.postCampusId, userId: auth.userId },
+        query,
+      ),
     );
     if (!res.ok) return resultFailure(res.failure, res.message);
     return new Response(BOM + res.data.csv, {

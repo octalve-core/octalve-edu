@@ -6,7 +6,7 @@ import type { NoticeMember } from "./audience";
 // Whom a member may ADDRESS a notice to (the maintainer's decision of 2026-12-24, task 0097). Who may READ one is ./audience.ts.
 //   ADMIN                      anyone in the school.
 //   CAMPUS_ADMIN               their campus (the route has judged it first: `announcementAudience` in lib/auth/campus-scope.ts).
-//   holds CAN_PUBLISH_CONTENT  the campus of their membership and its classes; staff bound to no campus belong to the whole school, and reach it.
+//   holds CAN_PUBLISH_CONTENT  the campus of the role they act in and its classes; staff bound to no campus belong to the whole school, and reach it.
 //   TEACHING_STAFF without it  the classes they teach, one to a notice: the ones they may open the roll of (`armAccess` in lib/attendance/access.ts).
 // A notice to a class is stored with the campus it goes to: the class's own or, for a class of the whole school, its author's. So the administrator of that campus sees and manages it, and
 // it goes to the pupils its author's own class lists name.
@@ -24,7 +24,8 @@ export async function noticeReach(tx: Tx, tenantId: string, author: NoticeAuthor
   if (author.role !== Role.TEACHING_STAFF && author.role !== Role.NON_TEACHING_STAFF) return null;
   if (author.permissions?.includes(Permission.CAN_PUBLISH_CONTENT)) return campusId ? { to: "CAMPUS", campusId } : { to: "SCHOOL" };
   if (author.role !== Role.TEACHING_STAFF) return null;
-  return { to: "CLASSES", classArmIds: await assignedArmIds(tx, tenantId, author.userId), campusId };
+  const { userId, postCampusId } = author;
+  return { to: "CLASSES", classArmIds: await assignedArmIds(tx, { tenantId, userId, postCampusId }), campusId };
 }
 
 export type Addressed =

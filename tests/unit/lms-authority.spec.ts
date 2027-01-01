@@ -20,7 +20,7 @@ import { createAssignmentSchema, submitAssignmentSchema, updateAssignmentSchema 
 
 const NORTH = "north";
 const SOUTH = "south";
-const actor = (role: Role, campusId: string | null = null, userId = "someone"): Actor => ({ userId, role, campusId });
+const actor = (role: Role, campusId: string | null = null, userId = "someone"): Actor => ({ userId, role, campusId, postCampusId: null });
 const work = (over: Partial<Work> = {}): Work => ({
   campusIds: [NORTH],
   subjectId: "maths",

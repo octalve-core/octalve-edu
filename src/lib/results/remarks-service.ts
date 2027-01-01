@@ -13,7 +13,8 @@ const refuse = (status: RemarkFailure["status"], code: string, message: string):
 /// The same sentence for a pupil who does not exist, who is another campus's, who is not on the roll of the term, and for a teacher who is not assigned to the pupil's arm: nothing is confirmed.
 export const NO_SUCH_PUPIL = "No such pupil on the roll of that term.";
 
-export type Caller = { role: string; userId: string; campusId: string | null };
+/// `postCampusId`: the campus of the post the request acts at (lib/tenant/acting.ts), or null for the main role.
+export type Caller = { role: string; userId: string; campusId: string | null; postCampusId: string | null };
 export type CardRemarks = {
   teacher: string | null;
   principal: string | null;
@@ -42,21 +43,19 @@ export async function remarksForCard(
     studentId: string;
     periodId: string;
     armId: string | null;
-    viewerRole: string;
-    viewerUserId: string;
-    viewerCampusId?: string | null;
+    viewer: Caller;
   },
 ): Promise<CardRemarks> {
-  const { studentId, periodId, armId, viewerRole, viewerUserId, viewerCampusId = null } = input;
+  const { studentId, periodId, armId, viewer } = input;
   const [isFrozen, row] = await Promise.all([
     frozen(tx, tenantId, studentId, periodId),
     tx.reportRemark.findUnique({ where: { tenantId_studentId_periodId: { tenantId, studentId, periodId } } }),
   ]);
   const teaches =
-    (viewerRole === "TEACHING_STAFF" && armId !== null && (await assignedArmIds(tx, tenantId, viewerUserId)).has(armId)) ||
-    (isCampusAdmin(viewerRole) && armId !== null && (await armIsOfCampus(tx, tenantId, armId, viewerCampusId)));
-  const may = remarkPermissions(viewerRole, teaches);
-  const seen = remarksVisibleTo(viewerRole, isFrozen);
+    (viewer.role === "TEACHING_STAFF" && armId !== null && (await assignedArmIds(tx, { tenantId, ...viewer })).has(armId)) ||
+    (isCampusAdmin(viewer.role) && armId !== null && (await armIsOfCampus(tx, tenantId, armId, viewer.campusId)));
+  const may = remarkPermissions(viewer.role, teaches);
+  const seen = remarksVisibleTo(viewer.role, isFrozen);
   return {
     teacher: seen ? (row?.teacherRemark ?? null) : null,
     principal: seen ? (row?.principalRemark ?? null) : null,
@@ -109,7 +108,7 @@ export async function saveReportRemarks(
   if (!enrolment) return refuse(404, "NOT_FOUND", NO_SUCH_PUPIL);
 
   const teaches =
-    (caller.role === "TEACHING_STAFF" && (await assignedArmIds(tx, tenantId, caller.userId)).has(enrolment.classArmId)) ||
+    (caller.role === "TEACHING_STAFF" && (await assignedArmIds(tx, { tenantId, ...caller })).has(enrolment.classArmId)) ||
     (isCampusAdmin(caller.role) && (await armIsOfCampus(tx, tenantId, enrolment.classArmId, caller.campusId)));
   // A teacher who does not teach this pupil is told what an unknown pupil is told.
   if (caller.role === "TEACHING_STAFF" && !teaches) return refuse(404, "NOT_FOUND", NO_SUCH_PUPIL);

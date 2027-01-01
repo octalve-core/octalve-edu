@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { BANK_STAFF_ROLES, FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { getPracticeSetForStaff, updatePracticeSet, FormsServiceError } from "@/lib/forms/forms-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { FormStatus } from "@prisma/client";
 
 const UpdateBody = z.object({
@@ -23,8 +24,7 @@ export const GET = withAuth(
       const form = await auth.tenant.run(async (tx) => {
         return getPracticeSetForStaff(tx, {
           formId,
-          tenantId: auth.tenant.tenantId,
-          userId: auth.userId,
+          ...actorIn(auth.tenant, auth.userId),
         });
       });
       return ok({ form });
@@ -53,8 +53,7 @@ export const PATCH = withAuth(
       const result = await auth.tenant.run(async (tx) => {
         return updatePracticeSet(tx, {
           formId,
-          tenantId: auth.tenant.tenantId,
-          userId: auth.userId,
+          ...actorIn(auth.tenant, auth.userId),
           title: parsed.data.title,
           instructions: parsed.data.instructions,
           status: parsed.data.status as FormStatus | undefined,

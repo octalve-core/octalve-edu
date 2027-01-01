@@ -53,7 +53,7 @@ export default async function FinancePage({ params }: { params: Promise<{ code: 
         description={`The invoices, fee structures and payment rules of ${tenant.tenantName}. The totals cover all invoices; the search and filters narrow the list.`}
       />
       <FinanceSections
-        schoolCode={tenant.tenantCode}
+        schoolCode={tenant.address}
         firstPage={plain<InvoicePage>(list)}
         totals={totals}
         feeStructures={plain<FeeItem[]>(fees)}

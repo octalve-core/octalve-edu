@@ -1,3 +1,4 @@
+import type { Actor } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { BankQuestionType, FormKind, FormStatus, FormAudienceKind, FormResponseStatus, FormMarkingStatus } from "@prisma/client";
 import {
@@ -30,10 +31,8 @@ export class FormsServiceError extends Error {
  */
 export async function createPracticeSet(
   tx: Tx,
-  params: {
-    tenantId: string;
+  params: Actor & {
     campusId?: string | null;
-    userId: string;
     title: string;
     instructions?: string | null;
     opensAt?: string | null;
@@ -76,6 +75,7 @@ export async function createPracticeSet(
   const bankItems = await bankSources(tx, {
     tenantId: params.tenantId,
     userId: params.userId,
+    postCampusId: params.postCampusId,
     ids: params.questions.flatMap((q) => (q.sourceItemId ? [q.sourceItemId] : [])),
   });
   if (!bankItems) throw new FormsServiceError("No such question in the question bank.", 404, "NOT_FOUND");
@@ -217,16 +217,15 @@ export async function listPracticeSetsForStaff(
  */
 export async function getPracticeSetForStaff(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
   },
 ) {
   if (
     !(await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "view",
       kind: FormKind.PRACTICE_SET,
@@ -239,6 +238,7 @@ export async function getPracticeSetForStaff(
     (await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "manage",
       kind: FormKind.PRACTICE_SET,
@@ -280,10 +280,8 @@ export async function getPracticeSetForStaff(
  */
 export async function updatePracticeSet(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
     title?: string;
     instructions?: string | null;
     status?: FormStatus;
@@ -297,6 +295,7 @@ export async function updatePracticeSet(
     !(await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "manage",
       kind: FormKind.PRACTICE_SET,
@@ -389,16 +388,15 @@ export async function updatePracticeSet(
  */
 export async function closePracticeSet(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
   },
 ) {
   return updatePracticeSet(tx, {
     formId: params.formId,
     tenantId: params.tenantId,
     userId: params.userId,
+    postCampusId: params.postCampusId,
     status: FormStatus.CLOSED,
   });
 }
@@ -747,16 +745,15 @@ export async function submitPracticeSetForPupil(
  */
 export async function getPracticeSetResponsesForStaff(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
   },
 ) {
   if (
     !(await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "read",
       kind: FormKind.PRACTICE_SET,

@@ -13,7 +13,7 @@ export const POST = withAuth(
     { body: recordManualPaymentSchema },
     async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string; id: string }> }, { body }) => {
       try {
-        const { code, id } = await ctx.params;
+        const { id } = await ctx.params;
         // A campus administrator records money only against their own campus's students' invoices (404 for any other). A bursar who holds
         // CAN_MANAGE_FINANCE is school-wide and unchanged.
         if (auth.tenant.role === "CAMPUS_ADMIN") {
@@ -22,7 +22,7 @@ export const POST = withAuth(
         }
         const res = await recordManualPayment(
           auth.tenant.tenantId,
-          code,
+          auth.tenant.tenantCode, // the receipt number is made from the school's own code, not from the address
           id,
           {
             amount: body.amount,

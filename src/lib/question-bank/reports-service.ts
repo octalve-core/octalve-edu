@@ -1,4 +1,5 @@
 import { Prisma, QuestionReportOutcome, QuestionReportStatus } from "@prisma/client";
+import type { Actor } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { writeBankAudit } from "@/lib/question-bank/audit";
 import { effectiveSettingsIn } from "@/lib/question-bank/settings-service";
@@ -60,10 +61,8 @@ async function enforceReportLimits(tx: Tx, tenantId: string, role: "PUPIL" | "TE
  */
 export async function reportQuestionAsTeacher(
   tx: Tx,
-  params: {
-    tenantId: string;
+  params: Actor & {
     campusId?: string | null;
-    userId: string;
     itemId: string;
     reason: string;
   },
@@ -78,7 +77,7 @@ export async function reportQuestionAsTeacher(
     throw new ReportServiceError(sanitized.message, 400, "VALIDATION");
   }
 
-  const viewer = await loadViewer(tx, params.tenantId, params.userId);
+  const viewer = await loadViewer(tx, params);
   const item = await tx.questionBankItem.findFirst({
     where: { tenantId: params.tenantId, id: params.itemId },
     select: {
@@ -254,15 +253,13 @@ export async function reportQuestionAsPupil(
  */
 export async function listReportsForReviewer(
   tx: Tx,
-  params: {
-    tenantId: string;
+  params: Actor & {
     campusId?: string | null;
-    userId: string;
     status?: QuestionReportStatus | "ALL";
     itemId?: string;
   },
 ) {
-  const viewer = await loadViewer(tx, params.tenantId, params.userId);
+  const viewer = await loadViewer(tx, params);
   const where: Prisma.QuestionReportWhereInput = {
     tenantId: params.tenantId,
   };
@@ -513,9 +510,7 @@ async function auditCorrection(
  */
 export async function resolveQuestionReport(
   tx: Tx,
-  params: {
-    tenantId: string;
-    userId: string;
+  params: Actor & {
     reportId: string;
     outcome: QuestionReportOutcome;
     outcomeReason: string;
@@ -536,7 +531,7 @@ export async function resolveQuestionReport(
   }
 
   const [viewer, report] = await Promise.all([
-    loadViewer(tx, params.tenantId, params.userId),
+    loadViewer(tx, params),
     tx.questionReport.findFirst({
       where: { tenantId: params.tenantId, id: params.reportId },
       include: { bankItem: { select: { id: true, campusId: true, subjectKey: true, status: true } } },

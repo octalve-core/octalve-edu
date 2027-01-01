@@ -37,6 +37,8 @@ const ctx = (
 ): TenantAuthContext["tenant"] => ({
   tenantId: trustedTenantId(t.id),
   tenantCode: t.code,
+  address: t.code,
+  postCampusId: null,
   tenantName: t.name,
   schoolType,
   role,

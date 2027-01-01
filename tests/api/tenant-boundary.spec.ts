@@ -238,7 +238,7 @@ test.describe("EVERY tenant route enforces the boundary", () => {
   });
 
   for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"] as const) {
-    test(`${method}: another school's code → 403, no session → 401, no school at all → 403 — on every route that has it`, async () => {
+    test(`${method}: another school's code → 403, no session → 401, no school at all → 403, a campus without a post → 403 — on every route that has it`, async () => {
       for (const route of routes.filter((r) => r.methods.includes(method))) {
         const url = (code: string) => route.urlPath.replace("[code]", code);
         const body = method === "GET" ? {} : { body: {} };
@@ -254,6 +254,10 @@ test.describe("EVERY tenant route enforces the boundary", () => {
         expect(gone.status, `${method} ${url(a.code)} as a DEACTIVATED member of that very school`).toBe(403);
         expect(gone.json).toEqual(NO_ACCESS);
         expect((await request(a.code)).status, `${method} ${url(a.code)} signed out`).toBe(401);
+        // The address can also name a campus (ADR 0019). Somebody who holds no post there gets a stranger's answer, on every route: here the school's own administrator.
+        const noPost = await request(`${a.code}~${a.campuses[0].id}`, "adminA");
+        expect(noPost.status, `${method} ${url(a.code)} at a campus where the person holds no post`).toBe(403);
+        expect(noPost.json).toEqual(NO_ACCESS);
       }
     });
   }

@@ -7,19 +7,19 @@ import type { ViewerProfile } from "./rules";
 // membership (which an invitation may leave empty). A class arm also brings the campus of its class.
 //   STUDENT        - their own record and its ACTIVE enrolments;
 //   PARENT         - the same for each pupil an APPROVED link names;
-//   TEACHING_STAFF - the arms they are assigned to (`assignedArmIds`).
+//   TEACHING_STAFF - the arms they are assigned to in the role the request acts in (`assignedArmIds`).
 // Pupils are the ones the portal shows: not archived, not expelled. Every other role is reached by role and by the campus of their membership.
 
-/// The member as the request knows them.
-export type NoticeMember = Pick<ViewerProfile, "userId" | "role" | "campusId">;
+/// The member as the request knows them. `postCampusId`: the campus of the post it acts at (lib/tenant/acting.ts), or null for the main role.
+export type NoticeMember = Pick<ViewerProfile, "userId" | "role" | "campusId"> & { postCampusId: string | null };
 
 const campusesOf = (rows: { classGroup: { campusId: string | null } }[]) => rows.flatMap((row) => row.classGroup.campusId ?? []);
 
 export async function noticeViewer(tx: Tx, tenantId: string, member: NoticeMember): Promise<ViewerProfile> {
-  const { userId, role } = member;
+  const { userId, role, postCampusId } = member;
 
   if (role === Role.TEACHING_STAFF) {
-    const classArmIds = [...(await assignedArmIds(tx, tenantId, userId))];
+    const classArmIds = [...(await assignedArmIds(tx, { tenantId, userId, postCampusId }))];
     if (classArmIds.length === 0) return member;
     const arms = await tx.classArm.findMany({
       where: { tenantId, id: { in: classArmIds } },

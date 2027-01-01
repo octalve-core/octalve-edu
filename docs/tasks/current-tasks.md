@@ -1072,3 +1072,10 @@
 
 - [x] Import, billing, publishing, a program's bill run and certificates, and every kind of message to many
 - [x] Tests: the same runs as TASK-0099, and one that counts the statements
+
+## TASK-0101: A role at each of several campuses: the table and who a request acts as
+
+[Task file](0101-campus-roles-the-table-and-the-resolver.md). Built on `claude/octalve-campus-posts`.
+
+- [x] A role at each of several campuses: the table and who a request acts as
+- [x] Tests: Database and unit specs 89, the API specs of the changed parts 324, the project api-by-post 283 passed and 1 skipped. The three tests written for the review's findings fail on the code before. The whole suite was run on top of all four steps (task 0104), not on this branch alone.

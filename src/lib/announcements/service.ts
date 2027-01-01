@@ -51,8 +51,9 @@ async function manageRefusal(
   editor: NoticeMember,
   action: "edit" | "delete",
 ): Promise<{ ok: false; failure: AnnouncementFailure; detail?: string } | null> {
-  if (canManageAnnouncement(notice, editor)) return null;
-  if (!isAnnouncementVisible(notice, await noticeViewer(tx, tenantId, editor))) return { ok: false, failure: "NOT_FOUND" };
+  const viewer = await noticeViewer(tx, tenantId, editor);
+  if (canManageAnnouncement(notice, viewer)) return null;
+  if (!isAnnouncementVisible(notice, viewer)) return { ok: false, failure: "NOT_FOUND" };
   return {
     ok: false,
     failure: "UNAUTHORIZED",

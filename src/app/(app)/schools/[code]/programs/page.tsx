@@ -28,7 +28,7 @@ export default async function ProgramsPage({ params }: { params: Promise<{ code:
         title="Programs"
         description={`Learning at ${tenant.tenantName} that is not a normal class: a memorisation program, a short course. Each has its own levels and groups.`}
       />
-      <ProgramsList schoolCode={tenant.tenantCode} canCreate={isAdmin && !tenant.support} campuses={campuses} />
+      <ProgramsList schoolCode={tenant.address} canCreate={isAdmin && !tenant.support} campuses={campuses} />
     </div>
   );
 }

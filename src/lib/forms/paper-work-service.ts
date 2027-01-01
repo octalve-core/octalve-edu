@@ -1,3 +1,4 @@
+import type { Actor } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { FormAudienceKind, FormKind, FormStatus, TurnInStatus } from "@prisma/client";
 import {
@@ -21,8 +22,8 @@ export class PaperWorkError extends Error {
 }
 
 /// Paper work the person may not reach is answered as one that does not exist (the campus rule for forms, task 0024).
-async function requirePaperWork(tx: Tx, tenantId: string, userId: string, formId: string, access: "view" | "read" | "manage") {
-  if (!(await reachForm(tx, { tenantId, userId, formId, access, kind: FormKind.PAPER_WORK }))) {
+async function requirePaperWork(tx: Tx, actor: Actor, formId: string, access: "view" | "read" | "manage") {
+  if (!(await reachForm(tx, { ...actor, formId, access, kind: FormKind.PAPER_WORK }))) {
     throw new PaperWorkError("Paper work assignment not found.", 404);
   }
 }
@@ -179,8 +180,9 @@ export async function listPaperWorkForStaff(tx: Tx, tenantId: string, campusId?:
 /**
  * Retrieves full details and live student roll call for a single paper work.
  */
-export async function getPaperWorkForStaff(tx: Tx, tenantId: string, userId: string, formId: string) {
-  await requirePaperWork(tx, tenantId, userId, formId, "read");
+export async function getPaperWorkForStaff(tx: Tx, actor: Actor, formId: string) {
+  const { tenantId } = actor;
+  await requirePaperWork(tx, actor, formId, "read");
   const form = await tx.form.findFirst({
     where: { id: formId, tenantId, kind: FormKind.PAPER_WORK },
     include: {
@@ -250,14 +252,14 @@ export async function getPaperWorkForStaff(tx: Tx, tenantId: string, userId: str
  */
 export async function updateTurnIn(
   tx: Tx,
-  tenantId: string,
-  staffUserId: string,
+  actor: Actor,
   formId: string,
   studentId: string,
   targetStatus: TurnInStatus,
   note?: string | null,
 ) {
-  await requirePaperWork(tx, tenantId, staffUserId, formId, "manage");
+  const { tenantId, userId: staffUserId } = actor;
+  await requirePaperWork(tx, actor, formId, "manage");
   const form = await tx.form.findFirst({
     where: { id: formId, tenantId, kind: FormKind.PAPER_WORK },
     select: { id: true, closesAt: true, status: true },
@@ -317,12 +319,12 @@ export async function updateTurnIn(
  */
 export async function batchUpdateTurnIns(
   tx: Tx,
-  tenantId: string,
-  staffUserId: string,
+  actor: Actor,
   formId: string,
   updates: Array<{ studentId: string; status: TurnInStatus; note?: string | null }>,
 ) {
-  await requirePaperWork(tx, tenantId, staffUserId, formId, "manage");
+  const { tenantId, userId: staffUserId } = actor;
+  await requirePaperWork(tx, actor, formId, "manage");
   const form = await tx.form.findFirst({
     where: { id: formId, tenantId, kind: FormKind.PAPER_WORK },
     select: { id: true, closesAt: true },
@@ -385,8 +387,9 @@ export async function batchUpdateTurnIns(
 /**
  * Synchronizes roll call roster if new students enrolled into targeted classes after creation.
  */
-export async function syncRosterForPaperWork(tx: Tx, tenantId: string, userId: string, formId: string) {
-  await requirePaperWork(tx, tenantId, userId, formId, "manage");
+export async function syncRosterForPaperWork(tx: Tx, actor: Actor, formId: string) {
+  const { tenantId } = actor;
+  await requirePaperWork(tx, actor, formId, "manage");
   const form = await tx.form.findFirst({
     where: { id: formId, tenantId, kind: FormKind.PAPER_WORK },
     include: { audiences: true },
@@ -453,8 +456,9 @@ export async function syncRosterForPaperWork(tx: Tx, tenantId: string, userId: s
 /**
  * Closes paper work assignment.
  */
-export async function closePaperWork(tx: Tx, tenantId: string, staffUserId: string, formId: string) {
-  await requirePaperWork(tx, tenantId, staffUserId, formId, "manage");
+export async function closePaperWork(tx: Tx, actor: Actor, formId: string) {
+  const { tenantId, userId: staffUserId } = actor;
+  await requirePaperWork(tx, actor, formId, "manage");
   const form = await tx.form.findFirst({
     where: { id: formId, tenantId, kind: FormKind.PAPER_WORK },
   });

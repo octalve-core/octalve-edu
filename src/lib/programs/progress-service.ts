@@ -118,11 +118,11 @@ export async function progressAccessOf(
   writers: ProgressWriters,
 ): Promise<ProgressAccess> {
   const read = await accessOf(tx, tenantId, userId, programId, viewer);
-  const admin = viewer.level === "SUPER" || viewer.level === "ADMIN";
-  if (admin) return { userId, admin, supervisor: true, read, writeAll: true, writeGroups: new Set() };
-  const byRole = await assignedGroupsByRole(tx, tenantId, userId, programId);
+  if (viewer.level === "SUPER" || viewer.level === "ADMIN")
+    return { userId, admin: true, supervisor: true, read, writeAll: true, writeGroups: new Set() };
+  const byRole = await assignedGroupsByRole(tx, tenantId, { userId, campusId: viewer.campusId }, programId);
   const groups = new Set(writerRoles(writers).flatMap((role) => byRole[role]));
-  return { userId, admin, supervisor: read.supervisor, read, writeAll: false, writeGroups: groups };
+  return { userId, admin: false, supervisor: read.supervisor, read, writeAll: false, writeGroups: groups };
 }
 
 const canVerifyAtAll = (access: ProgressAccess): boolean => access.admin || access.supervisor;

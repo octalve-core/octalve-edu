@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { Actor } from "@/lib/tenant/acting";
 import { forShareToken, setTenantContext, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import { MfaUnavailableError } from "@/lib/auth/mfa/secret-box";
@@ -205,16 +206,15 @@ export async function listQuestionnairesForStaff(
  */
 export async function getQuestionnaireForStaff(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
   },
 ) {
   if (
     !(await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "view",
       kind: FormKind.QUESTIONNAIRE,
@@ -259,10 +259,8 @@ export async function getQuestionnaireForStaff(
  */
 export async function updateQuestionnaire(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
     title?: string;
     instructions?: string | null;
     status?: FormStatus;
@@ -278,6 +276,7 @@ export async function updateQuestionnaire(
     !(await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "manage",
       kind: FormKind.QUESTIONNAIRE,
@@ -391,16 +390,15 @@ export async function updateQuestionnaire(
  */
 export async function closeQuestionnaire(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
   },
 ) {
   return updateQuestionnaire(tx, {
     formId: params.formId,
     tenantId: params.tenantId,
     userId: params.userId,
+    postCampusId: params.postCampusId,
     status: FormStatus.CLOSED,
   });
 }
@@ -410,16 +408,15 @@ export async function closeQuestionnaire(
  */
 export async function getQuestionnaireAnalytics(
   tx: Tx,
-  params: {
+  params: Actor & {
     formId: string;
-    tenantId: string;
-    userId: string;
   },
 ) {
   if (
     !(await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "read",
       kind: FormKind.QUESTIONNAIRE,

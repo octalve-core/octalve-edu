@@ -13,6 +13,8 @@ export interface TransitionContext {
   hasApprovePermission: boolean;
   /// True when the actor is the user who ENTERED this result (`enteredByStaffId`, which holds a user id). Defaults to false.
   isAuthor?: boolean;
+  /// True when the actor changed the mark after somebody entered it, at any time. Defaults to false. It counts for approving only: sending stays with who entered it.
+  hasChanged?: boolean;
   reason?: string | null;
 }
 
@@ -21,7 +23,7 @@ export interface TransitionContext {
  *
  * Rules:
  * - DRAFT -> SUBMITTED: only the teacher who entered the result, or an admin (plan F5).
- * - SUBMITTED -> APPROVED: requires CAN_APPROVE_RESULTS or ADMIN, and the approver is not the author (an ADMIN may).
+ * - SUBMITTED -> APPROVED: requires CAN_APPROVE_RESULTS or ADMIN, and the approver neither entered the mark nor changed it (an ADMIN may).
  * - SUBMITTED -> DRAFT: rejection back to author; requires CAN_APPROVE_RESULTS or ADMIN, and a reason.
  * - APPROVED -> PUBLISHED: requires CAN_APPROVE_RESULTS or ADMIN.
  * - APPROVED -> SUBMITTED: pullback to review; requires CAN_APPROVE_RESULTS or ADMIN, and a reason.
@@ -50,8 +52,8 @@ export function canTransitionResult(fromStatus: ResultStatus, toStatus: ResultSt
         if (!hasApprovalAuthority) {
           return { allowed: false, error: "Approving results requires CAN_APPROVE_RESULTS or ADMIN", code: "UNAUTHORIZED" };
         }
-        if (ctx.isAuthor && !ctx.isAdmin) {
-          return { allowed: false, error: "You cannot approve results that you entered yourself", code: "UNAUTHORIZED" };
+        if ((ctx.isAuthor || ctx.hasChanged) && !ctx.isAdmin) {
+          return { allowed: false, error: "You cannot approve results that you entered or changed yourself", code: "UNAUTHORIZED" };
         }
         return { allowed: true, reasonRequired: false };
       }

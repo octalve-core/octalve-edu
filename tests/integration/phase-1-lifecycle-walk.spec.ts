@@ -35,9 +35,13 @@ let teacherUser: TestUser;
 let studentUser: TestUser;
 let parentUser: TestUser;
 
+const viewer = (role: Role, userId: string) => ({ role, userId, campusId: null, postCampusId: null });
+
 const tenantCtx = (role: Role = Role.ADMIN, campusId: string | null = null): TenantAuthContext["tenant"] => ({
   tenantId: trustedTenantId(school.id),
   tenantCode: school.code,
+  address: school.code,
+  postCampusId: null,
   tenantName: school.name,
   schoolType: "K12",
   role,
@@ -294,7 +298,7 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
             },
           ],
         },
-        { role: "TEACHING_STAFF", campusId: null },
+        { role: "TEACHING_STAFF", campusId: null, postCampusId: null },
       ),
     );
     expect(recordRes.ok).toBe(true);
@@ -338,7 +342,7 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
 
     // Student views own report card
     const studentReport = await student.run((tx) =>
-      getStudentReportCard(tx, school.id, studentRecordId, periodId, "STUDENT", studentUser.id),
+      getStudentReportCard(tx, school.id, studentRecordId, periodId, viewer("STUDENT", studentUser.id)),
     );
     expect(studentReport.ok).toBe(true);
     if (!studentReport.ok || !studentReport.data) return;
@@ -349,7 +353,9 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
 
     // Parent views child's report card
     const parent = tenantCtx(Role.PARENT);
-    const parentReport = await parent.run((tx) => getStudentReportCard(tx, school.id, studentRecordId, periodId, "PARENT", parentUser.id));
+    const parentReport = await parent.run((tx) =>
+      getStudentReportCard(tx, school.id, studentRecordId, periodId, viewer("PARENT", parentUser.id)),
+    );
     expect(parentReport.ok).toBe(true);
   });
 
@@ -427,7 +433,7 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
     // Publish Announcement targeted to Students and Parents
     const noticeRes = await createAnnouncement(
       school.id,
-      { userId: adminUser.id, role: Role.ADMIN },
+      { userId: adminUser.id, role: Role.ADMIN, postCampusId: null },
       {
         title: "Welcome to Academic Session 2026/2027",
         body: "Orientation begins next Monday. All fee payments must be finalized.",
@@ -445,6 +451,7 @@ test.describe.serial("Phase 1 Complete Operational Lifecycle Walk", () => {
       {
         role: Role.STUDENT,
         userId: studentUser.id,
+        postCampusId: null,
       },
       { page: 1, pageSize: 25 },
     );

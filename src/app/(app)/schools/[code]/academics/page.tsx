@@ -13,6 +13,7 @@ import { PromotionPanel } from "@/components/academics/promotion/PromotionPanel"
 import { isSection } from "@/components/academics/model";
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
 import { classesToSetWorkFor } from "@/lib/lms/facts";
+import { actorIn } from "@/lib/tenant/acting";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Academic setup" };
@@ -65,7 +66,7 @@ export default async function AcademicsPage({
         where: {
           tenantId: tenant.tenantId,
           archivedAt: null,
-          ...classesToSetWorkFor({ userId: session.userId, role: tenant.role, campusId: tenant.campusId }),
+          ...classesToSetWorkFor({ ...actorIn(tenant, session.userId), role: tenant.role, campusId: tenant.campusId }),
         },
         select: { id: true, name: true },
         orderBy: { name: "asc" },
@@ -127,16 +128,16 @@ export default async function AcademicsPage({
                 : `The school year, classes, subjects, timetable and grading for ${tenant.tenantName}. Nothing here is ever deleted — old items are archived.`
         }
       />
-      <SectionNav schoolCode={tenant.tenantCode} current={section} hide={mayPromote ? [] : ["promotion"]} />
+      <SectionNav schoolCode={tenant.address} current={section} hide={mayPromote ? [] : ["promotion"]} />
       <div className="mt-8">
-        {section === "timetable" && <TimetablePanel schoolCode={tenant.tenantCode} readOnly={readOnly} />}
-        {section === "attendance" && <AttendancePanel schoolCode={tenant.tenantCode} readOnly={!canTakeRoll} />}
+        {section === "timetable" && <TimetablePanel schoolCode={tenant.address} readOnly={readOnly} />}
+        {section === "attendance" && <AttendancePanel schoolCode={tenant.address} readOnly={!canTakeRoll} />}
         {section === "lms" && (
-          <LmsPanel schoolCode={tenant.tenantCode} canManage={canTakeRoll} subjects={subjects} classGroups={classGroups} />
+          <LmsPanel schoolCode={tenant.address} canManage={canTakeRoll} subjects={subjects} classGroups={classGroups} />
         )}
         {section === "sessions" && (
           <SessionsPanel
-            schoolCode={tenant.tenantCode}
+            schoolCode={tenant.address}
             campuses={campuses}
             schoolType={tenant.schoolType}
             readOnly={readOnly && !campusAdmin}
@@ -144,13 +145,13 @@ export default async function AcademicsPage({
           />
         )}
         {section === "classes" && (
-          <ClassesPanel schoolCode={tenant.tenantCode} campuses={campuses} readOnly={readOnly && !campusAdmin} ownCampusId={ownCampusId} />
+          <ClassesPanel schoolCode={tenant.address} campuses={campuses} readOnly={readOnly && !campusAdmin} ownCampusId={ownCampusId} />
         )}
-        {section === "assessment" && <AssessmentPanel schoolCode={tenant.tenantCode} readOnly={readOnly} />}
-        {section === "grading" && <GradingPanel schoolCode={tenant.tenantCode} readOnly={readOnly} />}
+        {section === "assessment" && <AssessmentPanel schoolCode={tenant.address} readOnly={readOnly} />}
+        {section === "grading" && <GradingPanel schoolCode={tenant.address} readOnly={readOnly} />}
         {section === "promotion" && promotion && (
           <PromotionPanel
-            schoolCode={tenant.tenantCode}
+            schoolCode={tenant.address}
             sessions={promotion.sessions}
             classes={promotion.classes}
             schoolType={tenant.schoolType}

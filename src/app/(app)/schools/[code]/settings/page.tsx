@@ -36,7 +36,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ code:
       {!tenant.support && (
         <p className="mb-6 text-sm text-fg-muted">
           Need help from the platform team?{" "}
-          <Link href={`/schools/${tenant.tenantCode}/support`} className="font-semibold text-brand-fg underline">
+          <Link href={`/schools/${tenant.address}/support`} className="font-semibold text-brand-fg underline">
             Support access
           </Link>{" "}
           lets you allow them to look at parts of the school, and shows what they looked at.
@@ -44,19 +44,19 @@ export default async function SettingsPage({ params }: { params: Promise<{ code:
       )}
       {/* A support view only reads: the whole form is switched off (a disabled fieldset disables every control inside it). The API refuses a write anyway. */}
       <fieldset disabled={Boolean(tenant.support)} className="min-w-0">
-        <SchoolSettingsPanel schoolCode={tenant.tenantCode} />
-        <CampusesPanel schoolCode={tenant.tenantCode} />
+        <SchoolSettingsPanel schoolCode={tenant.address} />
+        <CampusesPanel schoolCode={tenant.address} />
       </fieldset>
       {/* The discipline switch is not a grantable support area (a disciplinary policy): a support view does not see it. */}
-      {!tenant.support && <DisciplineSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ReportCardGatePanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ProgramsSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ProgramAttendanceSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ProgramAssessmentsSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ProgramFeesSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ProgramProgressSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ProgramProgressStudentSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
-      {!tenant.support && <ProgramProgressGuardianSettingsPanel schoolCode={tenant.tenantCode} hasMfa={hasMfa} />}
+      {!tenant.support && <DisciplineSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ReportCardGatePanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ProgramsSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ProgramAttendanceSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ProgramAssessmentsSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ProgramFeesSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ProgramProgressSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ProgramProgressStudentSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
+      {!tenant.support && <ProgramProgressGuardianSettingsPanel schoolCode={tenant.address} hasMfa={hasMfa} />}
     </div>
   );
 }

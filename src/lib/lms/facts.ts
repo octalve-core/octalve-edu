@@ -1,5 +1,6 @@
 import { EnrollmentStatus, Prisma, Role, SessionStatus } from "@prisma/client";
 import { isTemplateHidden } from "@/lib/question-bank/assessments";
+import { classesOfRole } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { isStaff, teachingKey, type Actor, type Pupil, type Teaching, type Work } from "./authority";
 
@@ -80,11 +81,15 @@ export async function findMaterialWork(tx: Tx, tenantId: string, id: string) {
   return row ? { row, work: toWork(row, (await settersOf(tx, tenantId, "LearningMaterial", [id])).get(id)) } : null;
 }
 
-/// What a teacher is assigned to teach (subject assignments of their live staff record). Only a teacher's reach depends on it, so nobody else pays for the look-up.
+/// What a teacher is assigned to teach in the role the request acts in (subject assignments of their live staff record). Only a teacher's reach depends on it, so nobody else pays for the look-up.
 export async function teachingOf(tx: Tx, tenantId: string, actor: Actor): Promise<Teaching> {
   if (actor.role !== Role.TEACHING_STAFF) return new Set();
   const rows = await tx.staffSubjectAssignment.findMany({
-    where: { tenantId, staffRecord: { userId: actor.userId, archivedAt: null } },
+    where: {
+      tenantId,
+      staffRecord: { userId: actor.userId, archivedAt: null },
+      classArm: { classGroup: await classesOfRole(tx, { tenantId, ...actor }) },
+    },
     select: { classArmId: true, subjectId: true },
   });
   return new Set(rows.map((row) => teachingKey(row.classArmId, row.subjectId)));

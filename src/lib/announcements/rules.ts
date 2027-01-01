@@ -104,6 +104,14 @@ export function matchesAudience(
   return true;
 }
 
+/// Whether the place its author acts at is one the notice belongs to (ADR 0019). A notice for the whole school belongs to every place; one of a campus to that campus, and to where the author teaches in
+/// the role they act in. Somebody bound to no campus belongs to the whole school.
+const atItsPlace = (announcement: Pick<AnnouncementLike, "campusId">, author: Pick<ViewerProfile, "campusId" | "campusIds">): boolean =>
+  !announcement.campusId ||
+  !author.campusId ||
+  announcement.campusId === author.campusId ||
+  (author.campusIds?.includes(announcement.campusId) ?? false);
+
 /**
  * Determines if an announcement should be visible in a viewer's feed.
  * Admins and authors can always see their own draft/archived announcements.
@@ -120,8 +128,8 @@ export function isAnnouncementVisible(announcement: AnnouncementLike, viewer: Vi
     return true;
   }
 
-  // Authors can always see their own announcements (even drafts or expired)
-  if (viewer.userId && announcement.authorUserId === viewer.userId) {
+  // Authors can always see their own announcements (even drafts or expired), at the campus they are for
+  if (viewer.userId && announcement.authorUserId === viewer.userId && atItsPlace(announcement, viewer)) {
     return true;
   }
 
@@ -152,10 +160,10 @@ export function sortAnnouncements<T extends Pick<AnnouncementLike, "isPinned" | 
  */
 export function canManageAnnouncement(
   announcement: Pick<AnnouncementLike, "authorUserId" | "campusId">,
-  viewer: { userId: string; role: Role; campusId?: string | null },
+  viewer: Pick<ViewerProfile, "userId" | "role" | "campusId" | "campusIds">,
 ): boolean {
   if (viewer.role === Role.ADMIN) return true;
   // A campus administrator manages whatever belongs to THEIR campus, whoever wrote it; a school-wide announcement (no campus) is not theirs.
   if (viewer.role === Role.CAMPUS_ADMIN && viewer.campusId && announcement.campusId === viewer.campusId) return true;
-  return viewer.userId === announcement.authorUserId;
+  return viewer.userId === announcement.authorUserId && atItsPlace(announcement, viewer);
 }

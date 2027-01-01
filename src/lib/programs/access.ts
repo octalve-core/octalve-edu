@@ -6,12 +6,18 @@ import { groupAndInner } from "./people-rules";
 // Who may see and change a program (task 0027, design 2 points 3 and 4). Read at every request from the live data: an ended program admin, a deactivated membership or a campus the program no
 // longer runs in loses the authority at once, with nothing to clean up. A program the person has no place in is "not found", exactly like one that does not exist.
 
-/// SUPER: the school's administrator. ADMIN: a program admin (named by the school's administrator, holding an active staff membership whose campus is empty or one the program runs in).
+// A place belongs to the person, and counts in the role the request acts in (ADR 0019): the campus asked about is that role's, whichever campuses their other roles are at.
+
+/// SUPER: the school's administrator. ADMIN: a program admin (named by the school's administrator, an active member of staff acting for the whole school or a campus the program runs in).
 /// CAMPUS: the administrator of a campus the program runs in - they read the program and (from slice P2) manage their own campus's people, never its structure.
 /// STAFF (slice P3): a supervisor, a teacher or a recorder of the program, named by the school's administrator or a program admin. They READ the program; what else they may do is decided per
 /// group (a supervisor reads and corrects everything; a teacher or a recorder takes attendance for the groups they are assigned to) and never by this level.
 export type ProgramViewer =
-  { level: "SUPER" } | { level: "ADMIN" } | { level: "CAMPUS"; campusId: string } | { level: "STAFF"; userId: string; supervisor: boolean };
+  | { level: "SUPER" }
+  | { level: "ADMIN" }
+  | { level: "CAMPUS"; campusId: string }
+  /// `campusId`: the campus the request acts at, or null for the whole school.
+  | { level: "STAFF"; userId: string; campusId: string | null; supervisor: boolean };
 
 export const canManage = (viewer: ProgramViewer): boolean => viewer.level === "SUPER" || viewer.level === "ADMIN";
 
@@ -20,10 +26,10 @@ export const STAFF_ROLES: readonly Role[] = [Role.ADMIN, Role.CAMPUS_ADMIN, Role
 
 type Auth = Pick<TenantAuthContext, "userId" | "tenant">;
 
-/// Does a membership at `membershipCampusId` count in a program that runs in `programCampusIds`? A school-wide program (no campus) takes anyone; otherwise the person's campus is empty
+/// Does somebody at `campusId` count in a program that runs in `programCampusIds`? A school-wide program (no campus) takes anyone; otherwise the person's campus is empty
 /// (the whole school) or one the program runs in.
-export const placeFits = (programCampusIds: readonly string[], membershipCampusId: string | null): boolean =>
-  programCampusIds.length === 0 || membershipCampusId === null || programCampusIds.includes(membershipCampusId);
+export const placeFits = (programCampusIds: readonly string[], campusId: string | null): boolean =>
+  programCampusIds.length === 0 || campusId === null || programCampusIds.includes(campusId);
 
 /// The program admin places a person holds that are live: the place is active and the membership behind it is an active staff one.
 const liveAdminPlaces = (tx: Tx, tenantId: string, userId: string, programId?: string) =>
@@ -36,7 +42,7 @@ const liveAdminPlaces = (tx: Tx, tenantId: string, userId: string, programId?: s
       status: ProgramStaffStatus.ACTIVE,
       membership: { deactivatedAt: null, role: { in: [...STAFF_ROLES] } },
     },
-    select: { programId: true, membership: { select: { campusId: true } } },
+    select: { programId: true },
   });
 
 const STAFF_PLACE_ROLES = [ProgramStaffRole.SUPERVISOR, ProgramStaffRole.TEACHER, ProgramStaffRole.RECORDER];
@@ -53,13 +59,16 @@ const liveStaffPlaces = (tx: Tx, tenantId: string, userId: string, programId?: s
       status: ProgramStaffStatus.ACTIVE,
       membership: { deactivatedAt: null, role: { in: [...STAFF_ROLES] } },
     },
-    select: { id: true, programId: true, role: true, membership: { select: { campusId: true } } },
+    select: { id: true, programId: true, role: true },
   });
 
-/// The places that count in this program (the membership's campus fits the campuses the program runs in).
-async function fittingStaffPlaces(tx: Tx, tenantId: string, userId: string, programId: string) {
+/// The person a program is opened for: `campusId` is the campus the request acts at (null = the whole school).
+export type ProgramPerson = { userId: string; campusId: string | null };
+
+/// The places that count in this program: all of them when the campus the request acts at fits the campuses the program runs in, and otherwise none.
+async function fittingStaffPlaces(tx: Tx, tenantId: string, person: ProgramPerson, programId: string) {
   const linked = (await tx.programCampus.findMany({ where: { tenantId, programId }, select: { campusId: true } })).map((r) => r.campusId);
-  return (await liveStaffPlaces(tx, tenantId, userId, programId)).filter((place) => placeFits(linked, place.membership.campusId));
+  return placeFits(linked, person.campusId) ? liveStaffPlaces(tx, tenantId, person.userId, programId) : [];
 }
 
 /// The groups (and everything inside them) a teacher and a recorder are each assigned to, kept apart (progress records let the program choose which of the two write). A supervisor and an
@@ -67,11 +76,11 @@ async function fittingStaffPlaces(tx: Tx, tenantId: string, userId: string, prog
 export async function assignedGroupsByRole(
   tx: Tx,
   tenantId: string,
-  userId: string,
+  person: ProgramPerson,
   programId: string,
 ): Promise<{ TEACHER: string[]; RECORDER: string[] }> {
   const [places, groups] = await Promise.all([
-    fittingStaffPlaces(tx, tenantId, userId, programId),
+    fittingStaffPlaces(tx, tenantId, person, programId),
     tx.programGroup.findMany({ where: { tenantId, programId }, select: { id: true, parentId: true, name: true } }),
   ]);
   const out = { TEACHER: [] as string[], RECORDER: [] as string[] };
@@ -88,14 +97,14 @@ export async function assignedGroupsByRole(
 }
 
 /// The groups a teacher or a recorder is assigned to in a program, and everything inside them.
-export async function assignedGroupIds(tx: Tx, tenantId: string, userId: string, programId: string): Promise<string[]> {
-  const byRole = await assignedGroupsByRole(tx, tenantId, userId, programId);
+export async function assignedGroupIds(tx: Tx, tenantId: string, person: ProgramPerson, programId: string): Promise<string[]> {
+  const byRole = await assignedGroupsByRole(tx, tenantId, person, programId);
   return [...new Set([...byRole.TEACHER, ...byRole.RECORDER])];
 }
 
 /// Whether the person is an active supervisor of the program (reads and corrects every group).
-export async function isSupervisor(tx: Tx, tenantId: string, userId: string, programId: string): Promise<boolean> {
-  return (await fittingStaffPlaces(tx, tenantId, userId, programId)).some((place) => place.role === ProgramStaffRole.SUPERVISOR);
+export async function isSupervisor(tx: Tx, tenantId: string, person: ProgramPerson, programId: string): Promise<boolean> {
+  return (await fittingStaffPlaces(tx, tenantId, person, programId)).some((place) => place.role === ProgramStaffRole.SUPERVISOR);
 }
 
 export async function viewerOf(auth: Auth, tx: Tx, programId: string): Promise<ProgramViewer | null> {
@@ -104,14 +113,12 @@ export async function viewerOf(auth: Auth, tx: Tx, programId: string): Promise<P
   if (!program) return null;
   if (role === Role.ADMIN) return { level: "SUPER" };
   const linked = program.campuses.map((row) => row.campusId);
-  const places = await liveAdminPlaces(tx, tenantId, auth.userId, programId);
-  if (places.some((place) => placeFits(linked, place.membership.campusId))) return { level: "ADMIN" };
+  const fits = placeFits(linked, campusId);
+  if (fits && (await liveAdminPlaces(tx, tenantId, auth.userId, programId)).length > 0) return { level: "ADMIN" };
   if (role === Role.CAMPUS_ADMIN && campusId !== null && linked.includes(campusId)) return { level: "CAMPUS", campusId };
-  const staff = (await liveStaffPlaces(tx, tenantId, auth.userId, programId)).filter((place) =>
-    placeFits(linked, place.membership.campusId),
-  );
+  const staff = fits ? await liveStaffPlaces(tx, tenantId, auth.userId, programId) : [];
   return staff.length > 0
-    ? { level: "STAFF", userId: auth.userId, supervisor: staff.some((place) => place.role === ProgramStaffRole.SUPERVISOR) }
+    ? { level: "STAFF", userId: auth.userId, campusId, supervisor: staff.some((place) => place.role === ProgramStaffRole.SUPERVISOR) }
     : null;
 }
 
@@ -129,9 +136,7 @@ export async function levelsOf(
     ? await tx.programCampus.findMany({ where: { tenantId, programId: { in: placeIds } }, select: { programId: true, campusId: true } })
     : [];
   const campusesOf = (programId: string) => runsIn.filter((row) => row.programId === programId).map((row) => row.campusId);
-  const admin = new Set(
-    places.filter((place) => placeFits(campusesOf(place.programId), place.membership.campusId)).map((place) => place.programId),
-  );
+  const admin = new Set(placeIds.filter((programId) => placeFits(campusesOf(programId), campusId)));
   const viaCampus =
     role === Role.CAMPUS_ADMIN && campusId !== null
       ? await tx.programCampus.findMany({ where: { tenantId, campusId }, select: { programId: true } })
@@ -142,16 +147,7 @@ export async function levelsOf(
   const staffRuns = staffIds.length
     ? await tx.programCampus.findMany({ where: { tenantId, programId: { in: staffIds } }, select: { programId: true, campusId: true } })
     : [];
-  const staff = new Set(
-    staffPlaces
-      .filter((place) =>
-        placeFits(
-          staffRuns.filter((row) => row.programId === place.programId).map((row) => row.campusId),
-          place.membership.campusId,
-        ),
-      )
-      .map((place) => place.programId)
-      .filter((id) => !admin.has(id) && !campus.has(id)),
-  );
+  const staffCampusesOf = (programId: string) => staffRuns.filter((row) => row.programId === programId).map((row) => row.campusId);
+  const staff = new Set(staffIds.filter((id) => placeFits(staffCampusesOf(id), campusId) && !admin.has(id) && !campus.has(id)));
   return { superAdmin: false, admin, campus, staff };
 }

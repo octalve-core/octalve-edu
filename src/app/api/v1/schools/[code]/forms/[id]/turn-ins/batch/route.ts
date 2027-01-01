@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { batchUpdateTurnIns, PaperWorkError } from "@/lib/forms/paper-work-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { TurnInStatus } from "@prisma/client";
 
 const BatchBody = z.object({
@@ -33,8 +34,7 @@ export const POST = withAuth(
       const result = await auth.tenant.run(async (tx) => {
         return batchUpdateTurnIns(
           tx,
-          auth.tenant.tenantId,
-          auth.userId,
+          actorIn(auth.tenant, auth.userId),
           formId,
           parsed.data.updates.map((u) => ({
             studentId: u.studentId,
