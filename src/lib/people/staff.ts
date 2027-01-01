@@ -2,6 +2,7 @@ import type { Gender, Prisma, Role, StaffCategory } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { groupsVisibleTo } from "@/lib/academics/classes";
+import { postsOf } from "@/lib/members/posts";
 import { dayOf, staffHold } from "@/lib/standing/rules";
 import {
   checkBirthDate,
@@ -458,6 +459,10 @@ export async function updateStaff(
   );
 }
 
+/// A person has ONE staff record in a school, whichever campuses they work at (ADR 0019): for somebody who works at another campus too, ending or unlinking it is the school administrator's.
+const isAnothersToo = async (tx: Tx, tenant: TenantCtx, userId: string | null) =>
+  tenant.role !== "ADMIN" && userId !== null && (await postsOf(tx, tenant.tenantId, userId)).length > 0;
+
 /// Archives a staff record — refused while subjects are still assigned to them (remove the assignments first). Their account, if any, is untouched:
 /// signing in is the Users page's business.
 export async function archiveStaff(
@@ -472,6 +477,7 @@ export async function archiveStaff(
       const current = await findStaff(tx, tenant, id, now);
       if (!current) return refuse("NOT_FOUND");
       if (current.archivedAt) return { ok: true as const, staff: toStaff(current), changed: false };
+      if (await isAnothersToo(tx, tenant, current.userId)) return refuse("WORKS_ELSEWHERE");
       await lockStaff(tx, tenantId);
       if (await tx.staffSubjectAssignment.findFirst({ where: { tenantId, staffRecordId: id }, select: { id: true } }))
         return refuse("HAS_ASSIGNMENTS");
@@ -615,6 +621,7 @@ export async function unlinkAccount(
       const record = await findStaff(tx, tenant, staffId, now);
       if (!record) return refuse("NOT_FOUND");
       if (!record.userId) return refuse("NOT_LINKED");
+      if (await isAnothersToo(tx, tenant, record.userId)) return refuse("WORKS_ELSEWHERE");
       await lockStaff(tx, tenantId);
       const was = record.userId;
       const done = await tx.staffRecord.updateMany({ where: { id: staffId, tenantId, userId: was }, data: { userId: null } });

@@ -31,6 +31,11 @@ export const permissionLabel = (permission: PermissionName) => PERMISSION_OPTION
 export const canHoldPermissions = (role: RoleName) => role === "TEACHING_STAFF" || role === "NON_TEACHING_STAFF";
 export type CampusOption = { id: string; name: string };
 
+/// The roles a person can hold at a further campus (ADR 0019): a school administrator has every campus already, a pupil and a parent work at none.
+export const POST_ROLE_NAMES = ["CAMPUS_ADMIN", "TEACHING_STAFF", "NON_TEACHING_STAFF"] as const satisfies readonly RoleName[];
+export type PostRoleName = (typeof POST_ROLE_NAMES)[number];
+export type Post = { campusId: string; campusName: string; role: PostRoleName; permissions: PermissionName[] };
+
 export type Member = {
   userId: string;
   name: string | null;
@@ -41,6 +46,12 @@ export type Member = {
   status: "active" | "deactivated";
   joinedAt: string;
   permissions: PermissionName[];
+  /// Which of their roles the fields above are: the main one or, to a campus administrator, the one they hold at that campus as a further role.
+  here: "main" | "post";
+  /// Whether they hold a role at another campus too.
+  elsewhere: boolean;
+  /// Their roles at further campuses. Empty for a campus administrator.
+  posts: Post[];
 };
 
 export type Invitation = {
@@ -70,6 +81,13 @@ export const roleOptionsFor = (actor: ActorRole): SelectOption[] =>
   actor === "ADMIN" ? ROLE_OPTIONS : ROLE_OPTIONS.filter((option) => !ADMIN_LEVEL.includes(option.value as RoleName));
 /// Whether this person's controls are shown for `member`: a campus administrator does not manage their own level or above.
 export const mayManage = (actor: ActorRole, member: Pick<Member, "role">) => actor === "ADMIN" || !ADMIN_LEVEL.includes(member.role);
+/// Whether a school administrator is offered "Campuses" for this person: somebody on the staff, where there is a further campus to work at. Somebody deactivated is given no role, but one can be ended.
+export const hasFurtherCampuses = (member: Pick<Member, "role" | "status" | "posts">, campuses: readonly CampusOption[]) =>
+  member.posts.length > 0 ||
+  (member.status === "active" && campuses.length > 1 && (POST_ROLE_NAMES as readonly RoleName[]).includes(member.role));
+/// "South", "South and West", "South, West and Harbour Road".
+export const listOf = (names: readonly string[]) =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 /// The campus choices for a form: a campus administrator has exactly their own, with no "no campus" option; for the role "campus administrator" a
 /// campus is required, so the blank option asks for a choice instead of meaning "none".
 export function campusChoices(actor: ActorRole, role: RoleName, campuses: CampusOption[]): SelectOption[] {

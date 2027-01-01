@@ -1,3 +1,4 @@
+import { approvesSomewhere, endAllPosts, followApproval } from "@/lib/members/posts";
 import type { Prisma, Role } from "@prisma/client";
 import { forInvitation, setTenantContext } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
@@ -421,10 +422,15 @@ export async function acceptInvitation(input: AcceptInvitationInput): Promise<Ac
 
       if (existing) {
         await liftEndedSuspension(tx, found.tenantId, existing.id); // a suspension that has run out is cleared, as at sign-in
+        // What the invitation gives is all they are now: the roles they had at further campuses end, and so do the permissions of the old main role.
+        const who = { tenantId: found.tenantId, actorUserId: userId, userId };
+        const approvedBefore = await approvesSomewhere(tx, found.tenantId, userId);
+        await endAllPosts(tx, who, "INVITATION_ACCEPTED");
         await tx.tenantMembership.update({
           where: { id: existing.id },
-          data: { role: found.role, campusId: found.campusId, deactivatedAt: null },
+          data: { role: found.role, campusId: found.campusId, deactivatedAt: null, permissions: [] },
         });
+        await followApproval(tx, who, approvedBefore);
       } else {
         await tx.tenantMembership.create({ data: { userId, tenantId: found.tenantId, role: found.role, campusId: found.campusId } });
       }

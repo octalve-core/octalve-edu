@@ -1,8 +1,12 @@
-import { Permission, type Prisma, type Role } from "@prisma/client";
+import type { Permission, Prisma, Role } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { dayOf, staffHold, type StandingHold } from "@/lib/standing/rules";
 import { liftEndedSuspension } from "@/lib/standing/sign-in";
+import { POST_ROLES, approvesSomewhere, endAllPosts, followApproval, lockMember, publicPost, type PublicPost } from "./posts";
+import { ADMIN_LEVEL_ROLES, STAFF_ROLES, normalisePermissions } from "./rules";
+
+export { ADMIN_LEVEL_ROLES, STAFF_ROLES, normalisePermissions };
 
 // The school's people (domain-implementation-plan.md §0.5.4, "Members API" and "Authority rules").
 //
@@ -28,14 +32,13 @@ export type PublicMember = {
   joinedAt: Date;
   /// The extra capabilities granted IN THIS SCHOOL (plan §1.7), in a fixed order. Always empty for an ADMIN (implies them all), a student or a parent.
   permissions: Permission[];
+  /// Which of their roles the fields above are: the main one, or, to a campus administrator, the one the person holds at that campus as a post (ADR 0019).
+  here: "main" | "post";
+  /// Whether they hold a role at another campus too.
+  elsewhere: boolean;
+  /// The roles at further campuses, by the campus's name. Empty for a campus administrator, who is told no more than `elsewhere`.
+  posts: PublicPost[];
 };
-
-/// Permissions are meaningful only on these roles (a CHECK constraint in the database says the same).
-export const STAFF_ROLES: readonly Role[] = ["TEACHING_STAFF", "NON_TEACHING_STAFF"];
-const PERMISSION_ORDER = Object.values(Permission);
-/// A canonical set: deduplicated, in enum order — so comparing two sets, auditing one and showing one are all the same string.
-export const normalisePermissions = (list: readonly Permission[]): Permission[] =>
-  PERMISSION_ORDER.filter((permission) => list.includes(permission));
 
 const MEMBER_SELECT = {
   userId: true,
@@ -46,46 +49,66 @@ const MEMBER_SELECT = {
   permissions: true,
   user: { select: { name: true, email: true } },
   campus: { select: { name: true } },
+  posts: {
+    select: { campusId: true, role: true, permissions: true, campus: { select: { name: true } } },
+    orderBy: [{ campus: { name: "asc" } }, { id: "asc" }],
+  },
 } satisfies Prisma.TenantMembershipSelect;
 
 type MemberRow = Prisma.TenantMembershipGetPayload<{ select: typeof MEMBER_SELECT }>;
 
-const toPublic = (row: MemberRow): PublicMember => ({
-  userId: row.userId,
-  name: row.user.name,
-  email: row.user.email,
-  role: row.role,
-  campusId: row.campusId,
-  campusName: row.campus?.name ?? null,
-  status: row.deactivatedAt ? "deactivated" : "active",
-  joinedAt: row.createdAt,
-  permissions: normalisePermissions(row.permissions),
-});
+/// What the person asking is told about a member. A campus administrator sees the role held AT THEIR campus, the main one or a post, and of the rest only that there is some: no other campus's name, role
+/// or permissions is ever in the answer (row-level security separates schools, not campuses, so this is the place that sees to it).
+function toPublic(row: MemberRow, tenant: Pick<TenantCtx, "role" | "campusId">): PublicMember {
+  const person = {
+    userId: row.userId,
+    name: row.user.name,
+    email: row.user.email,
+    status: row.deactivatedAt ? ("deactivated" as const) : ("active" as const),
+    joinedAt: row.createdAt,
+  };
+  const atCampusOnly = tenant.role === "CAMPUS_ADMIN";
+  const post = atCampusOnly && row.campusId !== tenant.campusId ? row.posts.find((held) => held.campusId === tenant.campusId) : undefined;
+  const shown = post ?? row;
+  return {
+    ...person,
+    role: shown.role,
+    campusId: shown.campusId,
+    campusName: shown.campus?.name ?? null,
+    permissions: normalisePermissions(shown.permissions),
+    here: post ? "post" : "main",
+    elsewhere: post !== undefined || row.posts.length > 0,
+    posts: atCampusOnly ? [] : row.posts.map(publicPost),
+  };
+}
 
 /// Prisma's `contains` hands the value to `ILIKE` as it is, so `%` and `_` in what someone typed would act as patterns (a search for
 /// "%" listing everyone). Backslash is Postgres' default LIKE escape: escape the three special characters and the search is text.
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, "\\$&");
 
-/// Levels a campus administrator may not create, change or remove (their own level and above), and never grant.
-export const ADMIN_LEVEL_ROLES: readonly Role[] = ["ADMIN", "CAMPUS_ADMIN"];
-
 /// What a CAMPUS_ADMIN may do to a member, decided here in the service so no route can forget it (plan C1-C4, ADR 0016):
 ///   • a member of ANOTHER campus - or of no campus (the school's administrators, people not placed on a campus) - is "no such member" (NOT_FOUND)
 ///   • a member of their campus at their own level or above is ADMIN_ONLY (403)
 ///   • a change that would make someone administrator-level, move them to another campus or to the whole school, or grant a permission is ADMIN_ONLY
+///   • somebody who also works elsewhere in the school (ADR 0019) is not one campus's to stop, or to turn into somebody who works nowhere: WORKS_ELSEWHERE (403)
 /// Any other actor is not constrained here (the route's `roles` list decided who may call).
 function campusActorRefusal(
   tenant: TenantCtx,
   target: { role: Role; campusId: string | null },
+  posts: readonly { campusId: string }[],
   change?: { role?: Role; campusId?: string | null; permissions?: readonly Permission[] },
 ): MemberFailure | null {
   if (tenant.role !== "CAMPUS_ADMIN") return null;
   if (!tenant.campusId) return "ADMIN_ONLY";
-  if (target.campusId !== tenant.campusId) return "NOT_FOUND";
+  if (target.campusId !== tenant.campusId) {
+    if (!posts.some((post) => post.campusId === tenant.campusId)) return "NOT_FOUND";
+    return change ? "ADMIN_ONLY" : "WORKS_ELSEWHERE"; // here by a post: their main role is another place's
+  }
   if (ADMIN_LEVEL_ROLES.includes(target.role)) return "ADMIN_ONLY";
   if (change?.role !== undefined && ADMIN_LEVEL_ROLES.includes(change.role)) return "ADMIN_ONLY";
   if (change?.campusId !== undefined && change.campusId !== tenant.campusId) return "ADMIN_ONLY";
   if (change?.permissions !== undefined) return "ADMIN_ONLY";
+  if (posts.length > 0 && (!change || (change.role !== undefined && !STAFF_ROLES.includes(change.role)))) return "WORKS_ELSEWHERE";
   return null;
 }
 
@@ -94,11 +117,13 @@ export async function listMembers(
   filters: MemberFilters,
   page: { skip: number; take: number },
 ): Promise<{ members: PublicMember[]; total: number }> {
+  // A person is at a campus by their main role or by a post, and is what they are THERE: the campus and the role asked for have to be those of one and the same role.
+  // A campus administrator's list is their campus's, whatever the filter says (the route refuses a filter naming another campus).
+  const campusId = tenant.role === "CAMPUS_ADMIN" ? (tenant.campusId ?? "none") : filters.campusId;
+  const place = { ...(filters.role ? { role: filters.role } : {}), ...(campusId ? { campusId } : {}) };
   const where: Prisma.TenantMembershipWhereInput = {
     tenantId: tenant.tenantId,
-    ...(filters.role ? { role: filters.role } : {}),
-    // a campus administrator's list is their campus's, whatever the filter says (the route refuses a filter naming another campus)
-    ...(tenant.role === "CAMPUS_ADMIN" ? { campusId: tenant.campusId ?? "none" } : filters.campusId ? { campusId: filters.campusId } : {}),
+    ...(filters.role || campusId ? { OR: [place, { posts: { some: place } }] } : {}),
     ...(filters.status === "active" ? { deactivatedAt: null } : filters.status === "deactivated" ? { deactivatedAt: { not: null } } : {}),
     ...(filters.q
       ? {
@@ -123,7 +148,7 @@ export async function listMembers(
       }),
     ]),
   );
-  return { members: rows.map(toPublic), total };
+  return { members: rows.map((row) => toPublic(row, tenant)), total };
 }
 
 export type MemberFailure =
@@ -143,10 +168,16 @@ export type MemberFailure =
   | "ADMIN_ONLY"
   /// A campus administrator needs a campus to administer: the role cannot be given to (or left with) someone who has none.
   | "CAMPUS_REQUIRED"
+  /// A campus administrator would stop somebody, or end their work as staff, who holds a role at another campus too.
+  | "WORKS_ELSEWHERE"
+  /// The main role would move to a campus where the person already holds a role of its own.
+  | "POST_AT_CAMPUS"
   /// The person is suspended or terminated (task 0028): Reactivate is not the way back, the standing action is.
   | StandingHold;
 
 export type MemberResult = { ok: true; member: PublicMember; changed: boolean } | { ok: false; reason: MemberFailure };
+
+const isPostRole = (role: Role) => (POST_ROLES as readonly Role[]).includes(role);
 
 const find = (tx: Tx, tenantId: string, userId: string) =>
   tx.tenantMembership.findUnique({
@@ -159,7 +190,7 @@ const find = (tx: Tx, tenantId: string, userId: string) =>
 /// without the lock; with it the second waits for the first to commit, re-reads, and finds itself the last.
 export async function hasAnotherActiveAdmin(tx: Tx, tenantId: string): Promise<boolean> {
   const admins = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "TenantMembership" WHERE "tenantId" = ${tenantId} AND role = 'ADMIN' AND "deactivatedAt" IS NULL FOR UPDATE`;
+    SELECT id FROM "TenantMembership" WHERE "tenantId" = ${tenantId} AND role = 'ADMIN' AND "deactivatedAt" IS NULL ORDER BY id FOR UPDATE`;
   return admins.length > 1;
 }
 
@@ -172,9 +203,15 @@ export async function changeMember(
   if (targetUserId === actorUserId) return { ok: false, reason: "SELF" };
   const { tenantId } = tenant;
   return tenant.run(async (tx): Promise<MemberResult> => {
-    const current = await find(tx, tenantId, targetUserId);
+    let current = await find(tx, tenantId, targetUserId);
+    // Their places do not change while this does. An administrator holds none, and `hasAnotherActiveAdmin` locks administrators in an order of its own.
+    if (current && isPostRole(current.role)) {
+      await lockMember(tx, tenantId, targetUserId);
+      current = await find(tx, tenantId, targetUserId);
+    }
     if (!current) return { ok: false, reason: "NOT_FOUND" };
-    const refused = campusActorRefusal(tenant, current, change);
+    const { posts } = current;
+    const refused = campusActorRefusal(tenant, current, posts, change);
     if (refused) return { ok: false, reason: refused };
     if (current.deactivatedAt) return { ok: false, reason: "DEACTIVATED" };
 
@@ -194,18 +231,26 @@ export async function changeMember(
     // Permissions (plan §1.7, decision 6): the FULL desired set, only on a staff role. Moving a member to a role that cannot hold any
     // (ADMIN, student, parent) clears theirs IN THIS SAME TRANSACTION — a parent must never silently keep CAN_MANAGE_FINANCE.
     const newRole = change.role ?? current.role;
+    // The role at a further campus is ended before that campus becomes the main one, or both would claim it (the database refuses it too).
+    if (isPostRole(newRole) && campusChanged && posts.some((post) => post.campusId === change.campusId)) {
+      return { ok: false, reason: "POST_AT_CAMPUS" };
+    }
     const canHold = STAFF_ROLES.includes(newRole);
     const asked = change.permissions === undefined ? undefined : normalisePermissions(change.permissions);
     if (asked && asked.length > 0 && !canHold) return { ok: false, reason: "PERMISSIONS_NOT_APPLICABLE" };
     const before = normalisePermissions(current.permissions);
     const after = !canHold ? [] : (asked ?? before);
     const permissionsChanged = before.length !== after.length || before.some((permission, index) => permission !== after[index]);
-    if (!roleChanged && !campusChanged && !permissionsChanged) return { ok: true, member: toPublic(current), changed: false }; // a no-op writes nothing
+    if (!roleChanged && !campusChanged && !permissionsChanged) return { ok: true, member: toPublic(current, tenant), changed: false }; // a no-op writes nothing
 
     if (roleChanged && current.role === "ADMIN" && change.role !== "ADMIN" && !(await hasAnotherActiveAdmin(tx, tenantId))) {
       return { ok: false, reason: "LAST_ADMIN" };
     }
 
+    const who = { tenantId, actorUserId, userId: targetUserId };
+    const approvedBefore = await approvesSomewhere(tx, tenantId, targetUserId);
+    // An administrator has every campus, and a pupil or a parent works at none: the roles at further campuses end with the main one.
+    if (!isPostRole(newRole)) await endAllPosts(tx, who, "MEMBER_ROLE_CHANGED");
     const updated = await tx.tenantMembership.update({
       where: { id: current.id },
       data: {
@@ -255,43 +300,8 @@ export async function changeMember(
         },
       });
     }
-    // Where this person approves results (ADR 0018) follows the permission: granting CAN_APPROVE_RESULTS gives a GENERAL scope (the whole campus, as before) until an
-    // administrator narrows it; losing the permission, by choice or by a role that cannot hold it, removes every scope. Same transaction, audited.
-    const approvedBefore = before.includes("CAN_APPROVE_RESULTS");
-    const approvesNow = after.includes("CAN_APPROVE_RESULTS");
-    if (approvesNow && !approvedBefore) {
-      await tx.resultApprovalScope.createMany({
-        data: [{ tenantId, userId: targetUserId, kind: "GENERAL", createdById: actorUserId }],
-        skipDuplicates: true,
-      });
-      await tx.auditLog.create({
-        data: {
-          tenantId,
-          actorUserId,
-          action: "RESULT_APPROVAL_SCOPE_CHANGED",
-          targetType: "User",
-          targetId: targetUserId,
-          beforeValue: { scopes: [] },
-          afterValue: { scopes: [{ kind: "GENERAL" }], grantedWith: "CAN_APPROVE_RESULTS" },
-        },
-      });
-    } else if (!approvesNow && approvedBefore) {
-      const removed = await tx.resultApprovalScope.deleteMany({ where: { tenantId, userId: targetUserId } });
-      if (removed.count > 0) {
-        await tx.auditLog.create({
-          data: {
-            tenantId,
-            actorUserId,
-            action: "RESULT_APPROVAL_SCOPE_CHANGED",
-            targetType: "User",
-            targetId: targetUserId,
-            beforeValue: { scopeCount: removed.count },
-            afterValue: { scopes: [], removedWith: "CAN_APPROVE_RESULTS" },
-          },
-        });
-      }
-    }
-    return { ok: true, member: toPublic(updated), changed: true };
+    await followApproval(tx, who, approvedBefore); // where they approve results (ADR 0018) follows the permission, in whichever role they hold it
+    return { ok: true, member: toPublic(updated, tenant), changed: true };
   });
 }
 
@@ -301,11 +311,13 @@ export async function deactivateMember(tenant: TenantCtx, actorUserId: string, t
   if (targetUserId === actorUserId) return { ok: false, reason: "SELF" };
   const { tenantId } = tenant;
   return tenant.run(async (tx): Promise<MemberResult> => {
+    // Whether they work elsewhere too decides whether a campus administrator may do this, so no role is given to them in between.
+    if (tenant.role === "CAMPUS_ADMIN") await lockMember(tx, tenantId, targetUserId);
     const current = await find(tx, tenantId, targetUserId);
     if (!current) return { ok: false, reason: "NOT_FOUND" };
-    const refused = campusActorRefusal(tenant, current);
+    const refused = campusActorRefusal(tenant, current, current.posts);
     if (refused) return { ok: false, reason: refused };
-    if (current.deactivatedAt) return { ok: true, member: toPublic(current), changed: false };
+    if (current.deactivatedAt) return { ok: true, member: toPublic(current, tenant), changed: false };
     if (current.role === "ADMIN" && !(await hasAnotherActiveAdmin(tx, tenantId))) return { ok: false, reason: "LAST_ADMIN" };
 
     const updated = await tx.tenantMembership.update({
@@ -323,7 +335,7 @@ export async function deactivateMember(tenant: TenantCtx, actorUserId: string, t
         beforeValue: { role: current.role, campusId: current.campusId },
       },
     });
-    return { ok: true, member: toPublic(updated), changed: true };
+    return { ok: true, member: toPublic(updated, tenant), changed: true };
   });
 }
 
@@ -337,9 +349,9 @@ export async function reactivateMember(tenant: TenantCtx, actorUserId: string, t
     await tx.$queryRaw`SELECT "id" FROM "TenantMembership" WHERE "tenantId" = ${tenantId} AND "userId" = ${targetUserId} FOR UPDATE`;
     const current = await find(tx, tenantId, targetUserId);
     if (!current) return { ok: false, reason: "NOT_FOUND" };
-    const refused = campusActorRefusal(tenant, current);
+    const refused = campusActorRefusal(tenant, current, current.posts);
     if (refused) return { ok: false, reason: refused };
-    if (!current.deactivatedAt) return { ok: true, member: toPublic(current), changed: false };
+    if (!current.deactivatedAt) return { ok: true, member: toPublic(current, tenant), changed: false };
     const record = await tx.staffRecord.findFirst({
       where: { tenantId, userId: targetUserId },
       select: { standing: true, standingUntil: true },
@@ -360,6 +372,6 @@ export async function reactivateMember(tenant: TenantCtx, actorUserId: string, t
         afterValue: { role: current.role, campusId: current.campusId },
       },
     });
-    return { ok: true, member: toPublic(updated), changed: true };
+    return { ok: true, member: toPublic(updated, tenant), changed: true };
   });
 }

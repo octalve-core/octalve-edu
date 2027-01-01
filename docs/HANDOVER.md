@@ -232,6 +232,14 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.57 A role at each of several campuses, step 3: giving, changing and ending it (task 0103) - on `claude/octalve-campus-roles`, tested, not merged
+
+On the Users page a school administrator gives, changes and ends the roles at further campuses; a campus administrator ends one at their own campus below their own level. Whoever changes a person's places locks that person's membership first.
+
+**Behaviour that changes:** a former member who is invited back holds the invitation's role and no earlier role or permission; somebody who works at two campuses is deactivated, suspended or terminated by a school administrator only. A fault found on the way, ISS-0105, is fixed here.
+
+**Test state:** Database and unit specs 89. The API specs of the changed parts: 111 passed, 1 failed on a wrong expectation, which passes in the whole run. The 7 request tests of this step fail on step 2's code, and the test of two administrators changing each other at once fails on the old lock order. The whole suite was run on top of all four steps (task 0104), not on this branch alone.
+
 ### 6.56 A role at each of several campuses, step 2: choosing where to work (task 0102) - on `claude/octalve-campus-switcher`, tested, not merged
 
 The front door, the list of places, the sidebar, the phone's top bar, the breadcrumb and the browser's tab say which campus is in view. A page that does not open offers the same page at another of the person's places (`src/lib/tenant/page-access.ts` decides both, so they cannot disagree). A payment kept offline is sent to the address it was taken at.
