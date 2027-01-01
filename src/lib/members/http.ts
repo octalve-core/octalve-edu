@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Permission, Role } from "@prisma/client";
 import { fail } from "@/lib/api/envelope";
 import { STAFF_HOLD_MESSAGE } from "@/lib/standing/rules";
+import { POST_ROLES, type PostFailure } from "./posts";
 import type { MemberFailure } from "./service";
 
 // The HTTP face of the members/invitations rules: one place that turns a refusal into a status, a stable `code` and words a
@@ -54,8 +55,60 @@ export function memberFailure(reason: MemberFailure): Response {
       return fail("A campus administrator needs a campus. Choose one.", 400, "VALIDATION", [
         { path: "body.campusId", message: "Choose the campus they will administer." },
       ]);
+    case "WORKS_ELSEWHERE":
+      return fail("They also work elsewhere in the school, so only a school administrator can do that.", 403, "WORKS_ELSEWHERE");
+    case "POST_AT_CAMPUS":
+      return fail("They already have a role at that campus. End that role first, then make it their main campus.", 409, "POST_AT_CAMPUS", [
+        { path: "body.campusId", message: "They already have a role at this campus." },
+      ]);
     case "SUSPENDED":
     case "TERMINATED":
       return fail(STAFF_HOLD_MESSAGE[reason], 409, reason);
+  }
+}
+
+/// What a school administrator asks for on "Campuses and roles": each campus once, `role: null` to end the role there.
+export const postChangesField = z
+  .array(
+    z.strictObject({
+      campusId: campusIdField,
+      role: z.enum(POST_ROLES, { error: "Choose Campus administrator, Teaching staff or Non-teaching staff." }).nullable(),
+      permissions: permissionsField.optional(),
+    }),
+  )
+  .min(1, "Name at least one campus.")
+  .max(50)
+  .refine((list) => new Set(list.map((change) => change.campusId)).size === list.length, "Name each campus once.");
+
+export function postFailure(reason: PostFailure, index?: number): Response {
+  const at = (key: string, message: string) => (index === undefined ? undefined : [{ path: `body.posts.${index}.${key}`, message }]);
+  switch (reason) {
+    case "NOT_FOUND":
+    case "SELF":
+    case "DEACTIVATED":
+    case "ADMIN_ONLY":
+      return memberFailure(reason);
+    case "NO_SUCH_POST":
+      return notFound("role at that campus");
+    case "HAS_EVERY_CAMPUS":
+      return fail("An administrator already has every campus, so there is no role to give at one.", 409, "NOT_STAFF");
+    case "NOT_STAFF":
+      return fail("Only staff can have a role at another campus. Change their main role first.", 409, "NOT_STAFF");
+    case "PROOF_NEEDED": {
+      const message = "Confirm with your password or your authenticator code to make someone a campus administrator.";
+      return fail(message, 400, "PROOF_NEEDED", [{ path: "body.stepUp.value", message }]);
+    }
+    case "INVALID_CAMPUS": {
+      const message = "Choose one of this school's campuses.";
+      return fail(message, 400, "VALIDATION", at("campusId", message));
+    }
+    case "MAIN_CAMPUS": {
+      const message = "That is their main campus. Change the role they have there with Edit.";
+      return fail(message, 409, "MAIN_CAMPUS", at("campusId", message));
+    }
+    case "PERMISSIONS_NOT_APPLICABLE": {
+      const message = "Extra permissions can only be given to teaching and non-teaching staff.";
+      return fail(message, 400, "VALIDATION", at("permissions", message));
+    }
   }
 }

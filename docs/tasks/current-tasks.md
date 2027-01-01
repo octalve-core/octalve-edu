@@ -1086,3 +1086,10 @@
 
 - [x] Choosing where to work among several campuses
 - [x] Tests: The screens on a desktop and a phone, on the branches up to step 3: 234 passed, 2 failed and fixed, 52 skipped. The request tests of this step import a module that step 1 does not have, so they were not shown to fail on step 1. The whole suite was run on top of all four steps (task 0104), not on this branch alone.
+
+## TASK-0103: Giving, changing and ending a role at a further campus
+
+[Task file](0103-campus-roles-give-change-end.md). Built on `claude/octalve-campus-roles`.
+
+- [x] Giving, changing and ending a role at a further campus
+- [x] Tests: Database and unit specs 89. The API specs of the changed parts: 111 passed, 1 failed on a wrong expectation, which passes in the whole run. The 7 request tests of this step fail on step 2's code, and the test of two administrators changing each other at once fails on the old lock order. The whole suite was run on top of all four steps (task 0104), not on this branch alone.

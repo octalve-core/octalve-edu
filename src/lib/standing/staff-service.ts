@@ -1,3 +1,4 @@
+import { postsOf } from "@/lib/members/posts";
 import { Role, StandingState } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { ADMIN_LEVEL_ROLES, hasAnotherActiveAdmin } from "@/lib/members/service";
@@ -110,7 +111,9 @@ export async function changeStaffStanding(
     if (!first || outOfReach(tenant, first)) return refuse(404, "NOT_FOUND", "That member of staff was not found.");
     const userId = first.membership?.userId ?? first.record?.userId ?? null;
 
-    // One change to a person's standing at a time: their membership (or their record, for one with no sign-in) is locked for the rest of the transaction.
+    // One change to a person's standing at a time: their membership (or their record, for one with no sign-in) is locked for the rest of the transaction. An administrator is locked WITH the
+    // school's other administrators, in one order, before anything else: two of them changing each other at the same moment would otherwise each hold one row and wait for the other's.
+    if (isAdmin && first.membership?.role === Role.ADMIN) await hasAnotherActiveAdmin(tx, tenantId);
     if (userId) await tx.$queryRaw`SELECT "id" FROM "TenantMembership" WHERE "tenantId" = ${tenantId} AND "userId" = ${userId} FOR UPDATE`;
     else if (first.record)
       await tx.$queryRaw`SELECT "id" FROM "StaffRecord" WHERE "tenantId" = ${tenantId} AND "id" = ${first.record.id} FOR UPDATE`;
@@ -127,6 +130,9 @@ export async function changeStaffStanding(
     );
     if (refusal === "SELF") return refuse(409, "SELF", "You can't change your own standing. Ask another administrator.");
     if (refusal) return refuse(403, "FORBIDDEN", "You don't have permission to do that.");
+    // Standing is the whole person's, so for somebody who also works at another campus it is the school administrator's (ADR 0019).
+    if (!isAdmin && userId && (await postsOf(tx, tenantId, userId)).length > 0)
+      return refuse(403, "WORKS_ELSEWHERE", "They also work elsewhere in the school, so only a school administrator can do that.");
 
     const next = nextFor(unit, action);
     if (!next) return refuse(409, "NOT_APPLICABLE", "That doesn't apply: nothing is in the state this needs.");

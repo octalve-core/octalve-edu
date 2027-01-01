@@ -10,7 +10,8 @@ import { listMembers } from "@/lib/members/service";
 // GET /api/v1/schools/[code]/members                                                       (plan §0.5.4)
 // The school's people — ADMIN only. Offset-paged (the shared helpers: strict, never clamped) and filtered by role, campus, status
 // (default: active) and a search over name and address. A person is returned as { userId, name, email, role, campus, status,
-// joinedAt } and nothing else of their account.
+// joinedAt, permissions } and nothing else of their account, with the roles they hold at further campuses (ADR 0019): `posts` for the school's administrator, and for a campus administrator
+// the role held at their own campus and only THAT there is another (`elsewhere`).
 const query = z.object({
   role: roleField.optional(),
   campusId: campusIdField.optional(),

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { UsersPanel } from "@/components/users/UsersPanel";
+import { hasActiveMfa } from "@/lib/auth/mfa/service";
 import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
@@ -25,6 +26,8 @@ export default async function UsersPage({ params }: { params: Promise<{ code: st
     }),
   );
 
+  const hasMfa = tenant.role === "ADMIN" && !tenant.support ? await hasActiveMfa(session.userId) : false;
+
   return (
     <div>
       <PageHeader
@@ -39,6 +42,7 @@ export default async function UsersPage({ params }: { params: Promise<{ code: st
           campuses={campuses}
           currentUserId={session.userId}
           actorRole={tenant.role === "ADMIN" ? "ADMIN" : "CAMPUS_ADMIN"}
+          hasMfa={hasMfa}
         />
       </fieldset>
     </div>

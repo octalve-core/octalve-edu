@@ -38,6 +38,8 @@ export type PeopleFailure =
   /// The record already has a sign-in account (unlink it first).
   | "ALREADY_LINKED_ACCOUNT"
   | "NOT_LINKED"
+  /// A campus administrator would archive or unlink the one staff record of somebody who works at another campus too (ADR 0019).
+  | "WORKS_ELSEWHERE"
   | "INVALID_SUBJECT"
   | "SUBJECT_NOT_OFFERED"
   | "ALREADY_ASSIGNED"

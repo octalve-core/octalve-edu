@@ -9,9 +9,11 @@ import { NETWORK_ERROR, RATE_LIMITED, SESSION_ENDED, problemFor, sendJson } from
 import { CheckboxField } from "@/components/ui/CheckboxField";
 import {
   PERMISSION_OPTIONS,
+  POST_ROLE_NAMES,
   campusChoices,
   canHoldPermissions,
   displayName,
+  listOf,
   roleOptionsFor,
   type ActorRole,
   type CampusOption,
@@ -84,6 +86,9 @@ function EditForm({
   const schoolAdmin = actorRole === "ADMIN";
   const staff = canHoldPermissions(role);
   const willLose = !staff && member.permissions.length > 0;
+  // With roles at further campuses (ADR 0019) this window is about the main one, and leaving the staff ends the others.
+  const furtherAt = listOf(member.posts.map((post) => post.campusName));
+  const endsFurther = member.posts.length > 0 && !(POST_ROLE_NAMES as readonly RoleName[]).includes(role);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -121,7 +126,7 @@ function EditForm({
   return (
     <form onSubmit={submit} noValidate className="space-y-4">
       <SelectField
-        label="Role"
+        label={member.posts.length > 0 ? "Main role" : "Role"}
         name="role"
         value={role}
         onChange={(e) => setRole(e.target.value as RoleName)}
@@ -129,7 +134,7 @@ function EditForm({
         disabled={pending}
       />
       <SelectField
-        label="Campus"
+        label={member.posts.length > 0 ? "Main campus" : "Campus"}
         name="campus"
         value={campusId}
         onChange={(e) => {
@@ -140,6 +145,13 @@ function EditForm({
         error={campusError}
         disabled={pending || !schoolAdmin}
       />
+      {endsFurther && (
+        <Alert variant="warning">
+          {role === "ADMIN"
+            ? `Administrators already have every campus, so saving ends their roles at ${furtherAt}.`
+            : `Only staff can have a role at another campus, so saving ends their roles at ${furtherAt}.`}
+        </Alert>
+      )}
       {!schoolAdmin ? (
         <p className="text-xs text-fg-muted">Only a school administrator can give extra permissions or move someone to another campus.</p>
       ) : staff ? (

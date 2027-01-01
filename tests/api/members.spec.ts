@@ -75,10 +75,13 @@ test.describe("GET /members", () => {
     expect(Object.keys(people[0]).sort()).toEqual([
       "campusId",
       "campusName",
+      "elsewhere",
       "email",
+      "here",
       "joinedAt",
       "name",
       "permissions",
+      "posts",
       "role",
       "status",
       "userId",

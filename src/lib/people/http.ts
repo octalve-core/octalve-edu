@@ -134,6 +134,8 @@ export function peopleFailure(reason: PeopleFailure, detail?: Record<string, unk
       return fail("This record already has a sign-in account. Unlink it first.", 409, "ALREADY_LINKED_ACCOUNT");
     case "NOT_LINKED":
       return fail("This record has no sign-in account.", 409, "NOT_LINKED");
+    case "WORKS_ELSEWHERE":
+      return fail("They also work elsewhere in the school, so only a school administrator can do that.", 403, "WORKS_ELSEWHERE");
     case "INVALID_SUBJECT":
       return fail("Choose one of this school's subjects.", 400, "VALIDATION", [
         { path: "body.subjectId", message: "Choose one of this school's subjects." },

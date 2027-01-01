@@ -12,13 +12,16 @@ import { PlusIcon } from "@/components/ui/icons";
 import { NETWORK_ERROR, RATE_LIMITED, SESSION_ENDED, getJson, sendJson } from "@/components/auth/postJson";
 import { initialsOf } from "@/components/shell/nav";
 import { ROLE_LABELS } from "@/lib/roles";
+import { CampusRolesDialog } from "./CampusRolesDialog";
 import { DeactivateDialog } from "./DeactivateDialog";
 import { EditMemberDialog } from "./EditMemberDialog";
+import { EndRoleDialog } from "./EndRoleDialog";
 import { InvitationsList } from "./InvitationsList";
 import { InviteDialog } from "./InviteDialog";
 import {
   ROLE_OPTIONS,
   displayName,
+  hasFurtherCampuses,
   mayManage,
   permissionLabel,
   type ActorRole,
@@ -29,6 +32,8 @@ import {
 } from "./model";
 
 const PAGE_SIZE = 20;
+/// Further roles named under a person's row; the rest are counted.
+const POSTS_SHOWN = 3;
 const ROW = "md:grid md:grid-cols-[minmax(0,2.2fr)_9rem_minmax(0,1.2fr)_6.5rem_auto] md:items-center md:gap-4";
 
 type Notice = { variant: "success" | "error"; text: string } | null;
@@ -42,8 +47,8 @@ const failureText = (status: number, message?: string) =>
         ? NETWORK_ERROR
         : (message ?? "That didn't work. Please try again in a moment.");
 
-/// The Users page (plan §0.5.4): the school's people with filters and paging, the open invitations, and the four things an administrator does —
-/// invite, change role/campus, deactivate, reactivate. Everything goes through the API (which enforces who may do what); this only shows the
+/// The Users page (plan §0.5.4): the school's people with filters and paging, the open invitations, and what an administrator does —
+/// invite, change role/campus, give and end roles at further campuses (ADR 0019), deactivate, reactivate. Everything goes through the API (which enforces who may do what); this only shows the
 /// answer. Results are announced in one polite live region, and focus is never left on a control that has just disappeared.
 export function UsersPanel({
   schoolCode,
@@ -51,12 +56,15 @@ export function UsersPanel({
   campuses,
   currentUserId,
   actorRole,
+  hasMfa,
 }: {
   schoolCode: string;
   schoolName: string;
   campuses: CampusOption[];
   currentUserId: string;
   actorRole: ActorRole;
+  /// Whether the person using the page has two-step verification: making somebody a campus administrator asks for a code, or else for their password.
+  hasMfa: boolean;
 }) {
   const [searchText, setSearchText] = useState("");
   const [q, setQ] = useState("");
@@ -76,6 +84,8 @@ export function UsersPanel({
   const [editing, setEditing] = useState<Member | null>(null);
   const [deactivating, setDeactivating] = useState<Member | null>(null);
   const [standingFor, setStandingFor] = useState<Member | null>(null);
+  const [rolesFor, setRolesFor] = useState<Member | null>(null);
+  const [endingRoleOf, setEndingRoleOf] = useState<Member | null>(null);
   const [busyUser, setBusyUser] = useState<string | null>(null);
   const [busyInvitation, setBusyInvitation] = useState<string | null>(null);
   const summaryRef = useRef<HTMLParagraphElement>(null);
@@ -305,6 +315,11 @@ export function UsersPanel({
                 const name = displayName(member);
                 const self = member.userId === currentUserId;
                 const busy = busyUser === member.userId;
+                const active = member.status === "active";
+                const byPost = member.here === "post"; // to a campus administrator: their main role is another place's
+                // the whole person is stopped by a school administrator when they work elsewhere too
+                const mayStop = actorRole === "ADMIN" || !member.elsewhere;
+                const mayGiveRoles = actorRole === "ADMIN" && hasFurtherCampuses(member, campuses);
                 return (
                   <li key={member.userId} className={`flex flex-col gap-3 p-4 ${ROW}`}>
                     <div className="flex min-w-0 items-center gap-3">
@@ -339,13 +354,22 @@ export function UsersPanel({
                     </p>
                     <p>
                       <span
-                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${member.status === "active" ? "bg-ok-bg text-ok-fg" : "bg-warn-bg text-warn-fg"}`}
+                        className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${active ? "bg-ok-bg text-ok-fg" : "bg-warn-bg text-warn-fg"}`}
                       >
-                        {member.status === "active" ? "Active" : "Deactivated"}
+                        {active ? "Active" : "Deactivated"}
                       </span>
                     </p>
-                    <div className="flex gap-2 md:w-64 md:justify-end">
-                      {self || !mayManage(actorRole, member) ? null : member.status === "active" ? (
+                    <div className={`${mayGiveRoles ? "grid grid-cols-2 md:flex md:flex-wrap" : "flex"} gap-2 md:w-64 md:justify-end`}>
+                      {self || !mayManage(actorRole, member) ? null : byPost ? (
+                        <Button
+                          variant="secondary"
+                          className="flex-1 md:flex-none"
+                          onClick={() => setEndingRoleOf(member)}
+                          aria-label={`End the role of ${name} at ${member.campusName ?? "this campus"}`}
+                        >
+                          End role here
+                        </Button>
+                      ) : active ? (
                         <>
                           <Button
                             variant="secondary"
@@ -355,6 +379,16 @@ export function UsersPanel({
                           >
                             Edit
                           </Button>
+                          {mayGiveRoles && (
+                            <Button
+                              variant="secondary"
+                              className="flex-1 md:flex-none"
+                              onClick={() => setRolesFor(member)}
+                              aria-label={`Campuses and roles for ${name}`}
+                            >
+                              Campuses
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             className="flex-1 md:flex-none"
@@ -363,17 +397,29 @@ export function UsersPanel({
                           >
                             Standing
                           </Button>
-                          <Button
-                            variant="ghost"
-                            className="flex-1 md:flex-none"
-                            onClick={() => setDeactivating(member)}
-                            aria-label={`Deactivate ${name}`}
-                          >
-                            Deactivate
-                          </Button>
+                          {mayStop && (
+                            <Button
+                              variant="ghost"
+                              className="flex-1 md:flex-none"
+                              onClick={() => setDeactivating(member)}
+                              aria-label={`Deactivate ${name}`}
+                            >
+                              Deactivate
+                            </Button>
+                          )}
                         </>
                       ) : (
                         <>
+                          {mayGiveRoles && (
+                            <Button
+                              variant="secondary"
+                              className="flex-1 md:flex-none"
+                              onClick={() => setRolesFor(member)}
+                              aria-label={`Campuses and roles for ${name}`}
+                            >
+                              Campuses
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             className="flex-1 md:flex-none"
@@ -382,18 +428,48 @@ export function UsersPanel({
                           >
                             Standing
                           </Button>
-                          <Button
-                            variant="secondary"
-                            className="flex-1 md:flex-none"
-                            loading={busy}
-                            onClick={() => reactivate(member)}
-                            aria-label={`Reactivate ${name}`}
-                          >
-                            Reactivate
-                          </Button>
+                          {mayStop && (
+                            <Button
+                              variant="secondary"
+                              className="flex-1 md:flex-none"
+                              loading={busy}
+                              onClick={() => reactivate(member)}
+                              aria-label={`Reactivate ${name}`}
+                            >
+                              Reactivate
+                            </Button>
+                          )}
                         </>
                       )}
                     </div>
+                    {member.elsewhere && (
+                      <ul className="space-y-0.5 text-xs text-fg-muted md:col-span-full md:pl-12">
+                        {actorRole === "ADMIN" ? (
+                          <>
+                            {member.posts.slice(0, POSTS_SHOWN).map((post) => (
+                              <li key={post.campusId}>
+                                Also at {post.campusName}: {ROLE_LABELS[post.role]}
+                                {post.permissions.length > 0 &&
+                                  ` (extra: ${post.permissions.map((permission) => permissionLabel(permission).toLowerCase()).join(", ")})`}
+                              </li>
+                            ))}
+                            {member.posts.length > POSTS_SHOWN && (
+                              <li>
+                                and {member.posts.length - POSTS_SHOWN} more{" "}
+                                {member.posts.length - POSTS_SHOWN === 1 ? "campus" : "campuses"}
+                              </li>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <li>Also works elsewhere in the school.</li>
+                            {!byPost && mayManage(actorRole, member) && (
+                              <li>Only a school administrator can suspend or deactivate them.</li>
+                            )}
+                          </>
+                        )}
+                      </ul>
+                    )}
                   </li>
                 );
               })}
@@ -483,12 +559,34 @@ export function UsersPanel({
             path={`members/${standingFor.userId}/standing`}
             subject="member"
             name={displayName(standingFor)}
-            canSuspend
+            canSuspend={actorRole === "ADMIN" || !standingFor.elsewhere}
             canDecide={actorRole === "ADMIN"}
             onChanged={() => void refresh()}
           />
         )}
       </Dialog>
+      <CampusRolesDialog
+        member={rolesFor}
+        onClose={() => setRolesFor(null)}
+        schoolCode={schoolCode}
+        campuses={campuses}
+        hasMfa={hasMfa}
+        onSaved={(_member, summary) => {
+          flushSync(() => setRolesFor(null)); // the dialog is closed (and focus handed back) before the lists are reloaded
+          setNotice({ variant: "success", text: summary });
+          void afterChange();
+        }}
+      />
+      <EndRoleDialog
+        member={endingRoleOf}
+        onClose={() => setEndingRoleOf(null)}
+        schoolCode={schoolCode}
+        onDone={(member) => {
+          flushSync(() => setEndingRoleOf(null));
+          setNotice({ variant: "success", text: `${displayName(member)} no longer has a role at ${member.campusName ?? "this campus"}.` });
+          void afterChange();
+        }}
+      />
       <DeactivateDialog
         member={deactivating}
         onClose={() => setDeactivating(null)}

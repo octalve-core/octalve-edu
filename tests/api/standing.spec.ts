@@ -432,6 +432,7 @@ test.describe("a member of staff", () => {
     ]);
     const statuses = race.map((r) => r.status).sort();
     expect(statuses.filter((s) => s === 200)).toHaveLength(1);
+    expect(statuses[1], `the other is refused, not broken: ${race.map((r) => r.text).join(" | ")}`).toBeLessThan(500);
     const active = await db.tenantMembership.count({ where: { tenantId: lone.id, role: Role.ADMIN, deactivatedAt: null } });
     expect(active).toBe(1);
   });

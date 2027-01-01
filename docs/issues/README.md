@@ -109,6 +109,7 @@ Every known or suspected problem, with severity, kind, where it is and how sure 
 | ISS-0102 | P2 | Availability | Publishing many results, a program's bill run and its certificates take several statements for each person | Fixed on branch `claude/octalve-transcripts-and-practice` (task 0106) | no (not live) | Reproduced (a test fails on the old code) | `src/lib/results/service.ts`, `src/lib/programs/` | 2026-12-30 |
 | ISS-0103 | P3 | User flow | A file of pupils is refused when a later row types the number that an earlier pupil is given | Fixed on branch `claude/octalve-transcripts-and-practice` (task 0106) | no (not live) | Reproduced (a test fails on the old code) | `src/lib/people/import.ts` | 2026-12-30 |
 | ISS-0104 | P3 | Product gap | The generator of admission numbers gives up after fifty numbers in a row that are taken, so a school whose own numbers look like the generated ones has to type every number | Open | no (not live) | Read | `src/lib/people/students.ts` (`generateAdmissionNos`) | 2026-12-30 |
+| ISS-0105 | P3 | Availability | Two administrators who change each other's standing at the same moment: one of them is answered with a server error | Fixed on branch `claude/octalve-campus-roles` (task 0103) | no (not live) | Reproduced (9 of 9 tries; a test fails on the old code) | `src/lib/standing/staff-service.ts` | 2026-12-31 |
 
 ## Priority scale
 | P | Meaning | Examples |

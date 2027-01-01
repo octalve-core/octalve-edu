@@ -118,6 +118,10 @@ elsewhere(
   "POST v1/schools/[code]/members/[userId]/reactivate/route.ts",
 );
 elsewhere(
+  "lib/members/posts.ts endPost: a campus administrator ends a role at their own campus only, below their own level; any other campus is 404",
+  "DELETE v1/schools/[code]/members/[userId]/posts/[campusId]/route.ts",
+);
+elsewhere(
   "lib/settings/ceiling-switch.ts `set`: a campus administrator changes their own campus's value only (any other campus is 404) and only to turn it off; the school's value is the school administrator's, with a fresh proof. `view` lists only the caller's own campus for anyone who is not the school's administrator",
   "PATCH v1/schools/[code]/settings/standing/route.ts",
   "GET v1/schools/[code]/settings/standing/route.ts",
