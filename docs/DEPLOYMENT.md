@@ -2,11 +2,11 @@
 
 Written for the maintainer: the person who approves a promotion, runs the migrations and holds the Vercel and database accounts. Facts were checked on **2026-11-13** (each says how to check it again); anything not checked says so. Nothing in this file needs a secret written into it, and none should ever be: a value is made on the command line and goes straight into Vercel.
 
-**Read section 3.1 before anything else.** Octalve Edu is a multi-school (SaaS) product that keeps one school's rows from another's with row-level security, and that protection depends on two different database roles. Two things in it are open and are yours to decide: the runtime role on the hosted database (3.2) and how the very first account comes to exist (3.6). Until they are settled the app can be built and deployed, but it will refuse to serve school data, or have nobody who can sign in.
+**Read section 3.1 before anything else.** Octalve Edu is a multi-school (SaaS) product that keeps one school's rows from another's with row-level security, and that protection depends on two different database roles. One thing in it is open and is yours to decide: the runtime role on the hosted database (3.2). Until it is settled the app can be built and deployed, but it will refuse to serve school data. How the very first account comes to exist was decided on 2026-12-24: the set-up page, with a token (3.6).
 
 ## 0. The short version
 
-1. The decisions of section 2 are made; two actions remain for you (the Vercel Production Branch, the second database), and two open points (2.4).
+1. The decisions of section 2 are made; two actions remain for you (the Vercel Production Branch, the second database), and one open point (2.4).
 2. Do the one-time set-up in section 3 (once): the database and its two roles, the environment variables, the domain, the first account.
 3. For every release, follow section 4 in order. The order that matters most: **the database migration first, then the code**.
 4. If something looks wrong, section 5 (rollback) and section 6 (symptoms) come before anything else.
@@ -42,7 +42,7 @@ Two rules sit over every step:
 
 **2.3 The hosted database starts empty.** Decided: each environment gets a **new empty database** and the migrations are applied to it from the baseline. The old database (`db.prisma.io`, with the old migration history) is not adopted or reused. Leave it untouched until you have confirmed nothing in it is wanted (you said on 2026-11-12 that there is no production data yet), then delete it at the provider. (AlEemaan's `docs/HANDOVER.md` section 6, task 0052, describes adopting an old database; it is not needed on this path.)
 
-**2.4 Two points of this product are still open and are yours to decide:** the runtime role on the hosted database (3.2) and how the very first account comes to exist (3.6).
+**2.4 One point of this product is still open and is yours to decide:** the runtime role on the hosted database (3.2). **The first account is decided (2026-12-24):** the set-up page, guarded by a token in the environment (3.6).
 
 ## 3. One-time set-up (before the first production release)
 
@@ -107,6 +107,7 @@ A new variable reaches **new deployments only**: redeploy after adding one (sect
 | `PAYSTACK_SECRET_KEY` | If schools take online payments | Payments and the webhook answer 503; production never falls back to a mock. | Paystack's secret key. Webhook address to give Paystack: `https://<your domain>/api/v1/webhooks/paystack`. |
 | `FLUTTERWAVE_SECRET_KEY`, `FLUTTERWAVE_SECRET_HASH` | Only if Flutterwave is used | | The provider's dashboard. |
 | `TERMII_API_KEY` | If schools send SMS or WhatsApp | A message is recorded as failed; Retry works once the key is set. | Termii's dashboard. |
+| `SETUP_TOKEN` | **Yes, until the first account exists** (3.6) | With no token, or one under 16 characters, `/setup` answers 404 and an empty installation has nobody who can sign in. | `openssl rand -base64 32`, **kept where you can read it back** (you type it once into `/setup`), so make it in your terminal rather than piping it straight into Vercel. Remove it afterwards. |
 | `DEFAULT_SCHOOL_TYPE` | Only for a Solo install | Unset means K12 (terms). | `K12`, `HIGHER_ED` or `VOCATIONAL`. |
 | `CLIENT_IP_HEADER`, `TRUSTED_PROXY_HOPS` | Leave unset on Vercel (see the note) | | |
 | `NEXT_PUBLIC_VIDEO_GUIDE_BASE_URL` | Optional | The video guide reads `/media/video-guide` on this site. | An `https://` address of the host that serves the video. |
@@ -125,19 +126,24 @@ A new variable reaches **new deployments only**: redeploy after adding one (sect
 2. Set `APP_URL` (Production) to that `https://` address and redeploy.
 3. Open `https://<domain>/login`, then `https://<domain>/` (the landing page).
 
-### 3.6 The first account **(open: decide this)**
+### 3.6 The first account
 
-In SaaS mode the first-run wizard (`/setup`) does not exist (it answers 404), and a school is made from the **platform** pages by a **platform administrator**. `pnpm platform-admin:make -- <email>` makes an existing account a platform administrator, but **the repository has no way to create the very first account on an empty SaaS database**: the route that makes tenants says "SaaS tenants are created by the future self-serve signup flow". I found no script, seed, route or document that does it (2026-11-13). Ask yourself which you want:
+Decided on 2026-12-24 and built as task 0096: the set-up page, guarded by a token. On an installation for several schools `/setup` makes **the first platform administrator**, once: only while `SETUP_TOKEN` holds at least 16 characters, and only while the database has no account at all. Without a token it does not exist (404). Do this for each environment, right after its first deployment:
 
-- **A. (recommended) A one-time script,** `pnpm platform-admin:create -- <email>`, that creates the first account and makes it a platform administrator, run by you with `DIRECT_URL`, in the same style as `platform-admin:make`. The helper can build it, with a test, on your word. Until then the SaaS deployment has nobody who can sign in.
-- **B. A Solo install for one school:** `DEPLOYMENT_MODE=solo` turns the wizard on and makes one school with its administrator. Everything else here applies, except the platform pages and several schools.
+1. **Before you deploy**, set `MFA_ENCRYPTION_KEY` and `SETUP_TOKEN` for that environment (3.3). The platform pages need two-step verification, which needs the key.
+2. Open the site: with an empty database `/` and `/login` lead to `/setup`. Type the token, your name, your address and a password. **Do it at once:** until it is done, whoever has the token can be the first administrator.
+3. Sign in and turn on two-step verification (Account), then open Platform and make the first school.
+4. Remove `SETUP_TOKEN` from Vercel and redeploy. The page is closed by then anyway: it refuses as soon as any account exists.
 
-Once an account exists (and has turned on two-step verification, which the platform pages require):
+Should the page be impossible to use, an existing account is made a platform administrator with `pnpm platform-admin:make -- <email>` (with `DIRECT_URL` in the environment for that command only); that is also how a second one is made, and the way back if every one is lost.
 
-1. `pnpm platform-admin:make -- <email>` with `DIRECT_URL` in the environment for that command only.
-2. Sign in, turn on two-step verification (Account → Security), then open the platform pages and make the first school.
-3. The school's first administrator gets an invitation by email (3.3: needs Resend). If the email is lost or the mail service is down, print the link instead: `pnpm platform-admin:invite-first-admin -- <school-code> <email> --as <platform-administrator-email>`; hand the link over by a channel you trust, because whoever opens it first becomes that school's administrator.
-4. That administrator signs in, turns on two-step verification, and sets the school up (the setup guide in the app's video guide walks through it).
+*A Solo install for one school* (`DEPLOYMENT_MODE=solo`) has the same page, which makes that school and its administrator. Everything else here applies, except the platform pages and several schools.
+
+Then, for each school:
+
+1. The platform administrator makes the school on the platform pages and names its first administrator's address.
+2. The school's first administrator gets an invitation by email (3.3: needs Resend). If the email is lost or the mail service is down, print the link instead: `pnpm platform-admin:invite-first-admin -- <school-code> <email> --as <platform-administrator-email>`; hand the link over by a channel you trust, because whoever opens it first becomes that school's administrator.
+3. That administrator signs in, turns on two-step verification, and sets the school up (the setup guide in the app's video guide walks through it).
 
 ## 4. Every release, step by step
 
@@ -180,7 +186,7 @@ Write down: the migrations (in order), the new variables, and anything in `docs/
 
 2. A migration that fails stops the run and leaves a failed row: read the error, do not rerun blindly, and do not deploy the code.
 
-Today's pending migration on a new empty database: the baseline `20260927053552_baseline`, and nothing after it.
+Today's pending migrations on a new empty database, in order: the baseline `20260927053552_baseline`, then `20261224210000_first_platform_admin` (task 0096: two functions and a trigger, no table changes; the set-up page needs it).
 
 **Step 4. Set what is new.** Add every new variable from step 2 (3.3) for **Preview** and, with its own value where it is a secret, for **Production**. Remember a variable reaches new deployments only.
 
@@ -237,14 +243,16 @@ A green "Ready" is **not** proof: a server that cannot reach its data, or that r
 | The cron route answers 503 | `CRON_SECRET` is missing or shorter than 16 characters in that deployment: add it and redeploy. |
 | No emails arrive | `EMAIL_FROM` and `RESEND_API_KEY` missing, or the sending domain is not verified. |
 | Links in emails go to the wrong address | `APP_URL` is not set for this environment (3.3). Set it, redeploy, and send the email again. |
-| Nobody can sign in on a fresh database | No account exists (3.6). |
+| Nobody can sign in on a fresh database | No account exists: open `/setup` (3.6). |
+| `/setup` answers 404 on a fresh database | `SETUP_TOKEN` is not set in that deployment, or has fewer than 16 characters (the log says `[SETUP_TOKEN_TOO_SHORT]`). Set it and redeploy. |
+| `/setup` leads to `/login` and nobody knows an account | An account exists already, so the set-up is over. Make that account a platform administrator with `pnpm platform-admin:make` (3.6). |
 | A platform administrator cannot open the platform pages | Two-step verification is not turned on for them, or `MFA_ENCRYPTION_KEY` is not set. |
 | A page says a table or column does not exist | The code is live but a migration was not run (step 3 was skipped). Run it; the old code still works meanwhile, so rolling back is an option. |
 | Online payment answers 503 | `PAYSTACK_SECRET_KEY` missing for this environment. |
 
 ## 7. Who does what
 
-- **You** (the git user `roji-tech`): the actions in section 2, the decision in 3.6, approving and merging into `master` and `prod`, running the migrations (step 3), making the database roles, writing every Vercel secret, changing Vercel and DNS settings, the Resend, Paystack and Termii accounts.
+- **You** (the git user `roji-tech`): the actions in section 2, the first account (3.6), approving and merging into `master` and `prod`, running the migrations (step 3), making the database roles, writing every Vercel secret, changing Vercel and DNS settings, the Resend, Paystack and Termii accounts.
 - **The AI helper:** may merge into `dev` after the checks pass; may read Vercel (`ls`, `inspect`, `logs`, `env ls` shows names only); prepares the pull requests and this checklist's evidence. It does not merge into `master` or `prod`, run a migration on a hosted database, write a secret or redeploy production, because it is blocked from each (and the rule says so). When it needs one of them it gives you the exact command and waits.
 - **Nobody** pastes a connection string, a secret or a key into a chat, a pull request, a commit or a log.
 
@@ -253,7 +261,7 @@ A green "Ready" is **not** proof: a server that cannot reach its data, or that r
 ```
 [ ] Vercel Production Branch is `prod` (2.1)        [ ] Preview and Production databases differ (2.2)
 [ ] app_user exists and DATABASE_URL is its string; DIRECT_URL is the owner's (3.1, 3.2)
-[ ] a way to create the first account exists (3.6)
+[ ] SETUP_TOKEN and MFA_ENCRYPTION_KEY are set; after the first deployment the first account is made at /setup and the token removed (3.6)
 [ ] dev is green: typecheck, lint, format, build, tests (step 1) — what was NOT run is written down
 [ ] migrations listed (step 2) and run on the Preview database (step 3)
 [ ] new variables set for Preview and Production (step 4)

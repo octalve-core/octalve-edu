@@ -64,7 +64,7 @@ and `openssl` on the PATH. What each suite proves, and how to add to them: [`tes
 
 **Phase 0 (Foundation) is done** — see
 [`docs/development-history/phases/phase-0-foundation.md`](docs/development-history/phases/phase-0-foundation.md).
-**Phase 0.5.0 (first-run superadmin setup wizard, Solo only) is also done** — see
+**Phase 0.5.0 (first-run superadmin setup wizard) is also done**; an installation for several schools has one too since task 0096 — see
 [`docs/development-history/phases/phase-0.5.0-setup-wizard.md`](docs/development-history/phases/phase-0.5.0-setup-wizard.md).
 **Phase 0.5.1 (auth: hashed-token database sessions, login/logout, `/login` + `/dashboard`, the test
 suite) is built and verified**, awaiting merge — see

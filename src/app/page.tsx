@@ -3,9 +3,9 @@ import { redirect } from "next/navigation";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { getSession } from "@/lib/auth/session";
 import { brand } from "@/lib/brand";
-import { isSetupComplete, isSoloMode } from "@/lib/setup/status";
+import { needsSetup } from "@/lib/setup/status";
 
-// The start page. A signed-in person goes straight to their dashboard and a fresh Solo install to its set-up wizard; anyone else (a visitor, a person signed out, a finished Solo install, a set-up
+// The start page. A signed-in person goes straight to their dashboard and a fresh install that offers a set-up to its wizard; anyone else (a visitor, a person signed out, a finished install, a set-up
 // state that could not be read) sees the landing page (task 0041), which sets nothing and offers the way in. Depends on the session cookie, so never statically cached.
 export const dynamic = "force-dynamic";
 
@@ -14,6 +14,6 @@ export const metadata: Metadata = { title: { absolute: brand.landing.title }, de
 
 export default async function Home() {
   if (await getSession()) redirect("/dashboard");
-  if (isSoloMode() && (await isSetupComplete()) === false) redirect("/setup");
+  if (await needsSetup()) redirect("/setup");
   return <LandingPage />;
 }

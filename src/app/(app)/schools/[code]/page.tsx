@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { GraduationCapIcon } from "@/components/ui/icons";
 import { ROLE_LABELS } from "@/lib/roles";
+import { noticeChoices } from "@/lib/announcements/reach";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Your school" };
@@ -18,8 +19,8 @@ export default async function SchoolPage({ params }: { params: Promise<{ code: s
   const displayName = session.user.name?.trim() || session.user.email || "there";
   const firstName = displayName.split(/\s+/)[0];
 
-  const campuses = await tenant.run((tx) =>
-    tx.campus.findMany({
+  const { campuses, choices } = await tenant.run(async (tx) => ({
+    campuses: await tx.campus.findMany({
       where: {
         tenantId: tenant.tenantId,
         ...(tenant.role === "ADMIN" ? {} : { id: tenant.campusId ?? "none" }),
@@ -27,7 +28,15 @@ export default async function SchoolPage({ params }: { params: Promise<{ code: s
       select: { id: true, name: true },
       orderBy: { name: "asc" },
     }),
-  );
+    choices: tenant.support
+      ? null
+      : await noticeChoices(tx, tenant.tenantId, {
+          userId: session.user.id,
+          role: tenant.role,
+          campusId: tenant.campusId,
+          permissions: tenant.permissions,
+        }),
+  }));
 
   return (
     <div>
@@ -72,7 +81,7 @@ export default async function SchoolPage({ params }: { params: Promise<{ code: s
           userRole={tenant.role}
           userId={session.user.id}
           campusId={tenant.campusId}
-          campuses={campuses}
+          choices={choices}
         />
       )}
     </div>

@@ -29,7 +29,9 @@ export const POST = withAuth(
   validate({ body: createAnnouncementSchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { body }) => {
     const audience = await announcementAudience(auth, body, "create");
     if (audience instanceof Response) return audience;
-    const result = await createAnnouncement(auth.tenant.tenantId, auth.userId, { ...body, campusId: audience.campusId });
+    const { role, campusId, permissions } = auth.tenant;
+    const writer = { userId: auth.userId, role, campusId, permissions };
+    const result = await createAnnouncement(auth.tenant.tenantId, writer, { ...body, campusId: audience.campusId });
     if (!result.ok) {
       return announcementFailure(result.failure, result.detail);
     }

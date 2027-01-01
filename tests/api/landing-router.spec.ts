@@ -1,7 +1,7 @@
 import "../support/env";
 import { test, expect } from "@playwright/test";
 import { HTTP_URL, SAAS_URL } from "../support/env";
-import { Role, createTenant, db, removeCreatedTenants, seedInstance } from "../support/db";
+import { Role, createTenant, createUser, db, removeCreatedTenants, seedInstance } from "../support/db";
 import { api } from "../support/http";
 import { member } from "../support/qbank-world";
 import { brand } from "@/lib/brand";
@@ -97,7 +97,8 @@ test.describe("a fresh Solo install", () => {
     expect((await api("/", SOLO)).status).toBe(200);
   });
 
-  test("the SaaS server never sends a visitor to the wizard, whatever the flag says (it is a Solo flag)", async () => {
+  test("the SaaS server with people on it never sends a visitor to the wizard, whatever the flag says", async () => {
+    await createUser(); // an empty one does, while it has a set-up token: tests/api/platform-setup.spec.ts
     await db.systemSettings.update({ where: { id: "global" }, data: { setupComplete: false } });
     try {
       const res = await api("/", SAAS);

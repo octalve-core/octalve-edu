@@ -3,7 +3,16 @@ import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import { prisma } from "@/lib/db";
 import { noticeViewer, type NoticeMember } from "./audience";
-import { isAnnouncementVisible, canManageAnnouncement, expiryInstant, sortAnnouncements, type AnnouncementLike } from "./rules";
+import { CLASS_AT_ANOTHER_CAMPUS, NO_SUCH_CLASS_ARM, addressNotice, noticeReach, type NoticeAuthor } from "./reach";
+import {
+  isAnnouncementOut,
+  isAnnouncementVisible,
+  canManageAnnouncement,
+  expiryInstant,
+  sameRoles,
+  sortAnnouncements,
+  type AnnouncementLike,
+} from "./rules";
 import type { CreateAnnouncementInput, UpdateAnnouncementInput, QueryAnnouncementsInput, AnnouncementFailure } from "./http";
 
 export type AnnouncementServiceResult<T> = { ok: true; data: T } | { ok: false; failure: AnnouncementFailure; detail?: string };
@@ -29,6 +38,10 @@ export interface AnnouncementDto {
 }
 
 const EXPIRES_TOO_EARLY = "The expiry cannot be before the publication.";
+
+/// A class goes by its group and its arm, "JSS 1 A": the arm's own name is only the "A".
+const CLASS_NAMED = { id: true, name: true, classGroup: { select: { name: true } } } as const;
+const classNameOf = (arm: { name: string; classGroup: { name: string } } | null) => (arm ? `${arm.classGroup.name} ${arm.name}` : null);
 
 /// The refusal when `editor` may not change `notice`. One they may not even read is NOT_FOUND, answered like an id that does not exist.
 async function manageRefusal(
@@ -85,7 +98,7 @@ export async function listAnnouncements(
       where: whereClause,
       include: {
         campus: { select: { id: true, name: true } },
-        classArm: { select: { id: true, name: true } },
+        classArm: { select: CLASS_NAMED },
       },
       orderBy: [{ isPinned: "desc" }, { publishedAt: "desc" }],
     });
@@ -133,7 +146,7 @@ export async function listAnnouncements(
       campusId: r.campusId,
       campusName: r.campus?.name ?? null,
       classArmId: r.classArmId,
-      classArmName: r.classArm?.name ?? null,
+      classArmName: classNameOf(r.classArm),
       title: r.title,
       body: r.body,
       targetRoles: r.targetRoles,
@@ -171,7 +184,7 @@ export async function getAnnouncementById(
       where: { id, tenantId },
       include: {
         campus: { select: { id: true, name: true } },
-        classArm: { select: { id: true, name: true } },
+        classArm: { select: CLASS_NAMED },
       },
     });
 
@@ -211,7 +224,7 @@ export async function getAnnouncementById(
         campusId: row.campusId,
         campusName: row.campus?.name ?? null,
         classArmId: row.classArmId,
-        classArmName: row.classArm?.name ?? null,
+        classArmName: classNameOf(row.classArm),
         title: row.title,
         body: row.body,
         targetRoles: row.targetRoles,
@@ -228,29 +241,36 @@ export async function getAnnouncementById(
   });
 }
 
-/**
- * Creates a new announcement within this tenant.
- */
 /// A notice may narrow a whole-school class to one campus, but not name a campus and a class of another: nobody is in both.
 async function audienceProblem(tx: Tx, tenantId: string, campusId: string | null, classArmId: string | null): Promise<string | null> {
   if (!campusId || !classArmId) return null;
   const arm = await tx.classArm.findFirst({ where: { id: classArmId, tenantId }, select: { classGroup: { select: { campusId: true } } } });
   const of = arm?.classGroup.campusId;
-  return of && of !== campusId ? "That class is at another campus than the one chosen." : null;
+  return of && of !== campusId ? CLASS_AT_ANOTHER_CAMPUS : null;
 }
 
+/**
+ * Creates a new announcement within this tenant, addressed no wider than `writer` may address one (./reach.ts).
+ */
 export async function createAnnouncement(
   tenantId: string,
-  authorUserId: string,
+  writer: NoticeAuthor,
   input: CreateAnnouncementInput,
 ): Promise<AnnouncementServiceResult<AnnouncementDto>> {
   const tId = trustedTenantId(tenantId);
 
   return forTenant(tId).transaction(async (tx) => {
+    const addressed = await addressNotice(tx, tenantId, await noticeReach(tx, tenantId, writer), {
+      campusId: input.campusId,
+      classArmId: input.classArmId ?? null,
+    });
+    if (!addressed.ok) return addressed;
+    const { campusId } = addressed;
+
     // Validate foreign keys within tenant if specified
-    if (input.campusId) {
+    if (campusId) {
       const campus = await tx.campus.findFirst({
-        where: { id: input.campusId, tenantId },
+        where: { id: campusId, tenantId },
       });
       if (!campus) {
         return { ok: false, failure: "INVALID_AUDIENCE", detail: "Specified campus does not exist." };
@@ -262,10 +282,10 @@ export async function createAnnouncement(
         where: { id: input.classArmId, tenantId, archivedAt: null },
       });
       if (!arm) {
-        return { ok: false, failure: "INVALID_AUDIENCE", detail: "Specified class arm does not exist." };
+        return { ok: false, failure: "INVALID_AUDIENCE", detail: NO_SUCH_CLASS_ARM };
       }
     }
-    const mismatch = await audienceProblem(tx, tenantId, input.campusId ?? null, input.classArmId ?? null);
+    const mismatch = await audienceProblem(tx, tenantId, campusId, input.classArmId ?? null);
     if (mismatch) return { ok: false, failure: "INVALID_AUDIENCE", detail: mismatch };
 
     const publishedAt = input.publishedAt ? new Date(input.publishedAt) : new Date();
@@ -278,25 +298,25 @@ export async function createAnnouncement(
     const created = await tx.announcement.create({
       data: {
         tenantId,
-        campusId: input.campusId ?? null,
+        campusId,
         classArmId: input.classArmId ?? null,
         title: input.title.trim(),
         body: input.body.trim(),
         targetRoles: input.targetRoles ?? [],
         status: input.status,
         isPinned: input.isPinned,
-        authorUserId,
+        authorUserId: writer.userId,
         publishedAt,
         expiresAt,
       },
       include: {
         campus: { select: { id: true, name: true } },
-        classArm: { select: { id: true, name: true } },
+        classArm: { select: CLASS_NAMED },
       },
     });
 
     const author = await prisma.user.findUnique({
-      where: { id: authorUserId },
+      where: { id: writer.userId },
       select: { name: true, email: true },
     });
 
@@ -308,7 +328,7 @@ export async function createAnnouncement(
         campusId: created.campusId,
         campusName: created.campus?.name ?? null,
         classArmId: created.classArmId,
-        classArmName: created.classArm?.name ?? null,
+        classArmName: classNameOf(created.classArm),
         title: created.title,
         body: created.body,
         targetRoles: created.targetRoles,
@@ -331,7 +351,7 @@ export async function createAnnouncement(
 export async function updateAnnouncement(
   tenantId: string,
   id: string,
-  editor: NoticeMember,
+  editor: NoticeAuthor,
   input: UpdateAnnouncementInput,
 ): Promise<AnnouncementServiceResult<AnnouncementDto>> {
   const tId = trustedTenantId(tenantId);
@@ -348,39 +368,53 @@ export async function updateAnnouncement(
     const refusal = await manageRefusal(tx, tenantId, existing, editor, "edit");
     if (refusal) return refusal;
 
+    const publishedAt = input.publishedAt !== undefined ? new Date(input.publishedAt) : existing.publishedAt;
+    const expiresAt = input.expiresAt === undefined ? existing.expiresAt : input.expiresAt === null ? null : expiryInstant(input.expiresAt);
+
+    // Whom the notice is for is judged when that changes, and when a notice goes out that was not out before: a title can still be put right on a notice written before this rule.
+    let campusId = input.campusId; // undefined = left as it is
+    const classArmId = input.classArmId === undefined ? existing.classArmId : input.classArmId;
+    const readdressed =
+      (campusId !== undefined && campusId !== existing.campusId) ||
+      classArmId !== existing.classArmId ||
+      (input.targetRoles !== undefined && !sameRoles(input.targetRoles, existing.targetRoles));
+    const goesOut = !isAnnouncementOut(existing) && isAnnouncementOut({ status: input.status ?? existing.status, expiresAt });
+    if (readdressed || goesOut) {
+      const reach = await noticeReach(tx, tenantId, editor);
+      if (reach?.to !== "SCHOOL") {
+        // another class brings its own campus; with the same class, a campus that is not mentioned is the one stored
+        const wanted = campusId === undefined && classArmId === existing.classArmId ? existing.campusId : campusId;
+        const addressed = await addressNotice(tx, tenantId, reach, { campusId: wanted, classArmId });
+        if (!addressed.ok) return addressed;
+        campusId = addressed.campusId;
+      }
+    }
+
     // Verify foreign keys if updating
-    if (input.campusId) {
-      const campus = await tx.campus.findFirst({ where: { id: input.campusId, tenantId } });
+    if (campusId) {
+      const campus = await tx.campus.findFirst({ where: { id: campusId, tenantId } });
       if (!campus) return { ok: false, failure: "INVALID_AUDIENCE", detail: "Specified campus does not exist." };
     }
     if (input.classArmId) {
       const arm = await tx.classArm.findFirst({ where: { id: input.classArmId, tenantId, archivedAt: null } });
-      if (!arm) return { ok: false, failure: "INVALID_AUDIENCE", detail: "Specified class arm does not exist." };
+      if (!arm) return { ok: false, failure: "INVALID_AUDIENCE", detail: NO_SUCH_CLASS_ARM };
     }
-    // only a change of who the notice is for is judged: a title can still be put right on a notice written before this rule
-    if (input.campusId !== undefined || input.classArmId !== undefined) {
-      const campusId = input.campusId === undefined ? existing.campusId : input.campusId;
-      const classArmId = input.classArmId === undefined ? existing.classArmId : input.classArmId;
-      const mismatch = await audienceProblem(tx, tenantId, campusId, classArmId);
+    if (campusId !== undefined || input.classArmId !== undefined) {
+      const mismatch = await audienceProblem(tx, tenantId, campusId === undefined ? existing.campusId : campusId, classArmId);
       if (mismatch) return { ok: false, failure: "INVALID_AUDIENCE", detail: mismatch };
     }
 
-    const publishedAt = input.publishedAt !== undefined ? new Date(input.publishedAt) : existing.publishedAt;
-    const expiresAt = input.expiresAt === undefined ? existing.expiresAt : input.expiresAt === null ? null : expiryInstant(input.expiresAt);
     if ((input.publishedAt !== undefined || input.expiresAt !== undefined) && expiresAt && expiresAt < publishedAt) {
       return { ok: false, failure: "BAD_REQUEST", detail: EXPIRES_TOO_EARLY };
     }
 
-    const data: Prisma.AnnouncementUpdateInput = {};
+    // The campus and the class by their columns: their keys hold the school's id too, which taking the link away through the relation would clear as well.
+    const data: Prisma.AnnouncementUncheckedUpdateInput = {};
     if (input.title !== undefined) data.title = input.title.trim();
     if (input.body !== undefined) data.body = input.body.trim();
     if (input.targetRoles !== undefined) data.targetRoles = input.targetRoles;
-    if (input.campusId !== undefined) {
-      data.campus = input.campusId ? { connect: { tenantId_id: { tenantId, id: input.campusId } } } : { disconnect: true };
-    }
-    if (input.classArmId !== undefined) {
-      data.classArm = input.classArmId ? { connect: { tenantId_id: { tenantId, id: input.classArmId } } } : { disconnect: true };
-    }
+    if (campusId !== undefined) data.campusId = campusId || null;
+    if (input.classArmId !== undefined) data.classArmId = input.classArmId || null;
     if (input.status !== undefined) data.status = input.status;
     if (input.isPinned !== undefined) data.isPinned = input.isPinned;
     if (input.publishedAt !== undefined) data.publishedAt = publishedAt;
@@ -391,7 +425,7 @@ export async function updateAnnouncement(
       data,
       include: {
         campus: { select: { id: true, name: true } },
-        classArm: { select: { id: true, name: true } },
+        classArm: { select: CLASS_NAMED },
       },
     });
 
@@ -408,7 +442,7 @@ export async function updateAnnouncement(
         campusId: updated.campusId,
         campusName: updated.campus?.name ?? null,
         classArmId: updated.classArmId,
-        classArmName: updated.classArm?.name ?? null,
+        classArmName: classNameOf(updated.classArm),
         title: updated.title,
         body: updated.body,
         targetRoles: updated.targetRoles,

@@ -15,8 +15,10 @@ export const dynamic = "force-dynamic";
 // The list comes from the person's OWN memberships (read through the user context); the link carries the school's
 // code, which the school pages then verify against that same membership again — the picker grants nothing.
 // The shortcuts of the installed app (src/app/manifest.ts) come here too, with what they ask for in the query; it goes on into the school.
+// A platform administrator who belongs to no school goes to the platform pages: that is where their work is (task 0096).
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<ShortcutQuery> }) {
-  const { session, memberships } = await requirePageSession();
+  const { session, memberships, isPlatformAdmin } = await requirePageSession();
+  if (memberships.length === 0 && isPlatformAdmin) redirect("/platform");
   const asked = await searchParams;
   const hrefOf = (m: UserMembership) => shortcutHref({ code: m.tenantCode, name: m.tenantName, role: m.role }, asked);
   if (memberships.length === 1) redirect(hrefOf(memberships[0]));

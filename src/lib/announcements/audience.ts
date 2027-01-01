@@ -52,5 +52,10 @@ export async function noticeViewer(tx: Tx, tenantId: string, member: NoticeMembe
     ...member,
     campusIds: [...pupils.flatMap((pupil) => pupil.campusId ?? []), ...campusesOf(enrolments.map((row) => row.classArm))],
     classArmIds: enrolments.map((row) => row.classArmId),
+    openArmIds: pupils
+      .filter((pupil) => pupil.campusId === null)
+      .flatMap((pupil) => pupil.enrollments)
+      .filter((row) => row.classArm.classGroup.campusId === null)
+      .map((row) => row.classArmId),
   };
 }
