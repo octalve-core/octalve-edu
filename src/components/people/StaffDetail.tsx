@@ -22,9 +22,9 @@ import {
   StaffFormDialog,
   UnlinkAccountDialog,
 } from "./StaffDialogs";
-import { CATEGORY_LABEL, formatDate, fullName, type AssignmentView, type CampusOption, type StaffView } from "./model";
+import { CATEGORY_LABEL, campusLabel, formatDate, fullName, type AssignmentView, type CampusOption, type StaffView } from "./model";
 
-/// One member of staff: their record, whether and how they can sign in, and what they teach. Everyone with access can look; an administrator changes things.
+/// One member of staff: their record, whether and how they can sign in, and what they teach. Everyone with access can look; an administrator changes what the record's own answer (`can`) allows.
 export function StaffDetail({
   schoolCode,
   staffId,
@@ -113,7 +113,7 @@ export function StaffDetail({
                     </div>
                     <div>
                       <dt className="text-xs text-fg-muted">Campus</dt>
-                      <dd className="font-medium text-fg">{staff.campusName ?? "Whole school"}</dd>
+                      <dd className="font-medium text-fg">{campusLabel(staff)}</dd>
                     </div>
                     <div>
                       <dt className="text-xs text-fg-muted">Phone</dt>
@@ -125,19 +125,23 @@ export function StaffDetail({
                     </div>
                   </dl>
                 </div>
-                {canEdit && (
+                {canEdit && (staff.can.change || staff.can.manage) && (
                   <div className="flex flex-wrap gap-2">
                     {live && (
                       <>
-                        <Button variant="secondary" aria-label={`Edit ${name}`} onClick={() => (setNotice(null), form.show(true))}>
-                          Edit
-                        </Button>
-                        <Button variant="ghost" aria-label={`Archive ${name}`} onClick={() => (setNotice(null), archiving.show(true))}>
-                          Archive
-                        </Button>
+                        {staff.can.change && (
+                          <Button variant="secondary" aria-label={`Edit ${name}`} onClick={() => (setNotice(null), form.show(true))}>
+                            Edit
+                          </Button>
+                        )}
+                        {staff.can.manage && (
+                          <Button variant="ghost" aria-label={`Archive ${name}`} onClick={() => (setNotice(null), archiving.show(true))}>
+                            Archive
+                          </Button>
+                        )}
                       </>
                     )}
-                    {staff.archived && (
+                    {staff.archived && staff.can.manage && (
                       <Button variant="secondary" loading={busy} aria-label={`Restore ${name}`} onClick={() => void restore()}>
                         Restore
                       </Button>
@@ -146,6 +150,14 @@ export function StaffDetail({
                 )}
               </div>
             </section>
+
+            {canEdit && staff.elsewhere && !(staff.can.change && staff.can.manage) && (
+              <Alert variant="info" announce={false}>
+                {staff.can.change
+                  ? "They also work elsewhere in the school, so only a school administrator can archive or restore this record or change its sign-in."
+                  : "Another campus keeps this record. You can give and take the classes of your campus."}
+              </Alert>
+            )}
 
             <section aria-labelledby="signin-heading" className="space-y-3">
               <h2 id="signin-heading" className="text-lg font-semibold tracking-tight text-fg">
@@ -177,7 +189,7 @@ export function StaffDetail({
                       </p>
                     )}
                   </div>
-                  {canEdit && live && (
+                  {canEdit && live && staff.can.manage && (
                     <div className="flex flex-wrap gap-2">
                       {account.state !== "linked" && (
                         <>
@@ -231,7 +243,7 @@ export function StaffDetail({
                   </h2>
                   <p className="mt-1 text-sm text-fg-muted">The subjects they teach, and to which classes.</p>
                 </div>
-                {canEdit && live && (
+                {canEdit && live && staff.can.assign && (
                   <Button onClick={() => (setNotice(null), assigning.show(true))}>
                     <PlusIcon className="h-4 w-4" />
                     Add a subject
@@ -248,8 +260,9 @@ export function StaffDetail({
                     <li key={assignment.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                       <p className="text-sm text-fg">
                         <span className="font-semibold">{assignment.subjectName}</span> · {assignment.classGroupName} {assignment.armName}
+                        {assignment.campusName && (staff.campuses.length > 1 || staff.elsewhere) ? ` · ${assignment.campusName}` : ""}
                       </p>
-                      {canEdit && (
+                      {canEdit && staff.can.assign && (
                         <Button
                           variant="ghost"
                           aria-label={`Remove ${assignment.subjectName} in ${assignment.classGroupName} ${assignment.armName}`}

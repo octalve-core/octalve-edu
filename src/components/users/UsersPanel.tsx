@@ -21,6 +21,7 @@ import { InviteDialog } from "./InviteDialog";
 import {
   ROLE_OPTIONS,
   displayName,
+  lessonsNote,
   hasFurtherCampuses,
   mayManage,
   permissionLabel,
@@ -581,9 +582,13 @@ export function UsersPanel({
         member={endingRoleOf}
         onClose={() => setEndingRoleOf(null)}
         schoolCode={schoolCode}
-        onDone={(member) => {
+        onDone={(member, lessons) => {
           flushSync(() => setEndingRoleOf(null));
-          setNotice({ variant: "success", text: `${displayName(member)} no longer has a role at ${member.campusName ?? "this campus"}.` });
+          const campus = member.campusName ?? "this campus";
+          setNotice({
+            variant: "success",
+            text: `${displayName(member)} no longer has a role at ${campus}.${lessonsNote(lessons > 0 ? [{ campus, lessons }] : [])}`,
+          });
           void afterChange();
         }}
       />

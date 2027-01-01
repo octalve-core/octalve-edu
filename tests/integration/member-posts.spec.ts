@@ -77,8 +77,20 @@ test("a role is given, changed and ended, each with a row of the log; the same a
   expect(await give([{ campusId: campus("South"), role: "CAMPUS_ADMIN" }], true)).toMatchObject({ ok: true, changed: 1 });
   expect(await held()).toEqual([[campus("South"), "CAMPUS_ADMIN", []]]);
 
-  expect(await give([{ campusId: campus("South"), role: null }])).toEqual({ ok: true, posts: [], changed: 1, approvesNothingAt: [] });
-  expect(await give([{ campusId: campus("South"), role: null }])).toEqual({ ok: true, posts: [], changed: 0, approvesNothingAt: [] });
+  expect(await give([{ campusId: campus("South"), role: null }])).toEqual({
+    ok: true,
+    posts: [],
+    changed: 1,
+    approvesNothingAt: [],
+    lessonsLeft: [],
+  });
+  expect(await give([{ campusId: campus("South"), role: null }])).toEqual({
+    ok: true,
+    posts: [],
+    changed: 0,
+    approvesNothingAt: [],
+    lessonsLeft: [],
+  });
   expect(await log()).toEqual(["MEMBER_POST_GIVEN", "MEMBER_POST_CHANGED", "MEMBER_POST_CHANGED", "MEMBER_POST_ENDED"]);
 });
 
@@ -131,7 +143,7 @@ test("where somebody approves results lasts as long as any of their roles holds 
   expect(await changeMember(acting(Role.ADMIN), boss.id, person.id, { permissions })).toMatchObject({ ok: true });
   expect(await changeMember(acting(Role.ADMIN), boss.id, person.id, { permissions: [] })).toMatchObject({ ok: true });
   expect(await scopes(), "the role at South still holds it").toBe(1);
-  expect(await endPost(acting(Role.ADMIN), boss.id, person.id, campus("South"))).toEqual({ ok: true });
+  expect(await endPost(acting(Role.ADMIN), boss.id, person.id, campus("South"))).toEqual({ ok: true, lessons: 0 });
   expect(await scopes()).toBe(0);
 });
 
@@ -147,7 +159,7 @@ test("a campus administrator ends a role at their own campus, below their own le
 
   expect(await endPost(south, runs.id, person.id, campus("East"))).toEqual({ ok: false, reason: "NOT_FOUND" });
   expect(await endPost(south, runs.id, leads.id, campus("South"))).toEqual({ ok: false, reason: "ADMIN_ONLY" });
-  expect(await endPost(south, runs.id, person.id, campus("South"))).toEqual({ ok: true });
+  expect(await endPost(south, runs.id, person.id, campus("South"))).toEqual({ ok: true, lessons: 0 });
   expect(await endPost(south, runs.id, person.id, campus("South"))).toEqual({ ok: false, reason: "NOT_FOUND" });
   expect(await endPost(acting(Role.ADMIN), boss.id, person.id, campus("South"))).toEqual({ ok: false, reason: "NO_SUCH_POST" });
   expect(await held()).toEqual([[campus("East"), TEACH, []]]);

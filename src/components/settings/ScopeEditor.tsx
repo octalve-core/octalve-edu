@@ -7,8 +7,9 @@ import type { ApproverView, ClassGroupView, SectionView } from "@/lib/results/ap
 import { fitsCampus, heldEntries, sameEntries, scopeEntries } from "@/lib/results/approver-view";
 import type { ScopeEntry } from "@/lib/results/section-rules";
 
-// Where one approver approves (ADR 0018): Everything (General), or any mix of sections and classes. Only what fits the person's campus is offered, because the server refuses the
-// rest. A section the person holds but that is archived stays in the list, ticked and marked, so the screen explains the refusal (restore it first) instead of hiding it.
+// Where one approver approves (ADR 0018): Everything (General), or any mix of sections and classes. Only what fits the campuses where the person may approve is offered, because the server
+// refuses the rest, and what they still hold elsewhere (they moved to another campus) is taken off with the next save. A section the person holds but that is archived stays in the list, ticked
+// and marked, so the screen explains the refusal (restore it first) instead of hiding it.
 
 export function ScopeEditor({
   approver,
@@ -29,18 +30,29 @@ export function ScopeEditor({
   onCancel: () => void;
 }) {
   const held = useMemo(() => heldEntries(approver.scopes), [approver.scopes]);
+  const approvesAt = approver.places.map((place) => place.campusId);
+  const fittingSections = sections.filter((section) => fitsCampus(approvesAt, section.campusId));
+  const offeredClasses = classGroups.filter((group) => fitsCampus(approvesAt, group.campusId));
+  const heldIn = (offered: readonly { id: string }[], ids: readonly string[]) => ids.filter((id) => offered.some((item) => item.id === id));
   const [general, setGeneral] = useState(held.some((entry) => entry.kind === "GENERAL"));
   const [sectionIds, setSectionIds] = useState<Set<string>>(
-    new Set(held.flatMap((entry) => (entry.kind === "SECTION" ? [entry.sectionId] : []))),
+    new Set(
+      heldIn(
+        fittingSections,
+        held.flatMap((entry) => (entry.kind === "SECTION" ? [entry.sectionId] : [])),
+      ),
+    ),
   );
   const [classIds, setClassIds] = useState<Set<string>>(
-    new Set(held.flatMap((entry) => (entry.kind === "CLASS" ? [entry.classGroupId] : []))),
+    new Set(
+      heldIn(
+        offeredClasses,
+        held.flatMap((entry) => (entry.kind === "CLASS" ? [entry.classGroupId] : [])),
+      ),
+    ),
   );
 
-  const offeredSections = sections.filter(
-    (section) => fitsCampus(approver.campusId, section.campusId) && (!section.archived || sectionIds.has(section.id)),
-  );
-  const offeredClasses = classGroups.filter((group) => fitsCampus(approver.campusId, group.campusId));
+  const offeredSections = fittingSections.filter((section) => !section.archived || sectionIds.has(section.id));
   const multiCampus = campusNames.size > 1;
   const campusOf = (campusId: string | null) => (multiCampus && campusId ? ` · ${campusNames.get(campusId) ?? ""}` : "");
 
@@ -77,8 +89,13 @@ export function ScopeEditor({
         }}
       />
       <p className="-mt-2 text-xs text-fg-muted">
-        Every class in the school{approver.campusId ? " that this person's campus covers" : ""}. Ticking it takes the boxes below away,
-        because it already covers them.
+        Every class in the school
+        {approvesAt.includes(null)
+          ? ""
+          : approvesAt.length > 1
+            ? " at the campuses where this person approves"
+            : " that this person's campus covers"}
+        . Ticking it takes the boxes below away, because it already covers them.
       </p>
 
       <fieldset disabled={general} className="min-w-0 space-y-1 disabled:opacity-60">

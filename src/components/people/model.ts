@@ -46,6 +46,13 @@ export const ENROLMENT_STATUS_LABEL: Record<string, string> = {
 export const fullName = (person: { firstName: string; middleName?: string | null; lastName: string }): string =>
   [person.firstName, person.middleName, person.lastName].filter(Boolean).join(" ");
 
+/// Where a member of staff works, in words: the whole school, or their campuses (to a campus's own staff, their campus and that there is more).
+export const campusLabel = (staff: { anywhere: boolean; elsewhere: boolean; campuses: { name: string }[] }): string => {
+  if (staff.anywhere) return "Whole school";
+  const names = staff.campuses.map((campus) => campus.name).join(", ");
+  return staff.elsewhere && staff.campuses.length === 1 ? `${names}, and elsewhere` : names;
+};
+
 /// A class and its arm the way people say it: "JSS 1 A".
 export const classLabel = (place: { classGroupName: string; armName: string }): string => `${place.classGroupName} ${place.armName}`;
 

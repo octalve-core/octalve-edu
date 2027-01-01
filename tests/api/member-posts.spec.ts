@@ -64,6 +64,7 @@ test("a school administrator gives, changes and ends a role, and its address ope
   expect(given.json.data).toEqual({
     changed: 2,
     approvesNothingAt: [],
+    lessonsLeft: [],
     posts: [
       { campusId: east, campusName: "Eastgate", role: "TEACHING_STAFF", permissions: [] },
       { campusId: south, campusName: "Southgate", role: "TEACHING_STAFF", permissions: ["CAN_MANAGE_FINANCE"] },
@@ -72,7 +73,7 @@ test("a school administrator gives, changes and ends a role, and its address ope
   expect((await atSouth()).json.data).toMatchObject({ role: "TEACHING_STAFF", campusId: south });
 
   expect((await patch("admin", { posts: [teachAt(east)] })).json.data.changed).toBe(0);
-  expect((await end("admin", south)).json.data).toEqual({ ended: true });
+  expect((await end("admin", south)).json.data).toEqual({ ended: true, lessons: 0 });
   expect((await atSouth()).status).toBe(403);
   const again = await end("admin", south);
   expect([again.status, again.json.error.code]).toEqual([404, "NOT_FOUND"]);
@@ -136,7 +137,7 @@ test("a campus administrator ends a role at their own campus, below their own le
   expect((await end("runsSouth", north)).status).toBe(404);
   expect((await end("runsSouth", south, leads.id)).status).toBe(403);
   expect((await end("teacher", south)).status).toBe(403);
-  expect((await end("runsSouth", south)).json.data).toEqual({ ended: true });
+  expect((await end("runsSouth", south)).json.data).toEqual({ ended: true, lessons: 0 });
   expect((await end("runsSouth", south)).status).toBe(404);
   expect(await held()).toBe(1);
 });

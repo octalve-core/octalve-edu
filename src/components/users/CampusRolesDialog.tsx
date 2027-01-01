@@ -15,6 +15,7 @@ import {
   POST_ROLE_NAMES,
   canHoldPermissions,
   displayName,
+  lessonsNote,
   permissionLabel,
   type CampusOption,
   type Member,
@@ -158,13 +159,17 @@ function RolesForm({
         return `${campus.name}: ${role === "" ? "no role" : ROLE_LABELS[role]}`;
       });
       const nothingAt = (reply.data!.approvesNothingAt as string[]).map(nameOf);
+      const left = (reply.data!.lessonsLeft as { campusId: string; lessons: number }[]).map(({ campusId, lessons }) => ({
+        campus: nameOf(campusId),
+        lessons,
+      }));
       return onSaved(
         member,
         `Saved for ${name}. ${saved.join("; ")}.${
           nothingAt.length > 0
             ? ` They can't approve results at ${nothingAt.join(" or ")} yet: choose what they approve on Settings, under results approval.`
             : ""
-        }`,
+        }${lessonsNote(left)}`,
       );
     }
 
@@ -228,8 +233,8 @@ function RolesForm({
               />
               {ending && (
                 <p className="text-xs text-fg-muted">
-                  They lose access to {campus.name} on their next request. Nothing they did there is deleted. Classes and periods at{" "}
-                  {campus.name} stay in their name until you change them.
+                  They lose access to {campus.name} on their next request. The subjects they teach there are taken off them. Lessons stay on
+                  the timetable until you give them to somebody else. Nothing they did there is deleted.
                 </p>
               )}
               {canHold && !deactivated && (

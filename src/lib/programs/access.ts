@@ -1,5 +1,6 @@
 import { ProgramStaffRole, ProgramStaffStatus, Role } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { placesOf, type Place } from "@/lib/members/places";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { groupAndInner } from "./people-rules";
 
@@ -30,6 +31,10 @@ type Auth = Pick<TenantAuthContext, "userId" | "tenant">;
 /// (the whole school) or one the program runs in.
 export const placeFits = (programCampusIds: readonly string[], campusId: string | null): boolean =>
   programCampusIds.length === 0 || campusId === null || programCampusIds.includes(campusId);
+
+/// Which of a person's roles in the school carries them in a program that runs in `programCampusIds` (ADR 0019): the first that fits, the main one before the others. null: none does.
+export const fittingPlace = (programCampusIds: readonly string[], member: Parameters<typeof placesOf>[0]): Place | null =>
+  placesOf(member).find((place) => placeFits(programCampusIds, place.campusId)) ?? null;
 
 /// The program admin places a person holds that are live: the place is active and the membership behind it is an active staff one.
 const liveAdminPlaces = (tx: Tx, tenantId: string, userId: string, programId?: string) =>

@@ -81,6 +81,7 @@ const CAMPUS_HELPERS = [
   "ownCampusOnly",
   "studentScope",
   "staffScope",
+  "staffClassScope",
   "guardianScope",
   "sessionScope",
   "periodScope",

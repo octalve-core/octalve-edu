@@ -17,7 +17,7 @@ export const DELETE = withAuth(
       return fail("Too many changes. Please try again in a few minutes.", 429, "RATE_LIMITED");
     }
     const result = await endPost(auth.tenant, auth.userId, userId, campusId);
-    return result.ok ? ok({ ended: true }) : postFailure(result.reason);
+    return result.ok ? ok({ ended: true, lessons: result.lessons }) : postFailure(result.reason);
   },
   { tenant: true, roles: ["ADMIN", "CAMPUS_ADMIN"] },
 );

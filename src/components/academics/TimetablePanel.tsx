@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import type { StaffView } from "@/lib/people/staff";
 import type { TimetableSlotDto } from "@/lib/timetable/service";
 import { TimetableCanvas } from "@/components/timetable/TimetableCanvas";
 import { useApi } from "@/components/academics/useApi";
@@ -17,24 +18,28 @@ export function TimetablePanel({ schoolCode, readOnly = false }: TimetablePanelP
     error: timetableError,
     reload,
   } = useApi(`/api/v1/schools/${schoolCode}/timetable`);
-  // The class arms come from the class groups (each group carries its live arms), the teachers from the school's teaching staff records; the routes' own ceiling is 100 a page (task 0064).
+  // The class arms come from the class groups (each group carries its live arms), the teachers from the staff who may be given classes as teachers; the routes' own ceiling is 100 a page (task 0064).
   const { reply: classesReply } = useApi(`/api/v1/schools/${schoolCode}/academics/class-groups?limit=100`);
   const { reply: subjectsReply } = useApi(`/api/v1/schools/${schoolCode}/academics/subjects?limit=100`);
-  const { reply: staffReply } = useApi(`/api/v1/schools/${schoolCode}/people/staff?category=TEACHING&limit=100`);
+  const { reply: staffReply } = useApi(`/api/v1/schools/${schoolCode}/people/staff?teachers=true&limit=100`);
 
   const slots = useMemo<TimetableSlotDto[]>(() => {
     return (timetableReply?.data?.slots as TimetableSlotDto[] | undefined) ?? [];
   }, [timetableReply]);
 
   const classArms = useMemo(() => {
-    const list: { id: string; name: string }[] = [];
-    const groups = (classesReply?.data?.classGroups as { name: string; arms: { id: string; name: string }[] }[] | undefined) ?? [];
-    for (const group of groups) {
-      for (const arm of group.arms || []) {
-        list.push({ id: arm.id, name: `${group.name} ${arm.name}` });
-      }
-    }
-    return list;
+    const groups =
+      (classesReply?.data?.classGroups as
+        { name: string; campusId: string | null; campusName: string | null; arms: { id: string; name: string }[] }[] | undefined) ?? [];
+    // Two campuses may each have a "JSS 1 A": the campus is said when there is more than one to tell apart.
+    const manyCampuses = new Set(groups.map((group) => group.campusId).filter(Boolean)).size > 1;
+    return groups.flatMap((group) =>
+      (group.arms || []).map((arm) => ({
+        id: arm.id,
+        name: `${group.name} ${arm.name}${manyCampuses && group.campusName ? ` · ${group.campusName}` : ""}`,
+        campusId: group.campusId,
+      })),
+    );
   }, [classesReply]);
 
   const subjects = useMemo(() => {
@@ -42,8 +47,13 @@ export function TimetablePanel({ schoolCode, readOnly = false }: TimetablePanelP
   }, [subjectsReply]);
 
   const teachers = useMemo(() => {
-    const items = (staffReply?.data?.staff as { id: string; firstName: string; lastName: string }[] | undefined) ?? [];
-    return items.map((s) => ({ id: s.id, name: `${s.firstName} ${s.lastName}`.trim() || "Teacher" }));
+    const items = (staffReply?.data?.staff as StaffView[] | undefined) ?? [];
+    return items.map((s) => ({
+      id: s.id,
+      name: `${s.firstName} ${s.lastName}`.trim() || "Teacher",
+      anywhere: s.anywhere,
+      campusIds: s.campuses.map((campus) => campus.id),
+    }));
   }, [staffReply]);
 
   if (timetableLoading) {

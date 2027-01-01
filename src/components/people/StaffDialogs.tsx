@@ -303,6 +303,10 @@ export function AssignDialog({
 }) {
   const subjects = useApi(`${base(schoolCode)}/academics/subjects?limit=100`);
   const classes = useEnrolmentChoices(schoolCode);
+  // Only the classes of the campuses where they work (and of the whole school), so that no choice ends in a refusal.
+  const arms = classes.arms.filter(
+    (arm) => staff.anywhere || arm.campusId === null || staff.campuses.some((campus) => campus.id === arm.campusId),
+  );
   const subjectList = (subjects.reply?.data?.subjects as SubjectView[] | undefined) ?? [];
   const [subjectId, setSubjectId] = useState("");
   const [classArmId, setClassArmId] = useState("");
@@ -347,8 +351,8 @@ export function AssignDialog({
             error={errors.classArmId}
             disabled={pending || classes.loading}
             options={[
-              { value: "", label: classes.loading ? "Loading…" : classes.arms.length === 0 ? "No classes yet" : "Choose a class…" },
-              ...classes.arms,
+              { value: "", label: classes.loading ? "Loading…" : arms.length === 0 ? "No classes yet" : "Choose a class…" },
+              ...arms,
             ]}
           />
         </>

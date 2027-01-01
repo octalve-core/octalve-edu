@@ -4,6 +4,7 @@ import { SAAS_URL } from "../support/env";
 import {
   Role,
   addMembership,
+  addOnlyMembership,
   createTenant,
   createUser,
   db,
@@ -40,7 +41,7 @@ async function cookieFor(user: TestUser) {
 }
 async function member(role: Role, campusId: string | null) {
   const user = await createUser({ name: uniq("Member ") });
-  await addMembership(user.id, a.id, role, campusId);
+  await addOnlyMembership(user.id, a.id, role, campusId); // the people managed here work at one campus: two is member-posts.spec.ts
   return user;
 }
 const mem = (userId: string) => `${base()}/members/${userId}`;
@@ -56,7 +57,7 @@ test.beforeAll(async () => {
   [admin, campusAdmin, peer] = await Promise.all(["Ada Admin", "Cam Campusadmin", "Pia Peer"].map((name) => createUser({ name })));
   await addMembership(admin.id, a.id, Role.ADMIN);
   await addMembership(campusAdmin.id, a.id, Role.CAMPUS_ADMIN, north);
-  await addMembership(peer.id, a.id, Role.CAMPUS_ADMIN, north);
+  await addOnlyMembership(peer.id, a.id, Role.CAMPUS_ADMIN, north); // managed, not asking
   for (const [who, user] of Object.entries({ admin, campusAdmin })) cookie[who] = await cookieFor(user);
 });
 test.afterAll(async () => {

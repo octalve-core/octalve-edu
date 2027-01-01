@@ -5,8 +5,7 @@ import { test } from "@playwright/test";
 /// that looked at the membership, and not at the role the request acts in, fails there.
 export const BY_POST = "api-by-post";
 
-/// The files it runs: those about what somebody bound to a campus may see and do. Not yet among them, because each names ANOTHER person who works at a campus by a post, and the lists of a
-/// campus's people still choose them by their main campus: campus-admin-users, forms-results-grant and question-bank-admin. They join when those lists count posts.
+/// The files it runs: those about what somebody bound to a campus may see and do.
 export const BY_POST_SPECS = [
   "campus-admin-people.spec.ts",
   "campus-admin-finance.spec.ts",
@@ -25,6 +24,9 @@ export const BY_POST_SPECS = [
   "finance-invoice-list.spec.ts",
   "question-bank-printing.spec.ts",
   "program-people.spec.ts",
+  "campus-admin-users.spec.ts",
+  "forms-results-grant.spec.ts",
+  "question-bank-admin.spec.ts",
 ];
 
 let asked = 0;

@@ -232,6 +232,14 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.58 A role at each of several campuses, step 4: the lists of people (task 0104) - on `claude/octalve-campus-lists`, tested, not merged
+
+`src/lib/members/places.ts` is the one place that says where somebody works: a list of people by campus asks it. For a staff record another campus keeps, a campus administrator gives and takes the classes of their own campus and changes nothing else. Ending a role takes that campus's subjects, question-bank reviews and approval classes off the person; lessons stay on the timetable and their number is said.
+
+**Behaviour that changes:** a class or a lesson goes only to somebody who works at its campus; date of birth, address and next of kin are answered only to who may change the record.
+
+**Test state:** On top of all four steps: unit and database tests, all 2221; web request tests, 2258 in one run, and the 7 that failed there with the 37 behind them pass when their files are run again; browser tests, 905 passed and 58 skipped, and the 3 that failed pass when run alone. Every failure was in a test or came from the machine: six in the second-campus run gave the people being managed two campuses, one test had no academic session, one dated an entry yesterday and counted this month's, the rest ran out of database connections, read a button while it was changing colour, or (the Users page, once) failed under load and passed six times alone. Type check and production build clean, lint without errors; the format check flags two files that are as on dev. The 8 request tests of this step fail on step 3's code.
+
 ### 6.57 A role at each of several campuses, step 3: giving, changing and ending it (task 0103) - on `claude/octalve-campus-roles`, tested, not merged
 
 On the Users page a school administrator gives, changes and ends the roles at further campuses; a campus administrator ends one at their own campus below their own level. Whoever changes a person's places locks that person's membership first.

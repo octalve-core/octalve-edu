@@ -30,6 +30,11 @@ async function signInAsAdmin(page: Page, path: string) {
 }
 
 async function contrastProblems(page: Page) {
+  // The buttons fade from one colour to the next: a scan straight after a click would read a colour on the way there.
+  await page.evaluate(async () => {
+    const fading = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+    await Promise.all(fading.map((animation) => animation.finished.catch(() => undefined)));
+  });
   const { violations } = await new AxeBuilder({ page }).include("main").withRules(["color-contrast"]).analyze();
   return violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(" ")}: ${n.failureSummary}`));
 }

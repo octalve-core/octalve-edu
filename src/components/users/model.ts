@@ -82,6 +82,12 @@ export const roleOptionsFor = (actor: ActorRole): SelectOption[] =>
 /// Whether this person's controls are shown for `member`: a campus administrator does not manage their own level or above.
 export const mayManage = (actor: ActorRole, member: Pick<Member, "role">) => actor === "ADMIN" || !ADMIN_LEVEL.includes(member.role);
 /// Whether a school administrator is offered "Campuses" for this person: somebody on the staff, where there is a further campus to work at. Somebody deactivated is given no role, but one can be ended.
+/// "They still have 5 lessons at North on the timetable: give those to somebody else."
+export const lessonsNote = (left: readonly { campus: string; lessons: number }[]) =>
+  left.length === 0
+    ? ""
+    : ` They still have ${left.map(({ campus, lessons }) => `${lessons} ${lessons === 1 ? "lesson" : "lessons"} at ${campus}`).join(" and ")} on the timetable: give ${left.length === 1 && left[0]!.lessons === 1 ? "it" : "those"} to somebody else.`;
+
 export const hasFurtherCampuses = (member: Pick<Member, "role" | "status" | "posts">, campuses: readonly CampusOption[]) =>
   member.posts.length > 0 ||
   (member.status === "active" && campuses.length > 1 && (POST_ROLE_NAMES as readonly RoleName[]).includes(member.role));

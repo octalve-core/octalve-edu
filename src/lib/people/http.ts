@@ -88,9 +88,13 @@ export function peopleFailure(reason: PeopleFailure, detail?: Record<string, unk
     case "EXPELLED":
       return fail("This pupil was expelled. A school administrator can bring them back with Reinstate, under Standing.", 409, "EXPELLED");
     case "INVALID_ARM":
-      return fail("Choose a class that belongs to this student's campus or to the whole school.", 400, "VALIDATION", [
-        { path: "body.classArmId", message: "Choose a class for this student." },
-      ]);
+      return detail?.staff
+        ? fail("Choose a class at a campus where they work, or one of the whole school.", 400, "VALIDATION", [
+            { path: "body.classArmId", message: "Choose a class at a campus where they work." },
+          ])
+        : fail("Choose a class that belongs to this student's campus or to the whole school.", 400, "VALIDATION", [
+            { path: "body.classArmId", message: "Choose a class for this student." },
+          ]);
     case "ALREADY_ENROLLED":
       return fail(
         `Already enrolled in ${detail?.className ? `${String(detail.className)} ${String(detail.armName)}` : "a class"} for that session. Move them instead.`,

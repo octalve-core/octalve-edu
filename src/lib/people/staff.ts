@@ -2,7 +2,7 @@ import type { Gender, Prisma, Role, StaffCategory } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { groupsVisibleTo } from "@/lib/academics/classes";
-import { postsOf } from "@/lib/members/posts";
+import { PLACES, holds, mayTeachAt, placesOf, staffRecordAt, worksAtAnother } from "@/lib/members/places";
 import { dayOf, staffHold } from "@/lib/standing/rules";
 import {
   checkBirthDate,
@@ -49,8 +49,17 @@ export type StaffAccount =
 
 export type StaffView = {
   id: string;
+  /// The campus that keeps the record; null for the whole school. To somebody who is not a school administrator, a record that ANOTHER campus keeps says null here too, and `elsewhere`.
   campusId: string | null;
   campusName: string | null;
+  /// Where they work: the campus that keeps the record and those of their roles (ADR 0019), by name. Only a school administrator is told of a campus that is not their own.
+  campuses: { id: string; name: string }[];
+  /// Whether they work at another campus than that of the person asking (for a school administrator: at more than one).
+  elsewhere: boolean;
+  /// A record of the whole school: its person may be given the classes of any campus.
+  anywhere: boolean;
+  /// What the person asking may do with the record, from the same tests that refuse it.
+  can: StaffRights;
   category: StaffCategory;
   firstName: string;
   middleName: string | null;
@@ -73,6 +82,15 @@ export type StaffView = {
   assignmentCount: number;
 };
 
+export type StaffRights = {
+  /// Change what the record says.
+  change: boolean;
+  /// Archive, restore, invite, link and unlink: what reaches every campus the person works at.
+  manage: boolean;
+  /// Give and take classes.
+  assign: boolean;
+};
+
 export type AssignmentView = {
   id: string;
   subjectId: string;
@@ -80,37 +98,101 @@ export type AssignmentView = {
   classArmId: string;
   armName: string;
   classGroupName: string;
+  /// The campus of the class; null for a class of the whole school.
+  campusName: string | null;
 };
 
-const STAFF_INCLUDE = (now: Date) =>
+/// Whoever asks reads the classes of their own campus and of the whole school; a school administrator all of them.
+const assignmentsVisibleTo = (tenant: TenantCtx): Prisma.StaffSubjectAssignmentWhereInput => ({
+  classArm: { classGroup: groupsVisibleTo(tenant) },
+});
+
+const STAFF_INCLUDE = (now: Date, tenant: TenantCtx) =>
   ({
     campus: { select: { name: true } },
-    membership: { select: { role: true, deactivatedAt: true, user: { select: { name: true, email: true } } } },
+    membership: { select: { ...PLACES, user: { select: { name: true, email: true } } } },
     invitations: { where: { acceptedAt: null, revokedAt: null, expiresAt: { gt: now } }, select: { id: true, expiresAt: true }, take: 1 },
-    _count: { select: { assignments: true } },
+    _count: { select: { assignments: { where: assignmentsVisibleTo(tenant) } } },
   }) satisfies Prisma.StaffRecordInclude;
 type StaffRow = Prisma.StaffRecordGetPayload<{ include: ReturnType<typeof STAFF_INCLUDE> }>;
 
-function toAccount(row: StaffRow): StaffAccount {
+/// The role shown is the one the person holds at the campus of whoever asks, and their main one to a school administrator. Any role that fits the record's kind is enough for no warning.
+function toAccount(row: StaffRow, tenant: TenantCtx): StaffAccount {
   if (row.userId && row.membership) {
+    const places = placesOf(row.membership);
+    const fits = roleForCategory(row.category);
+    const here = tenant.role === "ADMIN" ? undefined : places.find((place) => place.campusId === tenant.campusId);
     return {
       state: "linked",
       userId: row.userId,
       name: row.membership.user.name,
       email: row.membership.user.email,
-      role: row.membership.role,
+      role: (here ?? places[0]).role,
       deactivated: row.membership.deactivatedAt !== null,
-      roleDiffers: row.membership.role !== roleForCategory(row.category),
+      roleDiffers: !places.some((place) => place.role === fits),
     };
   }
   const open = row.invitations[0];
   return open ? { state: "invited", invitationId: open.id, expiresAt: open.expiresAt.toISOString() } : { state: "none" };
 }
 
-export const toStaff = (row: StaffRow): StaffView => ({
+/// Whether another campus keeps the record: whoever asks sees it because its person works at their campus too, and changes nothing in it (ADR 0019).
+const keptElsewhere = (tenant: TenantCtx, record: { campusId: string | null }) =>
+  tenant.role !== "ADMIN" && record.campusId !== null && record.campusId !== tenant.campusId;
+
+/// A person has ONE staff record in a school, whichever campuses they work at: what reaches all of them (ending the record, or whose account it is) is the school administrator's when the person
+/// works at another campus too.
+const isAnothersToo = (tenant: TenantCtx, row: StaffRow) =>
+  tenant.role !== "ADMIN" && (keptElsewhere(tenant, row) || worksAtAnother(row.membership, tenant.campusId));
+
+function rightsOver(tenant: TenantCtx, row: StaffRow): StaffRights {
+  if (tenant.role === "ADMIN") return { change: true, manage: true, assign: true };
+  // a record of the whole school is the school administrator's, as every other row of the whole school (lib/auth/campus-scope.ts)
+  if (tenant.role !== "CAMPUS_ADMIN" || tenant.campusId === null || row.campusId === null)
+    return { change: false, manage: false, assign: false };
+  return { change: !keptElsewhere(tenant, row), manage: !isAnothersToo(tenant, row), assign: true };
+}
+
+function campusesOf(row: StaffRow, tenant: TenantCtx): Pick<StaffView, "campusId" | "campusName" | "campuses" | "elsewhere"> {
+  const all = new Map<string, string>();
+  if (row.campusId !== null) all.set(row.campusId, row.campus?.name ?? "");
+  if (row.membership && row.membership.deactivatedAt === null)
+    for (const place of placesOf(row.membership)) if (place.campusId !== null) all.set(place.campusId, place.campusName ?? "");
+  const campuses = [...all].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  if (tenant.role === "ADMIN")
+    return { campusId: row.campusId, campusName: row.campus?.name ?? null, campuses, elsewhere: campuses.length > 1 };
+  const own = campuses.filter((campus) => campus.id === tenant.campusId);
+  const kept = !keptElsewhere(tenant, row);
+  return {
+    campusId: kept ? row.campusId : null,
+    campusName: kept ? (row.campus?.name ?? null) : null,
+    campuses: own,
+    elsewhere: campuses.length > own.length,
+  };
+}
+
+/// What the record says of somebody's private life goes to who may change it, and to nobody else: colleagues find them by name, kind, telephone and e-mail.
+const PRIVATE = {
+  dateOfBirth: null,
+  age: null,
+  address: null,
+  qualification: null,
+  employmentDate: null,
+  nextOfKinName: null,
+  nextOfKinRelationship: null,
+  nextOfKinPhone: null,
+  nextOfKinAddress: null,
+} satisfies Partial<StaffView>;
+
+export function toStaff(row: StaffRow, tenant: TenantCtx): StaffView {
+  const can = rightsOver(tenant, row);
+  return { ...everythingOf(row, tenant), can, ...(can.change ? {} : PRIVATE) };
+}
+
+const everythingOf = (row: StaffRow, tenant: TenantCtx): Omit<StaffView, "can"> => ({
   id: row.id,
-  campusId: row.campusId,
-  campusName: row.campus?.name ?? null,
+  ...campusesOf(row, tenant),
+  anywhere: row.campusId === null,
   category: row.category,
   firstName: row.firstName,
   middleName: row.middleName ?? null,
@@ -129,18 +211,18 @@ export const toStaff = (row: StaffRow): StaffView => ({
   nextOfKinPhone: row.nextOfKinPhone ?? null,
   nextOfKinAddress: row.nextOfKinAddress ?? null,
   archived: row.archivedAt !== null,
-  account: toAccount(row),
+  account: toAccount(row, tenant),
   assignmentCount: row._count.assignments,
 });
 
-/// Which staff records this member may see: an ADMIN every campus's; anyone else the school-wide ones and their own campus's.
+/// Which staff records this member may see: an ADMIN every campus's; anyone else the school-wide ones and those of the people who work at their own campus.
 export function staffVisibleTo(tenant: TenantCtx): Prisma.StaffRecordWhereInput {
   if (tenant.role === "ADMIN") return {};
-  return { OR: [{ campusId: null }, ...(tenant.campusId ? [{ campusId: tenant.campusId }] : [])] };
+  return { OR: [{ campusId: null }, ...(tenant.campusId ? staffRecordAt(tenant.campusId).OR : [])] };
 }
 
 const findStaff = (tx: Tx, tenant: TenantCtx, id: string, now: Date) =>
-  tx.staffRecord.findFirst({ where: { id, tenantId: tenant.tenantId, ...staffVisibleTo(tenant) }, include: STAFF_INCLUDE(now) });
+  tx.staffRecord.findFirst({ where: { id, tenantId: tenant.tenantId, ...staffVisibleTo(tenant) }, include: STAFF_INCLUDE(now, tenant) });
 
 /// Serialises a school's staff list changes (the email rule) and each record's account link.
 async function lockStaff(tx: Tx, tenantId: string) {
@@ -149,7 +231,14 @@ async function lockStaff(tx: Tx, tenantId: string) {
 
 // --- reading ------------------------------------------------------------------------------------------------------------------
 
-export type StaffFilters = { status: "live" | "archived" | "all"; q?: string; campusId?: string; category?: StaffCategory };
+/// `teachers`: whoever may be given classes as a teacher, by the kind of their record or by a teacher's role they hold (for a campus's staff: at that campus).
+export type StaffFilters = {
+  status: "live" | "archived" | "all";
+  q?: string;
+  campusId?: string;
+  category?: StaffCategory;
+  teachers?: boolean;
+};
 
 export async function listStaff(
   tenant: TenantCtx,
@@ -168,10 +257,18 @@ export async function listStaff(
       ],
     });
   }
+  if (filters.campusId) {
+    // Another campus than their own is nobody's to a campus's staff: the answer must not say which of their colleagues work there too.
+    const foreign = tenant.role !== "ADMIN" && filters.campusId !== tenant.campusId;
+    and.push(foreign ? { id: { in: [] } } : staffRecordAt(filters.campusId));
+  }
+  if (filters.teachers) {
+    const teaches = holds({ role: "TEACHING_STAFF", ...(tenant.role === "ADMIN" ? {} : { campusId: tenant.campusId ?? "none" }) });
+    and.push({ OR: [{ category: "TEACHING" }, { membership: { is: { deactivatedAt: null, ...teaches } } }] });
+  }
   const where: Prisma.StaffRecordWhereInput = {
     tenantId: tenant.tenantId,
     AND: and,
-    ...(filters.campusId ? { campusId: filters.campusId } : {}),
     ...(filters.category ? { category: filters.category } : {}),
     ...(filters.status === "live" ? { archivedAt: null } : {}),
     ...(filters.status === "archived" ? { archivedAt: { not: null } } : {}),
@@ -181,19 +278,19 @@ export async function listStaff(
       tx.staffRecord.count({ where }),
       tx.staffRecord.findMany({
         where,
-        include: STAFF_INCLUDE(now),
+        include: STAFF_INCLUDE(now, tenant),
         orderBy: [{ lastName: "asc" }, { firstName: "asc" }, { id: "asc" }],
         skip: page.skip,
         take: page.take,
       }),
     ]);
-    return { staff: rows.map(toStaff), total };
+    return { staff: rows.map((row) => toStaff(row, tenant)), total };
   });
 }
 
 const ASSIGNMENT_INCLUDE = {
   subject: { select: { name: true } },
-  classArm: { select: { name: true, classGroup: { select: { name: true } } } },
+  classArm: { select: { name: true, classGroup: { select: { name: true, campus: { select: { name: true } } } } } },
 } satisfies Prisma.StaffSubjectAssignmentInclude;
 type AssignmentRow = Prisma.StaffSubjectAssignmentGetPayload<{ include: typeof ASSIGNMENT_INCLUDE }>;
 const toAssignment = (row: AssignmentRow): AssignmentView => ({
@@ -203,6 +300,7 @@ const toAssignment = (row: AssignmentRow): AssignmentView => ({
   classArmId: row.classArmId,
   armName: row.classArm.name,
   classGroupName: row.classArm.classGroup.name,
+  campusName: row.classArm.classGroup.campus?.name ?? null,
 });
 
 export async function getStaff(
@@ -214,7 +312,7 @@ export async function getStaff(
     const row = await findStaff(tx, tenant, id, now);
     if (!row) return refuse("NOT_FOUND");
     const assignments = await tx.staffSubjectAssignment.findMany({
-      where: { tenantId: tenant.tenantId, staffRecordId: id },
+      where: { tenantId: tenant.tenantId, staffRecordId: id, ...assignmentsVisibleTo(tenant) },
       include: ASSIGNMENT_INCLUDE,
       orderBy: [
         { classArm: { classGroup: { sortOrder: "asc" } } },
@@ -224,7 +322,7 @@ export async function getStaff(
         { id: "asc" },
       ],
     });
-    return { ok: true, staff: toStaff(row), assignments: assignments.map(toAssignment) };
+    return { ok: true, staff: toStaff(row, tenant), assignments: assignments.map(toAssignment) };
   });
 }
 
@@ -367,9 +465,9 @@ export async function createStaff(
       }
       await lockStaff(tx, tenantId);
       if (fields.value.email && (await emailTaken(tx, tenantId, fields.value.email))) return refuse("EMAIL_TAKEN");
-      const row = await tx.staffRecord.create({ data: { tenantId, campusId, ...fields.value }, include: STAFF_INCLUDE(now) });
+      const row = await tx.staffRecord.create({ data: { tenantId, campusId, ...fields.value }, include: STAFF_INCLUDE(now, tenant) });
       await auditPeople(tx, tenantId, actorUserId, "StaffRecord", "STAFF_CREATED", row.id, undefined, { category: row.category, campusId });
-      return { ok: true as const, staff: toStaff(row) };
+      return { ok: true as const, staff: toStaff(row, tenant) };
     }),
   );
 }
@@ -386,6 +484,7 @@ export async function updateStaff(
     tenant.run(async (tx) => {
       const current = await findStaff(tx, tenant, id, now);
       if (!current) return refuse("NOT_FOUND");
+      if (keptElsewhere(tenant, current)) return refuse("WORKS_ELSEWHERE");
       if (current.archivedAt) return refuse("ARCHIVED");
       const merged = cleanStaffFields(
         {
@@ -447,21 +546,17 @@ export async function updateStaff(
         }
         return n !== c;
       });
-      if (changedFields.length === 0) return { ok: true as const, staff: toStaff(current), changed: false };
+      if (changedFields.length === 0) return { ok: true as const, staff: toStaff(current, tenant), changed: false };
       // A record with a sign-in account keeps its category: the account's role was matched to it, and the Users page is where roles change.
       if (changedFields.includes("category") && current.userId) return refuse("ACCOUNT_MISMATCH", { field: "category" });
       await lockStaff(tx, tenantId);
       if (next.email && next.email !== current.email && (await emailTaken(tx, tenantId, next.email, id))) return refuse("EMAIL_TAKEN");
-      const row = await tx.staffRecord.update({ where: { id }, data: next, include: STAFF_INCLUDE(now) });
+      const row = await tx.staffRecord.update({ where: { id }, data: next, include: STAFF_INCLUDE(now, tenant) });
       await auditPeople(tx, tenantId, actorUserId, "StaffRecord", "STAFF_UPDATED", id, undefined, { changed: changedFields });
-      return { ok: true as const, staff: toStaff(row), changed: true };
+      return { ok: true as const, staff: toStaff(row, tenant), changed: true };
     }),
   );
 }
-
-/// A person has ONE staff record in a school, whichever campuses they work at (ADR 0019): for somebody who works at another campus too, ending or unlinking it is the school administrator's.
-const isAnothersToo = async (tx: Tx, tenant: TenantCtx, userId: string | null) =>
-  tenant.role !== "ADMIN" && userId !== null && (await postsOf(tx, tenant.tenantId, userId)).length > 0;
 
 /// Archives a staff record — refused while subjects are still assigned to them (remove the assignments first). Their account, if any, is untouched:
 /// signing in is the Users page's business.
@@ -476,8 +571,8 @@ export async function archiveStaff(
     tenant.run(async (tx) => {
       const current = await findStaff(tx, tenant, id, now);
       if (!current) return refuse("NOT_FOUND");
-      if (current.archivedAt) return { ok: true as const, staff: toStaff(current), changed: false };
-      if (await isAnothersToo(tx, tenant, current.userId)) return refuse("WORKS_ELSEWHERE");
+      if (current.archivedAt) return { ok: true as const, staff: toStaff(current, tenant), changed: false };
+      if (isAnothersToo(tenant, current)) return refuse("WORKS_ELSEWHERE");
       await lockStaff(tx, tenantId);
       if (await tx.staffSubjectAssignment.findFirst({ where: { tenantId, staffRecordId: id }, select: { id: true } }))
         return refuse("HAS_ASSIGNMENTS");
@@ -486,7 +581,7 @@ export async function archiveStaff(
       await auditPeople(tx, tenantId, actorUserId, "StaffRecord", "STAFF_ARCHIVED", id);
       return {
         ok: true as const,
-        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id }, include: STAFF_INCLUDE(now) })),
+        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id }, include: STAFF_INCLUDE(now, tenant) }), tenant),
         changed: true,
       };
     }),
@@ -506,7 +601,8 @@ export async function restoreStaff(
     tenant.run(async (tx) => {
       const current = await findStaff(tx, tenant, id, now);
       if (!current) return refuse("NOT_FOUND");
-      if (!current.archivedAt) return { ok: true as const, staff: toStaff(current), changed: false };
+      if (!current.archivedAt) return { ok: true as const, staff: toStaff(current, tenant), changed: false };
+      if (isAnothersToo(tenant, current)) return refuse("WORKS_ELSEWHERE");
       await lockStaff(tx, tenantId);
       // The lock a standing change takes (the membership's row, or the record's for staff with no sign-in), then the standing as stored now.
       if (current.userId)
@@ -524,7 +620,7 @@ export async function restoreStaff(
       await auditPeople(tx, tenantId, actorUserId, "StaffRecord", "STAFF_RESTORED", id);
       return {
         ok: true as const,
-        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id }, include: STAFF_INCLUDE(now) })),
+        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id }, include: STAFF_INCLUDE(now, tenant) }), tenant),
         changed: true,
       };
     }),
@@ -534,6 +630,16 @@ export async function restoreStaff(
 // --- writing: the sign-in account (decision P5) -------------------------------------------------------------------------------
 
 export type LinkableAccount = { userId: string; name: string | null; email: string | null };
+
+/// Whose account may be linked to a record of this kind: an active member with a role that fits it, the main one or one at a further campus. A campus administrator chooses among those who work at
+/// their campus alone: the link gives the one record its person, at every campus they work at.
+const linkable = (tenant: TenantCtx, category: StaffCategory): Prisma.TenantMembershipWhereInput => ({
+  tenantId: tenant.tenantId,
+  deactivatedAt: null,
+  ...(tenant.role === "CAMPUS_ADMIN"
+    ? { campusId: tenant.campusId, role: roleForCategory(category), posts: { none: {} } }
+    : holds({ role: roleForCategory(category) })),
+});
 
 /// Members of this school an administrator may link to a record: ACTIVE, holding the role that fits the category, and not linked to another staff record.
 export async function linkableAccounts(
@@ -545,14 +651,7 @@ export async function linkableAccounts(
     const record = await findStaff(tx, tenant, staffId, now);
     if (!record) return refuse("NOT_FOUND");
     const members = await tx.tenantMembership.findMany({
-      where: {
-        tenantId: tenant.tenantId,
-        deactivatedAt: null,
-        role: roleForCategory(record.category),
-        staffRecords: { none: {} },
-        // a campus administrator chooses among their own campus's members (a school administrator among everyone)
-        ...(tenant.role === "CAMPUS_ADMIN" ? { campusId: tenant.campusId } : {}),
-      },
+      where: { ...linkable(tenant, record.category), staffRecords: { none: {} } },
       select: { userId: true, user: { select: { name: true, email: true } } },
       orderBy: [{ user: { name: "asc" } }, { userId: "asc" }],
       take: 200,
@@ -574,6 +673,7 @@ export async function linkAccount(
     tenant.run(async (tx) => {
       const record = await findStaff(tx, tenant, staffId, now);
       if (!record) return refuse("NOT_FOUND");
+      if (keptElsewhere(tenant, record)) return refuse("WORKS_ELSEWHERE");
       if (record.archivedAt) return refuse("ARCHIVED");
       if (record.userId) return refuse("ALREADY_LINKED_ACCOUNT");
       await lockStaff(tx, tenantId);
@@ -583,15 +683,10 @@ export async function linkAccount(
       const hold = staffHold(dayOf(now), null, stored);
       if (hold) return refuse(hold);
       const member = await tx.tenantMembership.findFirst({
-        where: {
-          tenantId,
-          userId: input.userId,
-          deactivatedAt: null,
-          ...(tenant.role === "CAMPUS_ADMIN" ? { campusId: tenant.campusId } : {}),
-        },
-        select: { role: true },
+        where: { ...linkable(tenant, record.category), userId: input.userId },
+        select: { id: true },
       });
-      if (!member || member.role !== roleForCategory(record.category)) return refuse("ACCOUNT_MISMATCH");
+      if (!member) return refuse("ACCOUNT_MISMATCH");
       if (await tx.staffRecord.findFirst({ where: { tenantId, userId: input.userId }, select: { id: true } }))
         return refuse("ACCOUNT_TAKEN");
       const done = await tx.staffRecord.updateMany({
@@ -602,7 +697,7 @@ export async function linkAccount(
       await auditPeople(tx, tenantId, actorUserId, "StaffRecord", "STAFF_ACCOUNT_LINKED", staffId, undefined, { userId: input.userId });
       return {
         ok: true as const,
-        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id: staffId }, include: STAFF_INCLUDE(now) })),
+        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id: staffId }, include: STAFF_INCLUDE(now, tenant) }), tenant),
       };
     }),
   );
@@ -621,7 +716,7 @@ export async function unlinkAccount(
       const record = await findStaff(tx, tenant, staffId, now);
       if (!record) return refuse("NOT_FOUND");
       if (!record.userId) return refuse("NOT_LINKED");
-      if (await isAnothersToo(tx, tenant, record.userId)) return refuse("WORKS_ELSEWHERE");
+      if (isAnothersToo(tenant, record)) return refuse("WORKS_ELSEWHERE");
       await lockStaff(tx, tenantId);
       const was = record.userId;
       const done = await tx.staffRecord.updateMany({ where: { id: staffId, tenantId, userId: was }, data: { userId: null } });
@@ -629,7 +724,7 @@ export async function unlinkAccount(
       await auditPeople(tx, tenantId, actorUserId, "StaffRecord", "STAFF_ACCOUNT_UNLINKED", staffId, { userId: was });
       return {
         ok: true as const,
-        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id: staffId }, include: STAFF_INCLUDE(now) })),
+        staff: toStaff(await tx.staffRecord.findUniqueOrThrow({ where: { id: staffId }, include: STAFF_INCLUDE(now, tenant) }), tenant),
       };
     }),
   );
@@ -656,8 +751,8 @@ export async function staffInviteDetails(
 
 // --- assignments ---------------------------------------------------------------------------------------------------------------
 
-/// A subject may be assigned to an arm only when the arm's class group studies it (`SubjectOffering`). A record with a campus teaches school-wide or its own
-/// campus's classes; a record with no campus (a visiting teacher) may teach any class the caller can see.
+/// A subject may be assigned to an arm only when the arm's class group studies it (`SubjectOffering`), and only to somebody who may teach at the class's campus (`mayTeachAt`: the record's own
+/// campus, one where its person holds a role, any campus for a record of the whole school). Of the classes, the caller names one they can see.
 export async function addAssignment(
   tenant: TenantCtx,
   actorUserId: string,
@@ -677,9 +772,7 @@ export async function addAssignment(
         where: { id: input.classArmId, tenantId, archivedAt: null, classGroup: { archivedAt: null, ...groupsVisibleTo(tenant) } },
         select: { id: true, classGroupId: true, classGroup: { select: { campusId: true } } },
       });
-      if (!arm) return refuse("INVALID_ARM");
-      if (record.campusId !== null && arm.classGroup.campusId !== null && arm.classGroup.campusId !== record.campusId)
-        return refuse("INVALID_ARM");
+      if (!arm || !mayTeachAt(record, arm.classGroup.campusId)) return refuse("INVALID_ARM", { staff: true });
       const offered = await tx.subjectOffering.findFirst({
         where: { tenantId, classGroupId: arm.classGroupId, subjectId: subject.id },
         select: { id: true },
@@ -708,7 +801,8 @@ export async function addAssignment(
   );
 }
 
-/// Removes an assignment (a real delete: nothing references one yet — the day a later phase does, the catalog test fails and this becomes archive-on-reference).
+/// Removes an assignment (a real delete: nothing references one yet — the day a later phase does, the catalog test fails and this becomes archive-on-reference). The class decides whose it is to
+/// remove: one at another campus is no assignment of the caller's.
 export async function removeAssignment(
   tenant: TenantCtx,
   actorUserId: string,
@@ -721,7 +815,9 @@ export async function removeAssignment(
     tenant.run(async (tx) => {
       const record = await findStaff(tx, tenant, staffId, now);
       if (!record) return refuse("NOT_FOUND");
-      const current = await tx.staffSubjectAssignment.findFirst({ where: { id: assignmentId, tenantId, staffRecordId: staffId } });
+      const current = await tx.staffSubjectAssignment.findFirst({
+        where: { id: assignmentId, tenantId, staffRecordId: staffId, ...assignmentsVisibleTo(tenant) },
+      });
       if (!current) return refuse("NOT_FOUND");
       const done = await tx.staffSubjectAssignment.deleteMany({ where: { id: assignmentId, tenantId, staffRecordId: staffId } });
       if (done.count !== 1) return refuseAndRollBack("NOT_FOUND");

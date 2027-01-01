@@ -1,5 +1,6 @@
 import { Role, type Prisma } from "@prisma/client";
 import { currentPlaces, openSessions } from "@/lib/academics/current-session";
+import { PLACES, mayTeachAt } from "@/lib/members/places";
 import { classesOfRole } from "@/lib/tenant/acting";
 import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
@@ -180,6 +181,11 @@ export async function queryTimetableSlots(
   });
 }
 
+/// The campus of the class, and where the teacher works: what `mayTeachAt` compares. A lesson goes to somebody who works at the campus of its class (ADR 0019), whoever writes the timetable.
+const ARM_CAMPUS = { id: true, classGroup: { select: { campusId: true } } } as const;
+const TEACHER = { id: true, campusId: true, membership: { select: PLACES } } as const;
+const ELSEWHERE = "That teacher does not work at this class's campus. Choose somebody who does, or give them a role there first.";
+
 /// One write of a school's timetable at a time: the clash check reads the lessons already there, so two saves must not both read before either has written.
 const lockTimetable = (tx: Tx, tenantId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`timetable:${tenantId}`}::text))`;
@@ -187,8 +193,8 @@ const lockTimetable = (tx: Tx, tenantId: string) =>
 /**
  * Creates a single timetable slot, ensuring zero teacher/class/room conflicts.
  *
- * The staff record named in a write is a live one, and one the writer reaches: `staffInReach` is the route's `staffVisibleTo` (a campus administrator: their campus's staff and
- * the whole school's). The same holds for the change and the batch below.
+ * The staff record named in a write is a live one, and one the writer reaches: `staffInReach` is the route's `staffVisibleTo` (a campus administrator: whoever works at their campus and
+ * the whole school's). The person has to work at the campus of the class. Both hold for the change and the batch below too.
  */
 export async function createTimetableSlot(
   tenantId: string,
@@ -201,14 +207,15 @@ export async function createTimetableSlot(
     await lockTimetable(tx, tenantId);
     // 1. Verify foreign keys in this tenant
     const [arm, subject, staff] = await Promise.all([
-      tx.classArm.findFirst({ where: { id: input.classArmId, tenantId, archivedAt: null } }),
+      tx.classArm.findFirst({ where: { id: input.classArmId, tenantId, archivedAt: null }, select: ARM_CAMPUS }),
       tx.subject.findFirst({ where: { id: input.subjectId, tenantId } }),
-      tx.staffRecord.findFirst({ where: { id: input.staffRecordId, tenantId, archivedAt: null, ...staffInReach } }),
+      tx.staffRecord.findFirst({ where: { id: input.staffRecordId, tenantId, archivedAt: null, ...staffInReach }, select: TEACHER }),
     ]);
 
     if (!arm || !subject || !staff) {
       return { ok: false, failure: "INVALID_FOREIGN_KEY", detail: "Class arm, subject, or staff record does not exist in this school." };
     }
+    if (!mayTeachAt(staff, arm.classGroup.campusId)) return { ok: false, failure: "TEACHER_ELSEWHERE", detail: ELSEWHERE };
 
     // 2. Query all existing slots on this day to detect clashes
     const existingOnDay = await tx.timetableSlot.findMany({
@@ -288,8 +295,13 @@ export async function updateTimetableSlot(
     // Checked whenever the change puts a teacher somewhere new (another teacher, or another arm). A lesson's room or time can still be corrected under the teacher it already has.
     const staffId = input.staffRecordId ?? existing.staffRecordId;
     if (staffId !== existing.staffRecordId || (input.classArmId ?? existing.classArmId) !== existing.classArmId) {
-      const staff = await tx.staffRecord.findFirst({ where: { id: staffId, tenantId, archivedAt: null, ...staffInReach } });
+      const staff = await tx.staffRecord.findFirst({
+        where: { id: staffId, tenantId, archivedAt: null, ...staffInReach },
+        select: TEACHER,
+      });
       if (!staff) return { ok: false, failure: "INVALID_FOREIGN_KEY", detail: "Staff record not found." };
+      const arm = await tx.classArm.findFirst({ where: { id: input.classArmId ?? existing.classArmId, tenantId }, select: ARM_CAMPUS });
+      if (arm && !mayTeachAt(staff, arm.classGroup.campusId)) return { ok: false, failure: "TEACHER_ELSEWHERE", detail: ELSEWHERE };
     }
 
     const mergedDayOfWeek = input.dayOfWeek ?? existing.dayOfWeek;
@@ -411,12 +423,28 @@ export async function batchSaveTimetable(
     const subjectIds = [...new Set(input.slots.map((s) => s.subjectId))];
     const staffIds = [...new Set(input.slots.map((s) => s.staffRecordId))];
     const [arms, subjects, staff] = await Promise.all([
-      tx.classArm.count({ where: { tenantId, id: { in: armIds }, archivedAt: null } }),
+      tx.classArm.findMany({ where: { tenantId, id: { in: armIds }, archivedAt: null }, select: ARM_CAMPUS }),
       tx.subject.count({ where: { tenantId, id: { in: subjectIds } } }),
-      tx.staffRecord.count({ where: { tenantId, id: { in: staffIds }, archivedAt: null, ...staffInReach } }),
+      tx.staffRecord.findMany({ where: { tenantId, id: { in: staffIds }, archivedAt: null, ...staffInReach }, select: TEACHER }),
     ]);
-    if (arms !== armIds.length || subjects !== subjectIds.length || staff !== staffIds.length) {
+    if (arms.length !== armIds.length || subjects !== subjectIds.length || staff.length !== staffIds.length) {
       return { ok: false, failure: "INVALID_FOREIGN_KEY", detail: "Class arm, subject, or staff record does not exist in this school." };
+    }
+    // A teacher who has a lesson with a class already keeps it when the class's timetable is saved again; the rule is for one who is new to the class.
+    const campusOfArm = new Map(arms.map((arm) => [arm.id, arm.classGroup.campusId]));
+    const teacherOf = new Map(staff.map((teacher) => [teacher.id, teacher]));
+    const strangers = input.slots.filter(
+      (slot) => !mayTeachAt(teacherOf.get(slot.staffRecordId)!, campusOfArm.get(slot.classArmId) ?? null),
+    );
+    if (strangers.length > 0) {
+      const held = await tx.timetableSlot.findMany({
+        where: { tenantId, OR: strangers.map(({ classArmId, staffRecordId }) => ({ classArmId, staffRecordId })) },
+        select: { classArmId: true, staffRecordId: true },
+        distinct: ["classArmId", "staffRecordId"],
+      });
+      const known = new Set(held.map((slot) => `${slot.classArmId} ${slot.staffRecordId}`));
+      if (strangers.some((slot) => !known.has(`${slot.classArmId} ${slot.staffRecordId}`)))
+        return { ok: false, failure: "TEACHER_ELSEWHERE", detail: ELSEWHERE };
     }
 
     // 3. The lessons the new ones must not collide with: every lesson in the school, except the arm's own when they are about to be replaced
