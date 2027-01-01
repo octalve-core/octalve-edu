@@ -46,6 +46,7 @@ A pull request says by itself whether the types, the lint, the build and the qui
 - **D3. The migration workflows are not brought over.** AlEemaan applies migrations to its staging and production databases from GitHub, which takes a secret in each GitHub environment. That is the maintainer's to decide with the release.
 - **D4. A failed check does not stop a merge.** That takes a branch protection rule, which is a setting of the repository.
 - **D5. The part "API by post"** (`--project=api-by-post`, task 0101) was added when this was brought onto `dev`: each project is named in the matrix, so a new project must be added there.
+- **D6. The first run on GitHub** (pull request 175) passed with 2215 tests and 4 skipped: the PDF tests, which need poppler and Ghostscript. Both workflows now install them.
 
 ## 6. Output & Deliverables
 

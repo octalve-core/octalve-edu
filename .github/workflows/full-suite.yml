@@ -71,5 +71,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      # The PDF tests read what was printed with these; without them they are skipped.
+      - if: contains(matrix.args, '--project=unit')
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils ghostscript
       - run: pnpm build
       - run: pnpm exec playwright test ${{ matrix.args }} --reporter=line,github --timeout=60000

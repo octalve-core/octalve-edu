@@ -85,6 +85,8 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # The PDF tests read what was printed with these; without them they are skipped.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils ghostscript
       # Every project starts the same servers, and they need a production build. The integration tests also compare the Prisma schema with what the migrations build.
       - run: pnpm build
       - run: pnpm exec playwright test --project=setup --project=unit --project=integration --reporter=line
