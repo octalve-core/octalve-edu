@@ -1079,3 +1079,10 @@
 
 - [x] A role at each of several campuses: the table and who a request acts as
 - [x] Tests: Database and unit specs 89, the API specs of the changed parts 324, the project api-by-post 283 passed and 1 skipped. The three tests written for the review's findings fail on the code before. The whole suite was run on top of all four steps (task 0104), not on this branch alone.
+
+## TASK-0102: Choosing where to work among several campuses
+
+[Task file](0102-campus-roles-choosing-where-to-work.md). Built on `claude/octalve-campus-switcher`.
+
+- [x] Choosing where to work among several campuses
+- [x] Tests: The screens on a desktop and a phone, on the branches up to step 3: 234 passed, 2 failed and fixed, 52 skipped. The request tests of this step import a module that step 1 does not have, so they were not shown to fail on step 1. The whole suite was run on top of all four steps (task 0104), not on this branch alone.

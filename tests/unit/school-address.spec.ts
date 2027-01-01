@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { parseSchoolAddress, schoolAddress, schoolCodeOf } from "@/lib/tenant/address";
+import { parseSchoolAddress, readSchoolPath, schoolAddress, schoolCodeOf } from "@/lib/tenant/address";
 
 // ADR 0019: `/schools/<code>` is a person's main role in a school, `/schools/<code>~<campus>` the post they hold at that campus.
 
@@ -29,6 +29,37 @@ test("what is written is read back", () => {
 test("a link for somebody else is written with the school's own code", () => {
   expect(schoolCodeOf(schoolAddress("greenfield", CAMPUS))).toBe("greenfield");
   expect(schoolCodeOf("greenfield")).toBe("greenfield");
+});
+
+test("the path of a page names the place and the page below it", () => {
+  const south = { address: `greenfield~${CAMPUS}`, code: "greenfield", campusId: CAMPUS };
+  expect(readSchoolPath(`/schools/greenfield~${CAMPUS}`)).toEqual({ ...south, rest: "" });
+  expect(readSchoolPath(`/schools/greenfield~${CAMPUS}/`)).toEqual({ ...south, rest: "" });
+  expect(readSchoolPath(`/schools/greenfield~${CAMPUS}/people/staff/abc`)).toEqual({ ...south, rest: "/people/staff/abc" });
+  expect(readSchoolPath("/schools/greenfield/users")).toEqual({
+    address: "greenfield",
+    code: "greenfield",
+    campusId: null,
+    rest: "/users",
+  });
+  // however it is typed, the address comes back as the app writes it; the rest of the path is left alone
+  expect(readSchoolPath(`/schools/GreenField%7E${CAMPUS}/Users`)).toEqual({ ...south, rest: "/Users" });
+});
+
+test("a path that is in no school, or names none, is read as nothing", () => {
+  for (const path of [
+    "",
+    "/",
+    "/account",
+    "/schools",
+    "/schools/",
+    "/schools//greenfield",
+    "/x/schools/greenfield",
+    "/schools/%E0%A4%A",
+    "/schools/greenfield~",
+    "/schools/greenfield~a%2Fb/users",
+  ])
+    expect(readSchoolPath(path), path).toBeNull();
 });
 
 for (const [what, segment] of [

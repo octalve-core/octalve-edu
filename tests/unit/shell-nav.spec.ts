@@ -6,6 +6,7 @@ import {
   isActive,
   navFor,
   pageLabel,
+  placeName,
   schoolFromPath,
   sectionOfPath,
   type ShellSchool,
@@ -22,9 +23,23 @@ import {
 // school a path is in. These tests pin that model — in particular that a path naming a school the person is not in matches
 // nothing, and that role-hiding follows the role in THAT school (the page and API still decide access).
 
-const admin: ShellSchool = { code: "riverside", name: "Riverside Academy", role: "ADMIN" };
-const teacher: ShellSchool = { code: "hillcrest", name: "Hillcrest School", role: "TEACHING_STAFF" };
+const place = (code: string, name: string, role: ShellSchool["role"], more: Partial<ShellSchool> = {}): ShellSchool => ({
+  address: code,
+  code,
+  name,
+  campus: null,
+  role,
+  permissions: [],
+  ...more,
+});
+const admin = place("riverside", "Riverside Academy", "ADMIN");
+const teacher = place("hillcrest", "Hillcrest School", "TEACHING_STAFF");
 const schools = [admin, teacher];
+const labels = (items: { label: string }[]) => items.map((item) => item.label);
+
+// Somebody who teaches at North, their main role, and runs South (ADR 0019): two places in one school.
+const north = place("greenfield", "Greenfield Academy", "TEACHING_STAFF", { campus: "North" });
+const south = place("greenfield", "Greenfield Academy", "CAMPUS_ADMIN", { address: "greenfield~cmsouth1", campus: "South" });
 
 test.describe("navFor", () => {
   test("outside any school: one entry, the school chooser", () => {
@@ -157,6 +172,38 @@ test.describe("navFor", () => {
   test("the links carry the school's code", () => {
     expect(navFor(teacher)[0].href).toBe("/schools/hillcrest");
   });
+
+  test("at one of several campuses every link stays there, and the menu is that of the role held there", () => {
+    expect(navFor(south).map((i) => i.label)).toEqual(navFor({ ...admin, role: "CAMPUS_ADMIN" }).map((i) => i.label));
+    for (const item of navFor(south)) expect(item.href, item.label).toMatch(/^\/schools\/greenfield~cmsouth1(?:\/[a-z-]+)?$/);
+    expect(navFor(north).map((i) => i.label)).not.toContain("Users");
+    for (const item of navFor(north)) expect(item.href, item.label).toMatch(/^\/schools\/greenfield(?:\/[a-z-]+)?$/);
+  });
+
+  test("staff who hold the finance permission find Finance in their menu; no other permission adds anything", () => {
+    for (const role of ["TEACHING_STAFF", "NON_TEACHING_STAFF"] as const) {
+      expect(labels(navFor({ ...teacher, role, permissions: ["CAN_MANAGE_FINANCE"] })), role).toEqual([
+        "Overview",
+        "Academics",
+        "People",
+        "Finance",
+        "Results",
+        "Question bank",
+        "Forms",
+        "Programs",
+      ]);
+      expect(labels(navFor({ ...teacher, role, permissions: ["CAN_APPROVE_RESULTS", "CAN_PUBLISH_CONTENT"] })), role).toEqual(
+        labels(navFor({ ...teacher, role })),
+      );
+    }
+  });
+});
+
+test.describe("placeName", () => {
+  test("the school, and the campus where there is one to tell", () => {
+    expect(placeName(admin)).toBe("Riverside Academy");
+    expect(placeName(south)).toBe("Greenfield Academy, South");
+  });
 });
 
 test.describe("schoolFromPath", () => {
@@ -183,6 +230,26 @@ test.describe("schoolFromPath", () => {
     expect(schoolFromPath("/schools/riverside", [])).toBeNull(); // nobody belongs to anything
   });
 
+  test("two places of one school are told apart by the campus in the address", () => {
+    const places = [north, south];
+    expect(schoolFromPath("/schools/greenfield", places)).toBe(north);
+    expect(schoolFromPath("/schools/greenfield/results", places)).toBe(north);
+    expect(schoolFromPath("/schools/greenfield~cmsouth1", places)).toBe(south);
+    expect(schoolFromPath("/schools/greenfield~cmsouth1/results", places)).toBe(south);
+    expect(schoolFromPath("/schools/greenfield%7Ecmsouth1/results", places)).toBe(south); // the sign as some programs write it
+    expect(schoolFromPath("/schools/GREENFIELD~cmsouth1", places)).toBe(south);
+  });
+
+  test("a campus where the person holds no role matches nothing: never the main role in that school", () => {
+    for (const path of [
+      "/schools/greenfield~cmnorth1",
+      "/schools/greenfield~cmsouth1x",
+      "/schools/greenfield~CMSOUTH1",
+      "/schools/riverside~cmsouth1",
+    ])
+      expect(schoolFromPath(path, [north, south, admin]), path).toBeNull();
+  });
+
   test("hostile paths match nothing and never throw", () => {
     for (const path of [
       "/schools/%E0%A4%A", // a malformed escape
@@ -192,6 +259,13 @@ test.describe("schoolFromPath", () => {
       "/schools/%00",
       "/schools/dashboard", // a reserved word can never be a school
       "/schools/" + "a".repeat(200),
+      "/schools/riverside~",
+      "/schools/~cmsouth1",
+      "/schools/~",
+      "/schools/riverside~a~b",
+      "/schools/riverside~a%2Fb",
+      "/schools/riverside~%00",
+      "/schools/riverside~" + "a".repeat(200),
       "/x/schools/riverside",
       "/account",
       "/dashboard",
@@ -247,6 +321,24 @@ test.describe("pageLabel and isActive", () => {
     expect(isActive("/schools/riverside", users)).toBe(false);
     expect(isActive("/anything", { href: null })).toBe(false); // an unbuilt entry is never "current"
   });
+
+  test("a page at one campus is current there and nowhere else", () => {
+    const overviewOf = (one: ShellSchool) => navFor(one)[0];
+    expect(isActive("/schools/greenfield~cmsouth1", overviewOf(south))).toBe(true);
+    expect(isActive("/schools/greenfield~cmsouth1", overviewOf(north))).toBe(false);
+    expect(isActive("/schools/greenfield", overviewOf(south))).toBe(false);
+    expect(isActive("/schools/greenfield~cmsouth1/people/staff/abc", { href: "/schools/greenfield~cmsouth1/people" })).toBe(true);
+    expect(isActive("/schools/greenfield~cmsouth1/people", { href: "/schools/greenfield/people" })).toBe(false);
+    for (const path of ["/schools/greenfield~cmsouth1", "/schools/greenfield~cmsouth1/"]) expect(pageLabel(path), path).toBe("Overview");
+    expect(pageLabel("/schools/greenfield~cmsouth1/people/staff/abc")).toBe("People");
+  });
+
+  test("an address typed another way still marks its page as current", () => {
+    const users = { href: "/schools/riverside/users" };
+    expect(isActive("/schools/RIVERSIDE/users", users)).toBe(true);
+    expect(isActive("/schools/Riverside/users/abc", users)).toBe(true);
+    expect(isActive("/schools/greenfield%7Ecmsouth1/users", { href: "/schools/greenfield~cmsouth1/users" })).toBe(true);
+  });
 });
 
 test.describe("initialsOf", () => {
@@ -266,7 +358,6 @@ test.describe("initialsOf", () => {
 
 // The sidebar in sections (task 0026). `navFor` is still the one list; these tests pin how it is grouped for each kind of person,
 // that the phone's tab bar still comes out of the same list in the same order, and how the two remembered choices are read.
-const labels = (items: { label: string }[]) => items.map((item) => item.label);
 const IDS = SECTIONS.map((section) => section.id);
 const headings = (groups: ReturnType<typeof groupNav>) => groups.map((group) => group.section?.label ?? null);
 

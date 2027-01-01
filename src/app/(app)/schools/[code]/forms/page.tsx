@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { FormsSections } from "@/components/forms/FormsSections";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Forms" };
@@ -15,8 +16,8 @@ const WRITERS = new Set(["ADMIN", "CAMPUS_ADMIN", "TEACHING_STAFF"]);
 export default async function FormsPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const { tenant } = await requireTenantPage(code);
+  if (!mayOpenPage(tenant, "forms")) forbidden();
   const canWrite = WRITERS.has(tenant.role);
-  if (!canWrite && tenant.role !== "NON_TEACHING_STAFF") forbidden();
   return (
     <div className="space-y-6">
       <PageHeader

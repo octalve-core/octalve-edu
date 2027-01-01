@@ -3,16 +3,19 @@
 import { useEffect, useRef, useState } from "react";
 import { LiveNotice, type Notice } from "@/components/academics/parts";
 import { GENERIC_ERROR } from "@/components/auth/postJson";
+import { useShell } from "@/components/shell/ShellProvider";
 import { Button } from "@/components/ui/Button";
 import { formatNaira } from "@/lib/finance/format";
 import { claimPendingPayment, getPendingPayments, removePendingPayment, syncPendingPayments } from "@/lib/offline/indexed-db";
-import { channelLabel, ownershipOf, type PendingPaymentRecord } from "@/lib/offline/payment-queue";
+import { channelLabel, ownershipOf, takenAt, type PendingPaymentRecord } from "@/lib/offline/payment-queue";
 
 const count = (n: number) => `${n} payment${n === 1 ? "" : "s"}`;
 
 /// The payments kept in this browser for the school in view: the signed-in person's own, each with where it stands (a refused one with the reason), and those with no owner, which are sent only
 /// after the person says they are theirs. Another person's are counted, not shown: they are that person's to send. Nothing is drawn when there are none.
+/// Somebody with a role at each of several campuses sees those of all of them here, each with where it was taken: it is recorded in the role they took it in.
 export function PendingPayments({ schoolCode, userId }: { schoolCode: string; userId: string }) {
+  const { schools } = useShell();
   const [items, setItems] = useState<PendingPaymentRecord[]>([]);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
@@ -91,6 +94,7 @@ export function PendingPayments({ schoolCode, userId }: { schoolCode: string; us
             {listed.map((item) => {
               const isMine = ownershipOf(item, userId) === "mine";
               const whose = <span className="sr-only"> (the payment of {item.studentName})</span>;
+              const where = takenAt(item, schools);
               return (
                 <li key={item.id} className="space-y-1.5 py-3">
                   <p className="font-semibold text-fg">
@@ -100,6 +104,7 @@ export function PendingPayments({ schoolCode, userId }: { schoolCode: string; us
                     {item.invoiceNo} · Receipt {item.receiptNo} · {channelLabel(item.channel)} ·{" "}
                     {new Date(item.createdAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}
                   </p>
+                  {where && <p className="text-fg-2">{where}</p>}
                   {!isMine ? (
                     <p className="text-fg-2">
                       This device did not note who took this payment. If it is yours, send it in your name; if it is already recorded,

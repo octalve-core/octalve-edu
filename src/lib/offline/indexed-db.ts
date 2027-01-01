@@ -1,5 +1,5 @@
 import { GENERIC_ERROR, NETWORK_ERROR, SESSION_ENDED, getJson, sendJson } from "@/components/auth/postJson";
-import { manualPaymentBody, paymentsToSend, sendOutcome, type PendingPaymentRecord } from "./payment-queue";
+import { isOfSchool, manualPaymentBody, paymentsToSend, sendOutcome, type PendingPaymentRecord } from "./payment-queue";
 
 // The version stays 1: a payment's owner is a field of the record, not an index, so a store made by an earlier version opens as it is and keeps every payment in it.
 const DB_NAME = "octalve_offline_db";
@@ -64,7 +64,7 @@ export async function queueOfflinePayment(
   });
 }
 
-/// Every payment kept in this browser, of one school or of all, whoever took it: the caller decides what to show (`ownershipOf`).
+/// Every payment kept in this browser, of one school (at whichever campus it was taken) or of all, whoever took it: the caller decides what to show (`ownershipOf`).
 export async function getPendingPayments(schoolCode?: string): Promise<PendingPaymentRecord[]> {
   if (!isIndexedDbAvailable()) return [];
   try {
@@ -77,7 +77,7 @@ export async function getPendingPayments(schoolCode?: string): Promise<PendingPa
       req.onsuccess = () => {
         const results = (req.result as PendingPaymentRecord[]) || [];
         if (schoolCode) {
-          resolve(results.filter((r) => r.schoolCode === schoolCode));
+          resolve(results.filter((r) => isOfSchool(r, schoolCode)));
         } else {
           resolve(results);
         }
@@ -160,7 +160,7 @@ export type SyncResult = {
 
 let lastRun: Promise<unknown> = Promise.resolve();
 
-/// Sends the kept payments of the signed-in person for this school, one after the other; with `only`, that one alone, a refused one included. One run at a time in a tab: the page load, the
+/// Sends the kept payments of the signed-in person for this school, one after the other, each to the address it was taken at; with `only`, that one alone, a refused one included. One run at a time in a tab: the page load, the
 /// connection coming back, the service worker and the button can all ask at once, and the next run then finds what the first has already sent gone.
 export function syncPendingPayments(schoolCode: string, only?: string): Promise<SyncResult> {
   const run = lastRun.then(() => sendPayments(schoolCode, only));
@@ -188,7 +188,11 @@ async function sendPayments(schoolCode: string, only?: string): Promise<SyncResu
     // Removed by the person, or sent from another tab, since the list was read: it is not sent.
     if (!(await updatePendingPaymentStatus(item.id, "syncing"))) continue;
     const outcome = sendOutcome(
-      await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${item.invoiceId}/manual-payment`, "POST", manualPaymentBody(item)),
+      await sendJson(
+        `/api/v1/schools/${item.schoolCode}/finance/invoices/${item.invoiceId}/manual-payment`,
+        "POST",
+        manualPaymentBody(item),
+      ),
     );
     if (outcome.kind === "recorded") {
       await removePendingPayment(item.id);

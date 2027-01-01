@@ -1,4 +1,5 @@
 import { NETWORK_ERROR, RATE_LIMITED, SESSION_ENDED, reasonOf, type Reply } from "@/components/auth/postJson";
+import { parseSchoolAddress, schoolCodeOf } from "@/lib/tenant/address";
 
 // The rules of the payments kept in this browser until they can be sent (the storage is indexed-db.ts): whose they are, which are sent, what is sent and what an answer means. Pure: no
 // storage, no network.
@@ -7,6 +8,8 @@ export interface PendingPaymentRecord {
   id: string;
   /// Who took the payment. Absent on a payment kept before this was stored: nobody's until a person says it is theirs, and never sent before that.
   userId?: string;
+  /// Where it was taken, as an address names it (lib/tenant/address.ts): the school, and the campus of the role it was taken in when that is not the person's main role. It is sent to that address,
+  /// so the role that took the money is the one that records it.
   schoolCode: string;
   invoiceId: string;
   studentId: string;
@@ -41,14 +44,28 @@ export type Ownership = "mine" | "unowned" | "other";
 export const ownershipOf = (item: PendingPaymentRecord, userId: string): Ownership =>
   !item.userId ? "unowned" : item.userId === userId ? "mine" : "other";
 
-/// Which kept payments are sent now: this person's, for this school. A refused one is left out unless it is the one asked for (`only`), so the same refusal is not repeated on every connection.
+/// Whether a payment was taken in the school an address is in, at whichever of its campuses.
+export const isOfSchool = (item: Pick<PendingPaymentRecord, "schoolCode">, address: string): boolean =>
+  schoolCodeOf(item.schoolCode) === schoolCodeOf(address);
+
+/// Where a payment was taken, for somebody with more than one place in the school; null when there is nothing to tell apart. `places` are the person's own, as the shell has them.
+export function takenAt(
+  item: Pick<PendingPaymentRecord, "schoolCode">,
+  places: readonly { address: string; campus: string | null }[],
+): string | null {
+  const place = places.find((one) => one.address === item.schoolCode);
+  if (place) return place.campus ? `Taken at ${place.campus}.` : null;
+  return parseSchoolAddress(item.schoolCode)?.campusId ? "Taken at a campus where you no longer have a role." : null;
+}
+
+/// Which kept payments are sent now: this person's, for this school, at whichever of its campuses they took them. A refused one is left out unless it is the one asked for (`only`), so the same
+/// refusal is not repeated on every connection.
 export function paymentsToSend(
   items: readonly PendingPaymentRecord[],
   { userId, schoolCode, only }: { userId: string; schoolCode: string; only?: string },
 ): PendingPaymentRecord[] {
   return items.filter(
-    (item) =>
-      item.schoolCode === schoolCode && ownershipOf(item, userId) === "mine" && (only ? item.id === only : item.status !== "failed"),
+    (item) => isOfSchool(item, schoolCode) && ownershipOf(item, userId) === "mine" && (only ? item.id === only : item.status !== "failed"),
   );
 }
 

@@ -1,5 +1,5 @@
 import type { ComponentType, SVGProps } from "react";
-import type { Role } from "@prisma/client";
+import type { Permission, Role } from "@prisma/client";
 import { quickToolFrom } from "@/components/tools/types";
 import {
   BookOpenIcon,
@@ -15,10 +15,26 @@ import {
   SlidersIcon,
   UsersIcon,
 } from "@/components/ui/icons";
-import { isValidTenantCode } from "@/lib/tenant/validate-code";
+import { readSchoolPath } from "@/lib/tenant/address";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 
-/// A school the signed-in person belongs to, as the shell needs it. Display data only (see lib/auth/page-session.ts).
-export type ShellSchool = { code: string; name: string; role: Role };
+/// One place the signed-in person works or learns in, as the shell needs it: their main role in a school, or the role they hold at one of its campuses (ADR 0019). Somebody with one role in one
+/// school has one. Display data only (see lib/auth/places.ts).
+export type ShellSchool = {
+  /// What an address calls this place (lib/tenant/address.ts). Every link, key and "current" mark goes by it: two places of one school have the same code.
+  address: string;
+  /// The school's own code: what people quote to each other, and what says that two places are in one school.
+  code: string;
+  name: string;
+  /// The campus, for somebody with more than one place in this school. null when there is nothing to tell apart, and for a main role that belongs to no campus.
+  campus: string | null;
+  role: Role;
+  permissions: readonly Permission[];
+};
+
+/// "Greenfield Academy, South", or the school's name alone.
+export const placeName = (place: Pick<ShellSchool, "name" | "campus">): string =>
+  place.campus ? `${place.name}, ${place.campus}` : place.name;
 
 export type NavItem = {
   label: string;
@@ -50,52 +66,58 @@ export type SectionId = (typeof SECTIONS)[number]["id"];
 export function navFor(school: ShellSchool | null, platform = false): NavItem[] {
   const platformItem: NavItem[] = platform ? [{ label: "Platform", href: "/platform", icon: BuildingIcon, section: "platform" }] : [];
   if (!school) return [{ label: "Your schools", href: "/dashboard", icon: HomeIcon, exact: true }, ...platformItem];
-  const items: NavItem[] = [{ label: "Overview", href: `/schools/${school.code}`, icon: HomeIcon, exact: true }];
+  const base = `/schools/${school.address}`;
+  const items: NavItem[] = [{ label: "Overview", href: base, icon: HomeIcon, exact: true }];
   if (school.role === "ADMIN") {
     items.push(
-      { label: "Academics", href: `/schools/${school.code}/academics`, icon: CalendarIcon, section: "administration" },
-      { label: "People", href: `/schools/${school.code}/people`, icon: GraduationCapIcon, section: "administration" },
-      { label: "Finance", href: `/schools/${school.code}/finance`, icon: ReceiptIcon, section: "administration" },
-      { label: "Results", href: `/schools/${school.code}/results`, icon: CheckCircle2Icon, section: "administration" },
-      { label: "Communication", href: `/schools/${school.code}/communication`, icon: MailIcon, section: "administration" },
-      { label: "Users", href: `/schools/${school.code}/users`, icon: UsersIcon, section: "administration" },
-      { label: "Question bank", href: `/schools/${school.code}/question-bank`, icon: FileTextIcon, section: "learning" },
-      { label: "Forms", href: `/schools/${school.code}/forms`, icon: BookOpenIcon, section: "learning" },
-      { label: "Programs", href: `/schools/${school.code}/programs`, icon: LayersIcon, section: "learning" },
-      { label: "Settings", href: `/schools/${school.code}/settings`, icon: SlidersIcon, section: "administration" },
+      { label: "Academics", href: `${base}/academics`, icon: CalendarIcon, section: "administration" },
+      { label: "People", href: `${base}/people`, icon: GraduationCapIcon, section: "administration" },
+      { label: "Finance", href: `${base}/finance`, icon: ReceiptIcon, section: "administration" },
+      { label: "Results", href: `${base}/results`, icon: CheckCircle2Icon, section: "administration" },
+      { label: "Communication", href: `${base}/communication`, icon: MailIcon, section: "administration" },
+      { label: "Users", href: `${base}/users`, icon: UsersIcon, section: "administration" },
+      { label: "Question bank", href: `${base}/question-bank`, icon: FileTextIcon, section: "learning" },
+      { label: "Forms", href: `${base}/forms`, icon: BookOpenIcon, section: "learning" },
+      { label: "Programs", href: `${base}/programs`, icon: LayersIcon, section: "learning" },
+      { label: "Settings", href: `${base}/settings`, icon: SlidersIcon, section: "administration" },
     );
   } else if (school.role === "CAMPUS_ADMIN") {
     // A campus administrator runs their own campus: no school Settings (the school's name, type and campuses are the school administrator's).
     items.push(
-      { label: "Academics", href: `/schools/${school.code}/academics`, icon: CalendarIcon, section: "administration" },
-      { label: "People", href: `/schools/${school.code}/people`, icon: GraduationCapIcon, section: "administration" },
-      { label: "Finance", href: `/schools/${school.code}/finance`, icon: ReceiptIcon, section: "administration" },
-      { label: "Results", href: `/schools/${school.code}/results`, icon: CheckCircle2Icon, section: "administration" },
-      { label: "Communication", href: `/schools/${school.code}/communication`, icon: MailIcon, section: "administration" },
-      { label: "Users", href: `/schools/${school.code}/users`, icon: UsersIcon, section: "administration" },
-      { label: "Question bank", href: `/schools/${school.code}/question-bank`, icon: FileTextIcon, section: "learning" },
-      { label: "Forms", href: `/schools/${school.code}/forms`, icon: BookOpenIcon, section: "learning" },
-      { label: "Programs", href: `/schools/${school.code}/programs`, icon: LayersIcon, section: "learning" },
+      { label: "Academics", href: `${base}/academics`, icon: CalendarIcon, section: "administration" },
+      { label: "People", href: `${base}/people`, icon: GraduationCapIcon, section: "administration" },
+      { label: "Finance", href: `${base}/finance`, icon: ReceiptIcon, section: "administration" },
+      { label: "Results", href: `${base}/results`, icon: CheckCircle2Icon, section: "administration" },
+      { label: "Communication", href: `${base}/communication`, icon: MailIcon, section: "administration" },
+      { label: "Users", href: `${base}/users`, icon: UsersIcon, section: "administration" },
+      { label: "Question bank", href: `${base}/question-bank`, icon: FileTextIcon, section: "learning" },
+      { label: "Forms", href: `${base}/forms`, icon: BookOpenIcon, section: "learning" },
+      { label: "Programs", href: `${base}/programs`, icon: LayersIcon, section: "learning" },
     );
   } else if (school.role === "TEACHING_STAFF" || school.role === "NON_TEACHING_STAFF") {
     // Staff may look at the school year and at the school's people (read-only; plan 1.2, decisions P2 and P9) — they change none of it.
     items.push(
-      { label: "Academics", href: `/schools/${school.code}/academics`, icon: CalendarIcon, section: "administration" },
-      { label: "People", href: `/schools/${school.code}/people`, icon: GraduationCapIcon, section: "administration" },
-      { label: "Results", href: `/schools/${school.code}/results`, icon: CheckCircle2Icon, section: "administration" },
+      { label: "Academics", href: `${base}/academics`, icon: CalendarIcon, section: "administration" },
+      { label: "People", href: `${base}/people`, icon: GraduationCapIcon, section: "administration" },
+    );
+    // Finance opens for the staff the school has given that permission.
+    if (mayOpenPage(school, "finance"))
+      items.push({ label: "Finance", href: `${base}/finance`, icon: ReceiptIcon, section: "administration" });
+    items.push(
+      { label: "Results", href: `${base}/results`, icon: CheckCircle2Icon, section: "administration" },
       // Staff write and browse questions here; whether they may review is decided on the page.
-      { label: "Question bank", href: `/schools/${school.code}/question-bank`, icon: FileTextIcon, section: "learning" },
+      { label: "Question bank", href: `${base}/question-bank`, icon: FileTextIcon, section: "learning" },
     );
     // Teachers write and mark forms; non-teaching staff only answer the questionnaires addressed to them. Both reach the page; what each may do is decided there and by the API.
-    items.push({ label: "Forms", href: `/schools/${school.code}/forms`, icon: BookOpenIcon, section: "learning" });
+    items.push({ label: "Forms", href: `${base}/forms`, icon: BookOpenIcon, section: "learning" });
     // A member of staff may be named a program admin; a program they have no place in is simply not listed, so the page is an empty list for them.
-    items.push({ label: "Programs", href: `/schools/${school.code}/programs`, icon: LayersIcon, section: "learning" });
+    items.push({ label: "Programs", href: `${base}/programs`, icon: LayersIcon, section: "learning" });
   } else if (school.role === "STUDENT") {
     // A pupil's own work: the practice sets, questionnaires and paper work set for them, and the question practice they do for themselves.
-    items.push({ label: "My work", href: `/schools/${school.code}/learn`, icon: BookOpenIcon });
+    items.push({ label: "My work", href: `${base}/learn`, icon: BookOpenIcon });
   } else if (school.role === "PARENT") {
     // A guardian looks at how their children's practice is going, as far as the school lets them.
-    items.push({ label: "My children", href: `/schools/${school.code}/children`, icon: GraduationCapIcon });
+    items.push({ label: "My children", href: `${base}/children`, icon: GraduationCapIcon });
   }
   return [...items, ...platformItem];
 }
@@ -126,20 +148,13 @@ export function sectionOfPath(pathname: string, items: readonly NavItem[]): Sect
   return items.find((item) => isActive(pathname, item))?.section ?? null;
 }
 
-/// Which of the person's schools the path names, if any. **For display only** — which links to draw. A path naming a
-/// school the person is not in matches nothing (and the page behind it answers 403 on its own); the code is matched
-/// the way the resolver matches it (trimmed, lower-cased), so `/schools/ABC` and `/schools/abc` highlight the same.
+/// Which of the person's places the path names, if any. **For display only** — which links to draw. A path naming a
+/// school the person is not in, or a campus where they hold no role, matches nothing (and the page behind it answers 403
+/// on its own): it is never taken for their main role there. It is read the way the resolver reads it
+/// (`parseSchoolAddress`), so `/schools/ABC` and `/schools/abc` highlight the same.
 export function schoolFromPath(pathname: string, schools: readonly ShellSchool[]): ShellSchool | null {
-  const match = /^\/schools\/([^/]+)(?:\/|$)/.exec(pathname);
-  if (!match) return null;
-  let code: string;
-  try {
-    code = decodeURIComponent(match[1]).trim().toLowerCase();
-  } catch {
-    return null; // a malformed escape is not a school
-  }
-  if (!isValidTenantCode(code)) return null;
-  return schools.find((school) => school.code === code) ?? null;
+  const named = readSchoolPath(pathname);
+  return (named && schools.find((school) => school.address === named.address)) ?? null;
 }
 
 /// The query of a shortcut of the installed app (`shortcuts` in src/app/manifest.ts), as `/dashboard` receives it.
@@ -148,7 +163,7 @@ export type ShortcutQuery = { tool?: string | string[]; action?: string | string
 /// Where that shortcut leads inside a school: the Overview with the tool it asks for, or the roll. Only what is known here is carried, so the answer is always a page of this school; anything else,
 /// and a page the role has no entry for (the roll, for a pupil or a parent), is the Overview.
 export function shortcutHref(school: ShellSchool, asked: ShortcutQuery): string {
-  const overview = `/schools/${school.code}`;
+  const overview = `/schools/${school.address}`;
   const tool = quickToolFrom(asked.tool);
   if (tool) return `${overview}?tool=${tool}`;
   const academics = `${overview}/academics`;
@@ -195,7 +210,8 @@ export function pageLabel(pathname: string): string | null {
 
 export const isActive = (pathname: string, item: Pick<NavItem, "href" | "exact">): boolean => {
   if (!item.href) return false;
-  const path = pathname.replace(/\/+$/, "") || "/";
+  const named = readSchoolPath(pathname); // the links write an address one way; the browser's may be typed in capitals or with the sign encoded
+  const path = named ? `/schools/${named.address}${named.rest}` : pathname.replace(/\/+$/, "") || "/";
   return path === item.href || (!item.exact && path.startsWith(`${item.href}/`));
 };
 

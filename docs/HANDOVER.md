@@ -232,6 +232,12 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.56 A role at each of several campuses, step 2: choosing where to work (task 0102) - on `claude/octalve-campus-switcher`, tested, not merged
+
+The front door, the list of places, the sidebar, the phone's top bar, the breadcrumb and the browser's tab say which campus is in view. A page that does not open offers the same page at another of the person's places (`src/lib/tenant/page-access.ts` decides both, so they cannot disagree). A payment kept offline is sent to the address it was taken at.
+
+**Test state:** The screens on a desktop and a phone, on the branches up to step 3: 234 passed, 2 failed and fixed, 52 skipped. The request tests of this step import a module that step 1 does not have, so they were not shown to fail on step 1. The whole suite was run on top of all four steps (task 0104), not on this branch alone.
+
 ### 6.55 A role at each of several campuses, step 1: the table and who a request acts as (task 0101, ADR 0019, 2026-12-24 to 2026-12-31) - on `claude/octalve-campus-posts`, tested, not merged
 
 On top of 6.54. **One migration, `20261224230000_staff_posts`**: a new table `StaffPost`, its policies and two triggers; nothing existing changes. The maintainer runs it before the code.

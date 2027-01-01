@@ -4,10 +4,12 @@ import { canPayOnline, canRecordPayment } from "@/lib/finance/payment-access";
 import { recordManualPaymentSchema } from "@/lib/finance/http";
 import {
   apiChannel,
+  isOfSchool,
   manualPaymentBody,
   ownershipOf,
   paymentsToSend,
   sendOutcome,
+  takenAt,
   TYPED_NOTE_MAX,
   type PendingPaymentRecord,
 } from "@/lib/offline/payment-queue";
@@ -105,6 +107,41 @@ test("only the signed-in person's payments for this school are sent, and a refus
   expect(paymentsToSend(items, { userId: "u1", schoolCode: "abc" }).map((i) => i.id)).toEqual(["mine"]);
   expect(paymentsToSend(items, { userId: "u1", schoolCode: "abc", only: "failed" }).map((i) => i.id)).toEqual(["failed"]);
   expect(paymentsToSend(items, { userId: "u1", schoolCode: "abc", only: "theirs" })).toEqual([]);
+});
+
+test("the payments taken at every campus of the school are sent together, wherever in it the person is now", () => {
+  const items = [
+    item({ id: "main" }),
+    item({ id: "south", schoolCode: "abc~cmsouth1" }),
+    item({ id: "north", schoolCode: "abc~cmnorth1" }),
+    item({ id: "their south", schoolCode: "abc~cmsouth1", userId: "u2" }),
+    item({ id: "another school", schoolCode: "xyz~cmsouth1" }),
+    item({ id: "a longer code", schoolCode: "abcd" }),
+  ];
+  for (const schoolCode of ["abc", "abc~cmsouth1", "abc~cmnorth1"]) {
+    expect(
+      paymentsToSend(items, { userId: "u1", schoolCode }).map((i) => i.id),
+      schoolCode,
+    ).toEqual(["main", "south", "north"]);
+    expect(
+      items.filter((i) => isOfSchool(i, schoolCode)).map((i) => i.id),
+      schoolCode,
+    ).toEqual(["main", "south", "north", "their south"]);
+  }
+  expect(paymentsToSend(items, { userId: "u1", schoolCode: "abc", only: "south" }).map((i) => i.id)).toEqual(["south"]);
+});
+
+test("a kept payment says at which campus it was taken, to somebody who works at several", () => {
+  const places = [
+    { address: "abc", campus: "North" },
+    { address: "abc~cmsouth1", campus: "South" },
+  ];
+  expect(takenAt({ schoolCode: "abc" }, places)).toBe("Taken at North.");
+  expect(takenAt({ schoolCode: "abc~cmsouth1" }, places)).toBe("Taken at South.");
+  expect(takenAt({ schoolCode: "abc~cmwest1" }, places)).toBe("Taken at a campus where you no longer have a role.");
+  // one place in the school, or a main role that belongs to no campus: nothing to tell apart
+  expect(takenAt({ schoolCode: "abc" }, [{ address: "abc", campus: null }])).toBeNull();
+  expect(takenAt({ schoolCode: "abc" }, [])).toBeNull();
 });
 
 test("an answer says whether the payment is recorded, waits or is refused", () => {

@@ -5,6 +5,7 @@ import { CardsPanel } from "@/components/results/CardsPanel";
 import { MarksPanel } from "@/components/results/MarksPanel";
 import { ResultsNav, isResultTab } from "@/components/results/ResultsNav";
 import { ReviewPanel } from "@/components/results/ReviewPanel";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Results" };
@@ -23,8 +24,7 @@ export default async function ResultsPage({
   const { code } = await params;
   const { tab: asked } = await searchParams;
   const { tenant } = await requireTenantPage(code, "results");
-  if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN" && tenant.role !== "TEACHING_STAFF" && tenant.role !== "NON_TEACHING_STAFF")
-    forbidden();
+  if (!mayOpenPage(tenant, "results")) forbidden();
 
   const enters = tenant.role === "ADMIN" || tenant.role === "CAMPUS_ADMIN" || tenant.role === "TEACHING_STAFF";
   const isAdmin = tenant.role === "ADMIN";

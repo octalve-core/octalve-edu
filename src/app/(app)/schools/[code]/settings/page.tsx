@@ -14,6 +14,7 @@ import { ProgramsSettingsPanel } from "@/components/settings/ProgramsSettingsPan
 import { ReportCardGatePanel } from "@/components/settings/ReportCardGatePanel";
 import { SchoolSettingsPanel } from "@/components/settings/SchoolSettingsPanel";
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -24,7 +25,7 @@ export const dynamic = "force-dynamic";
 export default async function SettingsPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const { session, tenant } = await requireTenantPage(code, "settings");
-  if (tenant.role !== "ADMIN") forbidden();
+  if (!mayOpenPage(tenant, "settings")) forbidden();
   const hasMfa = tenant.support ? false : await hasActiveMfa(session.userId);
 
   return (

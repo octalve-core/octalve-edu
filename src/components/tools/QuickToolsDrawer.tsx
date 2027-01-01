@@ -9,6 +9,7 @@ import { QuickBroadcastTool } from "./broadcast/QuickBroadcastTool";
 import { QuickNotesTool } from "./QuickNotesTool";
 import { useQueuePump } from "@/components/communication/useQueuePump";
 import { CalculatorIcon, ReceiptIcon, QrCodeIcon, MegaphoneIcon, FileTextIcon, XIcon } from "@/components/ui/icons";
+import { placeName, type ShellSchool } from "@/components/shell/nav";
 import { canRecordPayment } from "@/lib/finance/payment-access";
 import type { QuickToolId } from "./types";
 
@@ -16,14 +17,16 @@ interface QuickToolsDrawerProps {
   open: boolean;
   onClose: () => void;
   userId: string;
-  userRole?: Role;
-  schoolCode?: string;
+  /// The place in view, or null outside a school.
+  school: ShellSchool | null;
   initialTool?: QuickToolId;
 }
 
-export function QuickToolsDrawer({ open, onClose, userId, userRole, schoolCode, initialTool = "calculator" }: QuickToolsDrawerProps) {
-  // By role alone (the shell knows no permissions): a tool is offered to a role only when the API behind it does not always refuse that role.
-  const canRecordPayments = userRole !== undefined && canRecordPayment({ role: userRole, permissions: [] });
+export function QuickToolsDrawer({ open, onClose, userId, school, initialTool = "calculator" }: QuickToolsDrawerProps) {
+  const userRole = school?.role;
+  const schoolCode = school?.address;
+  // A tool is offered only when the API behind it does not always refuse this person.
+  const canRecordPayments = school !== null && canRecordPayment(school);
   const canSendBroadcast = userRole === Role.ADMIN || userRole === Role.CAMPUS_ADMIN;
   // Not a campus administrator: starting an online payment is not theirs (`canPayOnline`).
   const canGeneratePaymentLinks = userRole === Role.ADMIN || userRole === Role.TEACHING_STAFF;
@@ -83,14 +86,17 @@ export function QuickToolsDrawer({ open, onClose, userId, userRole, schoolCode, 
     <dialog
       ref={dialogRef}
       aria-label="Quick Tools"
-      // a dialog opened over the drawer reports its closing here too: only the drawer's own counts
+      // A dialog opened over the drawer reports its closing here too: only the drawer's own counts. And the browser reports a closing a moment later: when the drawer has been opened again by
+      // then, the report is about the time before.
       onClose={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !e.currentTarget.open) onClose();
       }}
       className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none border-0 bg-transparent p-0 text-fg backdrop:bg-black/50 backdrop:backdrop-blur-xs"
     >
+      {/* The key: what somebody has half written in a tool belongs to the place they wrote it at, and is not carried to another one by the browser's Back button. */}
       {open && (
         <div
+          key={schoolCode ?? "no school"}
           className="flex h-full w-full items-end justify-center sm:items-center sm:p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) onClose();
@@ -108,11 +114,14 @@ export function QuickToolsDrawer({ open, onClose, userId, userRole, schoolCode, 
             {/* Drawer Header & Tabs */}
             <div className="border-b border-line px-5 pt-3 pb-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-fg">Quick Tools</h2>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-bold text-fg">Quick Tools</h2>
+                  {school?.campus && <p className="mt-0.5 text-xs wrap-break-word text-fg-muted">At {placeName(school)}</p>}
+                </div>
                 <button
                   type="button"
                   onClick={onClose}
-                  className="flex h-8 w-8 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-fg-muted hover:bg-surface-2 hover:text-fg transition-colors"
                   aria-label="Close Quick Tools"
                 >
                   <XIcon className="h-4 w-4" />

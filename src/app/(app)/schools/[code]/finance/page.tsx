@@ -6,6 +6,7 @@ import type { InvoicePage } from "@/components/finance/InvoicesDashboard";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
 import { queryFeeStructures, queryInvoices, summariseInvoices } from "@/lib/finance/service";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Finance" };
@@ -17,8 +18,8 @@ export const dynamic = "force-dynamic";
 export default async function FinancePage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const { session, tenant } = await requireTenantPage(code);
+  if (!mayOpenPage(tenant, "finance")) forbidden();
   const canManageFinance = tenant.role === "ADMIN" || tenant.permissions.includes("CAN_MANAGE_FINANCE");
-  if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN" && !canManageFinance) forbidden();
 
   const requester = { userId: session.userId, roles: [tenant.role], permissions: [...tenant.permissions], campusId: tenant.campusId };
   const [list, totals, fees, lookups] = await Promise.all([

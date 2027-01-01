@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { CommunicationPanel } from "@/components/communication/CommunicationPanel";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Communication" };
@@ -11,9 +12,7 @@ export default async function CommunicationPage({ params }: { params: Promise<{ 
   const { code } = await params;
   const { tenant } = await requireTenantPage(code);
 
-  if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN") {
-    forbidden();
-  }
+  if (!mayOpenPage(tenant, "communication")) forbidden();
 
   // Load campuses and class arms for audience filtering under tenant RLS
   const [campuses, classArms] = await Promise.all([

@@ -34,6 +34,21 @@ export function schoolAddress(code: string, campusId: string | null): string {
   return campusId === null ? code : `${code}${SEPARATOR}${campusId}`;
 }
 
+/// What the path of a page inside a school names: the place, and the rest of the path below it ("/users", or "" for the overview). null for a path outside any school, and for one that can
+/// name none.
+export function readSchoolPath(pathname: string): (SchoolAddress & { address: string; rest: string }) | null {
+  const match = /^\/schools\/([^/]+)(\/[^]*)?$/.exec(pathname);
+  if (!match) return null;
+  let segment: string;
+  try {
+    segment = decodeURIComponent(match[1]);
+  } catch {
+    return null; // a malformed escape names nothing
+  }
+  const named = parseSchoolAddress(segment);
+  return named && { ...named, address: schoolAddress(named.code, named.campusId), rest: (match[2] ?? "").replace(/\/+$/, "") };
+}
+
 /// The school's own code out of either form: for a link that is written for somebody else, who holds no post of the writer's.
 export function schoolCodeOf(address: string): string {
   return parseSchoolAddress(address)?.code ?? address;

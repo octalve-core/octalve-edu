@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import { GraduationCapIcon } from "@/components/ui/icons";
 import { ROLE_LABELS } from "@/lib/roles";
 import { noticeChoices } from "@/lib/announcements/reach";
+import { campusInTitle } from "@/lib/auth/places";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
-export const metadata: Metadata = { title: "Your school" };
+/// At one of the person's further campuses the tab says which (the other pages get it from layout.tsx).
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
+  const campus = await campusInTitle((await params).code);
+  return { title: campus ? `Your school · ${campus}` : "Your school" };
+}
 export const dynamic = "force-dynamic";
 
 // A school's workspace (domain-implementation-plan.md §0.5.2). Deliberately small: Phase 1 grows it into the real
