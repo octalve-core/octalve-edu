@@ -32,7 +32,7 @@ test("every shortcut leads to a page that exists and asks for something the app 
   }
 });
 
-const school = (role: Role) => ({ code: "riverside", name: "R", role });
+const school = (role: Role) => ({ address: "riverside", code: "riverside", name: "R", campus: null, role, permissions: [] });
 
 test("a person with one school is taken to what the shortcut asked for, inside that school", () => {
   for (const role of Object.values(Role)) {
@@ -42,6 +42,13 @@ test("a person with one school is taken to what the shortcut asked for, inside t
     expect(shortcutHref(school(role), { action: "attendance" }), role).toBe("/schools/riverside/academics?section=attendance");
   for (const role of [Role.STUDENT, Role.PARENT])
     expect(shortcutHref(school(role), { action: "attendance" }), role).toBe("/schools/riverside");
+});
+
+test("at one of several campuses a shortcut leads into that one, by the role held there", () => {
+  const at = (role: Role) => ({ ...school(role), address: "riverside~cmsouth1", campus: "South" });
+  expect(shortcutHref(at(Role.CAMPUS_ADMIN), { tool: "broadcast" })).toBe("/schools/riverside~cmsouth1?tool=broadcast");
+  expect(shortcutHref(at(Role.TEACHING_STAFF), { action: "attendance" })).toBe("/schools/riverside~cmsouth1/academics?section=attendance");
+  expect(shortcutHref(at(Role.CAMPUS_ADMIN), { tool: "nope" })).toBe("/schools/riverside~cmsouth1");
 });
 
 test("anything else in the query leads to the school's overview and nowhere else", () => {

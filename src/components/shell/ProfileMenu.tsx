@@ -7,7 +7,7 @@ import { ROLE_LABELS } from "@/lib/roles";
 import { useShell } from "./ShellProvider";
 import { SoonTag } from "./SoonTag";
 import { useDisclosure } from "./useDisclosure";
-import { FOCUS_RING, initialsOf } from "./nav";
+import { FOCUS_RING, initialsOf, placeName } from "./nav";
 
 const ITEM =
   "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg";
@@ -50,7 +50,7 @@ export function ProfileMenu({ name, email }: { name: string | null; email: strin
             {name?.trim() && email && <p className="truncate text-xs text-fg-muted">{email}</p>}
             {home && (
               <p className="mt-1 text-xs font-medium text-brand-fg">
-                {ROLE_LABELS[home.role]} · {home.name}
+                {ROLE_LABELS[home.role]} · {placeName(home)}
               </p>
             )}
           </div>

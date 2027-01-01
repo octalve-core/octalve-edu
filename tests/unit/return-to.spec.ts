@@ -14,6 +14,7 @@ const KEPT = [
   "/students",
   "/students?page=2&q=ada",
   "/schools/abc/people?section=staff",
+  "/schools/abc~cm3x9k2p40001/people?section=staff", // a campus of the school (lib/tenant/address.ts)
   "/users#top",
   "/results/export?term=1",
   "/loginhelp",
@@ -132,6 +133,7 @@ test("loginPathFor encodes the page, and falls back to the plain sign-in address
   expect(loginPathFor("/schools/no-such-school/people?section=staff")).toBe(
     "/login?next=%2Fschools%2Fno-such-school%2Fpeople%3Fsection%3Dstaff",
   );
+  expect(loginPathFor("/schools/abc~cm3x9k2p40001")).toBe("/login?next=%2Fschools%2Fabc~cm3x9k2p40001");
   expect(loginPathFor("/account")).toBe("/login?next=%2Faccount");
   expect(loginPathFor("/students?page=2&q=a b")).toBe("/login?next=%2Fstudents%3Fpage%3D2%26q%3Da%2520b");
   for (const value of [null, undefined, "", "//h", "/dashboard", "/login"]) expect(loginPathFor(value), String(value)).toBe("/login");

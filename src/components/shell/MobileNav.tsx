@@ -9,7 +9,7 @@ import { GraduationCapIcon, LogOutIcon, MoreIcon, UserIcon, XIcon } from "@/comp
 import { ROLE_LABELS } from "@/lib/roles";
 import { useShell } from "./ShellProvider";
 import { SoonTag } from "./SoonTag";
-import { FOCUS_RING, groupNav, initialsOf, isActive, navFor } from "./nav";
+import { FOCUS_RING, groupNav, initialsOf, isActive, navFor, placeName } from "./nav";
 
 const TAB =
   "flex min-h-14 w-full flex-col items-center justify-center gap-1 rounded-xl px-2 text-xs font-medium text-fg-muted transition-colors hover:text-fg aria-[current=page]:bg-brand-tint aria-[current=page]:font-semibold aria-[current=page]:text-brand-fg";
@@ -17,7 +17,7 @@ const SHEET_ROW =
   "flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-medium text-fg-2 transition-colors hover:bg-surface-2 hover:text-fg";
 
 /// Phone navigation (below `lg`): a floating bottom tab bar in place of a hamburger drawer, and a "More" sheet for
-/// everything that doesn't fit — switching school, the pages that don't fit the bar (under the same section headings as
+/// everything that doesn't fit — switching school or campus, the pages that don't fit the bar (under the same section headings as
 /// the desktop sidebar; a section of one has no heading), pages that aren't built yet, Profile, and Sign out. The sheet is a
 /// native modal `<dialog>`, so the focus trap, Escape, an inert page behind it and focus returning to "More" come from
 /// the platform rather than hand-rolled code.
@@ -101,8 +101,8 @@ export function MobileNav({ name, email }: { name: string | null; email: string 
               </h2>
               {name?.trim() && email && <p className="truncate text-xs text-fg-muted">{email}</p>}
               {home && (
-                <p className="mt-0.5 truncate text-xs font-medium text-brand-fg">
-                  {ROLE_LABELS[home.role]} · {home.name}
+                <p className={`mt-0.5 text-xs font-medium text-brand-fg ${home.campus ? "wrap-break-word" : "truncate"}`}>
+                  {ROLE_LABELS[home.role]} · {placeName(home)}
                 </p>
               )}
             </div>
@@ -123,15 +123,15 @@ export function MobileNav({ name, email }: { name: string | null; email: string 
               </h3>
               <ul>
                 {schools.map((s) => (
-                  <li key={s.code}>
+                  <li key={s.address}>
                     <Link
-                      href={`/schools/${s.code}`}
-                      aria-current={s.code === school?.code ? "true" : undefined}
+                      href={`/schools/${s.address}`}
+                      aria-current={s.address === school?.address ? "true" : undefined}
                       className={`${SHEET_ROW} aria-[current=true]:bg-brand-tint aria-[current=true]:text-brand-fg ${FOCUS_RING}`}
                     >
                       <GraduationCapIcon className="h-5 w-5 shrink-0" />
                       <span className="min-w-0">
-                        <span className="block truncate">{s.name}</span>
+                        <span className={`block ${s.campus ? "wrap-break-word" : "truncate"}`}>{placeName(s)}</span>
                         <span className="block text-xs font-normal text-fg-muted">{ROLE_LABELS[s.role]}</span>
                       </span>
                     </Link>

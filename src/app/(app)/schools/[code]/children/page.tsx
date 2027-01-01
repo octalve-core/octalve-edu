@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { ParentSections } from "@/components/learn/ParentSections";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "My children" };
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function ChildrenPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const { tenant } = await requireTenantPage(code);
-  if (tenant.role !== "PARENT") forbidden();
+  if (!mayOpenPage(tenant, "children")) forbidden();
   return (
     <div className="space-y-6">
       <PageHeader

@@ -4,6 +4,7 @@ import { InvoiceDetailView, type InvoiceDetailData } from "@/components/finance/
 import { canPayOnline, canRecordPayment } from "@/lib/finance/payment-access";
 import { getStudentInvoice } from "@/lib/finance/service";
 import { partPaymentFor } from "@/lib/finance/part-payment-service";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Invoice" };
@@ -16,8 +17,8 @@ export const dynamic = "force-dynamic";
 export default async function InvoicePage({ params }: { params: Promise<{ code: string; id: string }> }) {
   const { code, id } = await params;
   const { session, tenant } = await requireTenantPage(code);
+  if (!mayOpenPage(tenant, "finance")) forbidden();
   const canManageFinance = tenant.role === "ADMIN" || tenant.permissions.includes("CAN_MANAGE_FINANCE");
-  if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN" && !canManageFinance) forbidden();
 
   let invoice;
   try {

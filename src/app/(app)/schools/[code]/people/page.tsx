@@ -6,6 +6,7 @@ import { SectionNav } from "@/components/people/SectionNav";
 import { StaffPanel } from "@/components/people/StaffPanel";
 import { StudentsPanel } from "@/components/people/StudentsPanel";
 import { isSection } from "@/components/people/model";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "People" };
@@ -25,8 +26,7 @@ export default async function PeoplePage({
   const { code } = await params;
   const { section: asked } = await searchParams;
   const { tenant } = await requireTenantPage(code, "people");
-  if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN" && tenant.role !== "TEACHING_STAFF" && tenant.role !== "NON_TEACHING_STAFF")
-    forbidden();
+  if (!mayOpenPage(tenant, "people")) forbidden();
   const canEdit = isAdministrator(tenant.role) && !tenant.support; // a support view only reads
 
   const section = isSection(asked) ? asked : "students";

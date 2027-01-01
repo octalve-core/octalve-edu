@@ -11,8 +11,8 @@ import { ServiceWorkerRegister } from "@/components/pwa/ServiceWorkerRegister";
 
 export function QuickToolsTrigger() {
   const { userId, school } = useShell();
-  const userRole = school?.role;
-  const schoolCode = school?.code;
+  // The tools work at the place in view: its role decides which are offered, and their requests go to its address.
+  const schoolCode = school?.address;
 
   // A shortcut of the installed app asks for a tool with `?tool=` (src/app/manifest.ts). A tool that works on a school's records waits until the person is in a school: someone with several chooses
   // theirs on /dashboard first.
@@ -63,8 +63,7 @@ export function QuickToolsTrigger() {
         open={open}
         onClose={() => setOpen(false)}
         userId={userId}
-        userRole={userRole}
-        schoolCode={schoolCode}
+        school={school}
         initialTool={initialTool}
       />
 

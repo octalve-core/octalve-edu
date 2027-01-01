@@ -5,13 +5,12 @@ import { QuestionBankSections } from "@/components/question-bank/QuestionBankSec
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
 import { mayAuthorIn } from "@/lib/question-bank/rules";
 import { loadViewer } from "@/lib/question-bank/viewer";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 import { actorIn } from "@/lib/tenant/acting";
 
 export const metadata: Metadata = { title: "Question bank" };
 export const dynamic = "force-dynamic";
-
-const STAFF = new Set(["ADMIN", "CAMPUS_ADMIN", "TEACHING_STAFF", "NON_TEACHING_STAFF"]);
 
 // The question bank (task 0024): staff write, browse and review questions; the school's administrator and a campus administrator also choose the reviewers and the switches (slice B).
 // The page declares NO support area, so a platform administrator's support view gets the 403 view here (parity note section 5). Display only: the APIs behind it decide who may do
@@ -19,7 +18,7 @@ const STAFF = new Set(["ADMIN", "CAMPUS_ADMIN", "TEACHING_STAFF", "NON_TEACHING_
 export default async function QuestionBankPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const { session, tenant } = await requireTenantPage(code);
-  if (!STAFF.has(tenant.role)) forbidden();
+  if (!mayOpenPage(tenant, "question-bank")) forbidden();
   const isAdmin = tenant.role === "ADMIN" || tenant.role === "CAMPUS_ADMIN";
 
   const { campuses, viewer } = await tenant.run(async (tx) => ({

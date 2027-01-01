@@ -6,6 +6,7 @@ import {
   codeFor,
   createUser,
   addMembership,
+  addPost,
   createTenant,
   db,
   enableMfa,
@@ -30,6 +31,7 @@ import {
   signInButton,
   signInThroughUi,
   verifyButton,
+  waitForHydration,
   HOME_URL,
 } from "./helpers";
 import { currentTheme, setTheme } from "../support/theme";
@@ -553,6 +555,64 @@ test.describe("app shell: the open states (SaaS-mode server)", () => {
     await page.goto(`/schools/${a.code}`);
     await expect(page.getByRole("heading", { name: "You don't have access to this school" })).toBeVisible();
     await checkScreen(page, "shell: 403 view inside the shell", isMobile);
+  });
+
+  // Two places are told apart by the campus alone, so it is the part of a long name that has to stay readable (ADR 0019).
+  test("somebody with a role at two campuses: the picker, a page at one of them, the list to switch from, and the views that offer the other one", async ({
+    page,
+    isMobile,
+  }) => {
+    const lekki = "Victoria Island and Lekki Phase One";
+    const school = await createTenant({
+      name: "Alpha School with a rather long name to prove it wraps",
+      campuses: ["Alpha North", lekki],
+    });
+    const both = await createUser({ name: "Chidi Okafor" });
+    await addMembership(both.id, school.id, Role.TEACHING_STAFF, school.campuses[0].id);
+    await addPost(both.id, school.id, Role.CAMPUS_ADMIN, school.campuses[1].id);
+    const further = `/schools/${school.code}~${school.campuses[1].id}`;
+    /// Not cut off by the box it is in (a name too long for its line would be shown with dots, or stop at the second line).
+    const readable = async (shown: Locator, where: string) => {
+      await expect(shown, where).toBeVisible();
+      const cut = await shown.evaluate((el) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight));
+      expect(cut, `${where}: "${lekki}" is cut off`).toBeLessThanOrEqual(1);
+    };
+
+    await signInThroughUi(page, both);
+    await expect(page.getByText("Choose where to work.")).toBeVisible();
+    await readable(page.getByRole("main").getByText(new RegExp(`, ${lekki}$`)), "the picker");
+    await checkScreen(page, "/dashboard (two campuses of one school)", isMobile);
+
+    await page.goto(further);
+    await expect(page.getByRole("heading", { name: "Your campus" })).toBeVisible();
+    await waitForHydration(page);
+    await readable(page.locator("header").getByText(lekki, { exact: true }).filter({ visible: true }), "the top bar");
+    await checkScreen(page, "/schools/[code] at a further campus", isMobile);
+    if (isMobile) await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "More" }).click();
+    else {
+      const switcher = page.locator("#app-sidebar").getByRole("button", { name: /^School/ });
+      await readable(switcher.getByText(lekki), "the switcher's button");
+      await switcher.click();
+    }
+    const list = isMobile ? page.getByRole("dialog") : page.locator("#app-sidebar");
+    await readable(list.getByRole("link", { name: new RegExp(`, ${lekki}`) }).getByText(lekki), "the list to switch from");
+    await checkScreen(page, "shell: the list of campuses open", isMobile);
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: /Open Quick Tools/i }).click();
+    const tools = page.getByRole("dialog", { name: "Quick Tools" });
+    await readable(tools.getByText(new RegExp(`^At .*, ${lekki}$`)), "the quick tools");
+    await expectAccessible(page, "quick tools at a further campus");
+    await page.keyboard.press("Escape");
+
+    await page.goto(`/schools/${school.code}/users`);
+    await expect(page.getByRole("heading", { name: "Your role at Alpha North can't open this page" })).toBeVisible();
+    await readable(page.getByRole("link", { name: `Open it at ${lekki}, as Campus administrator` }), "the offer");
+    await checkScreen(page, "a page that only the other role opens", isMobile);
+
+    await page.goto(`/schools/${school.code}/people/students/none`);
+    await expect(page.getByText("If it belongs to another campus where you work, open it there:")).toBeVisible();
+    await checkScreen(page, "a record that is not found at this campus", isMobile);
   });
 });
 

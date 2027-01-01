@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { forbidden } from "next/navigation";
+import { ElsewhereNote } from "@/components/shell/Elsewhere";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { FormPage } from "@/components/forms/FormPage";
 import { FormsApiProvider } from "@/components/forms/FormsApi";
 import { reachForm } from "@/lib/forms/access";
 import { actorIn } from "@/lib/tenant/acting";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Form" };
 export const dynamic = "force-dynamic";
 
-const STAFF = new Set(["ADMIN", "CAMPUS_ADMIN", "TEACHING_STAFF"]);
 const SHAPE = /^[A-Za-z0-9_-]{1,64}$/;
 
 // One form (task 0025). The page only finds the form's kind and title so the screen can ask the APIs for the rest; it says nothing about a form of another campus or school, which looks
@@ -19,7 +20,7 @@ const SHAPE = /^[A-Za-z0-9_-]{1,64}$/;
 export default async function FormRoute({ params }: { params: Promise<{ code: string; id: string }> }) {
   const { code, id } = await params;
   const { session, tenant } = await requireTenantPage(code);
-  if (!STAFF.has(tenant.role)) forbidden();
+  if (!mayOpenPage(tenant, "form")) forbidden();
 
   const form = SHAPE.test(id)
     ? await tenant.run(async (tx) => {
@@ -40,6 +41,7 @@ export default async function FormRoute({ params }: { params: Promise<{ code: st
         <p role="alert" className="rounded-2xl border border-dashed border-line-strong p-8 text-center text-sm text-fg-muted">
           We could not find that form.
         </p>
+        <ElsewhereNote />
         <Link
           href={`/schools/${tenant.address}/forms`}
           className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-fg hover:underline"

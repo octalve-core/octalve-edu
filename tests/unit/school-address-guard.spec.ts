@@ -29,6 +29,7 @@ function otherUsesOfCode(source: string): string[] {
     .replace(/params: Promise<\{[^}]*\}>/g, "")
     .replace(/const \{[^}]*\bcode\b[^}]*\} = await params;/g, "")
     .replace(/\brequireTenantPage\(code\b/g, "")
+    .replace(/\bcampusInTitle\(\(await params\)\.code\)/g, "") // the tab's title: the name of the campus, from the person's own places
     .split("\n")
     .filter((line) => /\bcode\b/.test(line))
     .map((line) => line.trim());
@@ -61,6 +62,18 @@ test("a school page hands on the address it was opened at, and never the school'
     'src/app/(app)/schools/[code]/page.tsx: <p className="mt-1 font-mono text-xs text-fg-muted">{tenant.tenantCode}</p>',
   ]);
   for (const file of pages) expect(otherUsesOfCode(readFileSync(file, "utf8")), named(file)).toEqual([]);
+});
+
+test("the frame and the front door link to a place by its address, never by the school's code", () => {
+  const drawn = [...files(join(root, "src", "components", "shell")), join(root, "src", "app", "(app)", "dashboard", "page.tsx")];
+  expect(drawn.length).toBeGreaterThan(15);
+  const byCode = drawn.flatMap((file) =>
+    codeOf(readFileSync(file, "utf8"))
+      .split("\n")
+      .filter((line) => /schools\/\$\{[^}]*\bcode\b|key=\{[^}]*\.code\}/.test(line))
+      .map((line) => `${named(file)}: ${line.trim()}`),
+  );
+  expect(byCode).toEqual([]);
 });
 
 test("a school route takes the school from the verified tenant, never from the text of the address", () => {

@@ -14,6 +14,7 @@ import { isSection } from "@/components/academics/model";
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
 import { classesToSetWorkFor } from "@/lib/lms/facts";
 import { actorIn } from "@/lib/tenant/acting";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Academic setup" };
@@ -34,8 +35,7 @@ export default async function AcademicsPage({
   const { section: asked } = await searchParams;
   // The attendance section is its own support area; everything else here is academic setup (ADR 0017).
   const { session, tenant } = await requireTenantPage(code, asked === "attendance" ? "attendance" : "academics");
-  if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN" && tenant.role !== "TEACHING_STAFF" && tenant.role !== "NON_TEACHING_STAFF")
-    forbidden();
+  if (!mayOpenPage(tenant, "academics")) forbidden();
   const readOnly = tenant.role !== "ADMIN" || Boolean(tenant.support); // a support view only reads
   // A campus administrator (ADR 0016) builds their own campus's calendar and classes; everything else here stays read-only for them, and a row the whole
   // school owns is shown read-only too. The academics API enforces the same rules again.
@@ -47,7 +47,7 @@ export default async function AcademicsPage({
   const canTakeRoll = !tenant.support && (tenant.role === "ADMIN" || tenant.role === "CAMPUS_ADMIN" || tenant.role === "TEACHING_STAFF");
 
   // Rolling a class into the next session is for administrators (the school's, and a campus's for its own classes); the section is not offered to staff and is the 403 view if typed (task 0031).
-  const mayPromote = tenant.role === "ADMIN" || tenant.role === "CAMPUS_ADMIN";
+  const mayPromote = mayOpenPage(tenant, "promotion");
   const section = isSection(asked) ? asked : "timetable";
   if (section === "promotion" && !mayPromote) forbidden();
   // Undoing a roll (task 0040) is the school's administrator's, with a fresh proof; the dialog asks for the password or the code the person has.

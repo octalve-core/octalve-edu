@@ -4,6 +4,7 @@ import { forbidden, notFound } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { StudentDetail } from "@/components/people/StudentDetail";
 import { fullName } from "@/components/people/model";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 import { isPlausibleId } from "@/lib/people/http";
 import { getStudent } from "@/lib/people/students";
@@ -16,8 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function StudentPage({ params }: { params: Promise<{ code: string; id: string }> }) {
   const { code, id } = await params;
   const { tenant } = await requireTenantPage(code, "people");
-  if (tenant.role !== "ADMIN" && tenant.role !== "CAMPUS_ADMIN" && tenant.role !== "TEACHING_STAFF" && tenant.role !== "NON_TEACHING_STAFF")
-    forbidden();
+  if (!mayOpenPage(tenant, "people")) forbidden();
   if (!isPlausibleId(id)) notFound();
   const found = await getStudent(tenant, id);
   if (!found.ok) notFound();

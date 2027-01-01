@@ -5,6 +5,7 @@ import { LearnSections } from "@/components/learn/LearnSections";
 import { StandingNotice } from "@/components/standing/StandingNotice";
 import { dayOf, studentStandingNow } from "@/lib/standing/rules";
 import { today } from "@/lib/standing/common";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "My work" };
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function LearnPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const { session, tenant } = await requireTenantPage(code);
-  if (tenant.role !== "STUDENT") forbidden();
+  if (!mayOpenPage(tenant, "learn")) forbidden();
   // A suspension that applies today is told to the pupil (without its reason); an ended one is not.
   const record = await tenant.run((tx) =>
     tx.studentRecord.findFirst({

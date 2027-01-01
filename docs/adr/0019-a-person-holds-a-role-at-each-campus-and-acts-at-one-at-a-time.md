@@ -35,7 +35,7 @@ Three facts decide what is practical:
 ## Consequences
 
 - The migration adds a table and two triggers and changes no existing row or column. The triggers hold what one row cannot say: a post belongs to somebody whose main role is a staff role, and is never at the campus of that main role. People with one campus see no difference, and every address in use stays valid.
-- Somebody with two posts sees one campus at a time and switches in the header. A link in an e-mail opens the main role; where that role may not open the page and another post might, the page says so and offers the switch.
+- Somebody with two posts sees one campus at a time and switches from the list of their schools: in the sidebar, or under More on a phone. A link in an e-mail opens the main role; where that role may not open the page and another post might, the page says so and offers the switch.
 - A campus's name can be read only inside its school (ADR 0001), so the switcher and the front door read the names school by school, for the schools where the person holds a post.
 - About a dozen lists choose people by the campus of their membership or staff record. Each has to ask about posts as well; forgetting one hides a person from a campus, it does not show them anything.
 - An approver's scopes stay with the person (ADR 0018). They count at a post only when that post holds the permission to approve.

@@ -8,10 +8,10 @@ type ShellState = {
   /// The signed-in person: whose the payments kept in this browser are (lib/offline). Display only, like everything here.
   userId: string;
   schools: readonly ShellSchool[];
-  /// The school the path names (and the person belongs to), if any.
+  /// The place the path names (and the person has), if any: a school, or a campus of it where they hold a further role.
   school: ShellSchool | null;
-  /// The school the navigation is drawn for: the one in the path, or — on a page outside any school, like the account
-  /// page — the person's ONLY school, so the sidebar still leads somewhere. With several, they choose first.
+  /// The place the navigation is drawn for: the one in the path, or — on a page outside any school, like the account
+  /// page — the person's ONLY place, so the sidebar still leads somewhere. With several, they choose first.
   home: ShellSchool | null;
   /// A platform administrator: the navigation gets a "Platform" link. Display only.
   platform: boolean;
@@ -19,8 +19,8 @@ type ShellState = {
 
 const Context = createContext<ShellState | null>(null);
 
-/// The shell's one piece of client state: which school this page is in. Derived from the path and the person's own
-/// memberships (passed down from the server layout); never from anything the page was asked for. Display only.
+/// The shell's one piece of client state: which of the person's places this page is in. Derived from the path and the
+/// person's own list of them (passed down from the server layout); never from anything the page was asked for. Display only.
 export function ShellProvider({
   userId,
   schools,

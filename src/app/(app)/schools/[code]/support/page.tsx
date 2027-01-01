@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { SupportAccessPanel } from "@/components/support/SupportAccessPanel";
+import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Support access" };
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function SupportAccessPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const { tenant } = await requireTenantPage(code);
-  if (tenant.role !== "ADMIN" || tenant.support) forbidden();
+  if (!mayOpenPage(tenant, "support") || tenant.support) forbidden();
 
   return (
     <div>
