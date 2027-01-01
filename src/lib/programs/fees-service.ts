@@ -418,19 +418,20 @@ export async function previewInvoices(auth: TenantAuthContext, programId: string
   });
 }
 
-/// The next number of a kind ("invoice", "receipt") for the school and year: `UPDATE ... RETURNING` on the school's counter, in the caller's transaction (the row lock serialises concurrent
-/// allocations; a rollback gives the number back).
-export async function nextNumber(tx: Tx, tenantId: string, kind: "invoice" | "receipt" | "certificate", year: number): Promise<number> {
-  const rows = await tx.$queryRaw<{ seq: number }[]>`
-    INSERT INTO "ProgramCounter" ("tenantId", "kind", "year", "next") VALUES (${tenantId}, ${kind}, ${year}::int, 2)
-    ON CONFLICT ("tenantId", "kind", "year") DO UPDATE SET "next" = "ProgramCounter"."next" + 1
-    RETURNING ("next" - 1)::int AS seq`;
-  return rows[0]!.seq;
+type NumberKind = "invoice" | "receipt" | "certificate";
+
+/// The next `count` numbers of a kind for the school and year, in order: `UPDATE ... RETURNING` on the school's counter, in the caller's transaction (the row lock serialises concurrent
+/// allocations; a rollback gives the numbers back).
+export async function nextNumbers(tx: Tx, tenantId: string, kind: NumberKind, year: number, count: number): Promise<number[]> {
+  const rows = await tx.$queryRaw<{ first: number }[]>`
+    INSERT INTO "ProgramCounter" ("tenantId", "kind", "year", "next") VALUES (${tenantId}, ${kind}, ${year}::int, ${count}::int + 1)
+    ON CONFLICT ("tenantId", "kind", "year") DO UPDATE SET "next" = "ProgramCounter"."next" + ${count}::int
+    RETURNING ("next" - ${count}::int)::int AS first`;
+  return Array.from({ length: count }, (_, i) => rows[0]!.first + i);
 }
 
-async function nextInvoiceNo(tx: Tx, tenantId: string, year: number): Promise<string> {
-  return programInvoiceNo(year, await nextNumber(tx, tenantId, "invoice", year));
-}
+export const nextNumber = async (tx: Tx, tenantId: string, kind: NumberKind, year: number): Promise<number> =>
+  (await nextNumbers(tx, tenantId, kind, year, 1))[0]!;
 
 const lineJson = (line: FeeLine) => ({
   itemId: line.itemId,
@@ -456,6 +457,7 @@ const linesOf = (json: Prisma.JsonValue): FeeLine[] =>
   });
 
 /// Makes the invoices of a period in one step under the program's lock, for the people the preview lists. Never changes an invoice that exists, so running it again makes nothing new.
+/// All of them are saved together, so a run of the most invoices allowed takes as many statements as a run of one (task 0106).
 export async function generateInvoices(
   auth: TenantAuthContext,
   programId: string,
@@ -468,28 +470,26 @@ export async function generateInvoices(
     if (!state.on) return FEES_OFF();
     const plan = await planFor(tx, tenantId, programId, periodKey, state);
     const batch = plan.willGet.slice(0, MAX_INVOICES_PER_RUN);
-    const year = new Date().getUTCFullYear();
-    let total = 0;
-    for (const row of batch) {
-      await tx.programInvoice.create({
-        data: {
+    const total = batch.reduce((sum, row) => sum + row.totalCents, 0);
+    if (batch.length > 0) {
+      const year = new Date().getUTCFullYear();
+      const numbers = await nextNumbers(tx, tenantId, "invoice", year, batch.length);
+      await tx.programInvoice.createMany({
+        data: batch.map((row, i) => ({
           tenantId,
           programId,
           campusId: row.campusId,
           participantId: row.participantId,
           periodKey,
-          invoiceNo: await nextInvoiceNo(tx, tenantId, year),
+          invoiceNo: programInvoiceNo(year, numbers[i]),
           totalAmount: fromCents(row.totalCents),
           dueDate: row.dueDate ? asDate(row.dueDate) : null,
           lineItems: row.lines.map(lineJson),
           billingName: row.billingName,
           billingPhone: row.billingPhone,
           createdByUserId: actorUserId,
-        },
+        })),
       });
-      total += row.totalCents;
-    }
-    if (batch.length > 0)
       await writeAudit(tx, tenantId, {
         programId,
         actorUserId,
@@ -498,6 +498,7 @@ export async function generateInvoices(
         targetId: periodKey,
         after: { periodKey, created: batch.length, skipped: plan.skipped.length, totalAmount: fromCents(total) },
       });
+    }
     return done({
       created: batch.length,
       skipped: plan.skipped.length,

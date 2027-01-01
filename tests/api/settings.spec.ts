@@ -16,6 +16,7 @@ import {
   type TestTenant,
   type TestUser,
 } from "../support/db";
+import { generateRecoveryCodes } from "@/lib/auth/mfa/recovery-codes";
 import { api, cookieHeader, loginAs, sessionCookie } from "../support/http";
 
 const SAAS = { baseUrl: SAAS_URL };
@@ -247,6 +248,34 @@ test.describe("PATCH /api/v1/schools/[code]/settings", () => {
     });
     expect(res.status).toBe(403);
     expect(res.json.error.code).toBe("INVALID_MFA_CODE");
+  });
+
+  test("five wrong codes and the person waits, whatever they go on to change; a right one is given back, and what cannot be a code is not counted", async () => {
+    const admin = await createUser();
+    await addMembership(admin.id, schoolA.id, Role.ADMIN);
+    const mfa = await enableMfa(admin.id);
+    const cookie = await cookieForMfaUser(admin, mfa.secret);
+    const send = (path: string, method: string, body: object) =>
+      api(`/api/v1/schools/${schoolA.code}/settings${path}`, { ...SAAS, method, cookie, body });
+    const change = (stepUp: object) => send("", "PATCH", { changes: { multiCampusEnabled: true }, stepUp });
+    const wrong = (steps: number) => ({ type: "totp", value: codeFor(mfa.secret, steps) });
+    const right = async () => {
+      await rewindMfa(admin.id);
+      return { type: "totp", value: codeFor(mfa.secret) };
+    };
+
+    for (const steps of [5, 6]) expect((await change(wrong(steps))).json.error.code).toBe("INVALID_MFA_CODE");
+    expect((await change({ type: "recovery", value: generateRecoveryCodes()[0] })).json.error.code).toBe("INVALID_MFA_CODE"); // nobody's
+    for (const value of ["12", "not a code", "0000000"]) expect((await change({ type: "totp", value })).status, value).toBe(403);
+    for (let i = 0; i < 3; i++) expect((await change(await right())).status, `right code ${i + 1}`).toBe(200);
+    for (const steps of [7, 8]) expect((await change(wrong(steps))).json.error.code).toBe("INVALID_MFA_CODE");
+
+    // five wrong ones now: the next is refused before it is looked at, the right one too, and for another change too
+    const blocked = await change(await right());
+    expect([blocked.status, blocked.json.error.code]).toEqual([429, "RATE_LIMITED"]);
+    const elsewhere = await send("/sections", "POST", { name: "Never made", stepUp: await right() });
+    expect([elsewhere.status, elsewhere.json.error.code]).toEqual([429, "RATE_LIMITED"]);
+    expect(await db.section.count({ where: { tenantId: schoolA.id, name: "Never made" } })).toBe(0);
   });
 
   test("200 updates settings and audits security-weakening toggle with TOTP step-up", async () => {

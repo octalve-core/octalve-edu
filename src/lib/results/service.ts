@@ -350,24 +350,20 @@ export async function transitionResultStatuses(
     }
   }
 
+  // A class's results of a term are moved on together, so they are saved together (task 0106).
   const now = new Date();
-
-  for (const res of results) {
-    const updateData: {
-      status: ResultStatus;
-      approvedByStaffId?: string;
-      publishedAt?: Date;
-      lockedAt?: Date;
-      verificationHash?: string;
-    } = {
+  await tx.result.updateMany({
+    where: { tenantId, id: { in: requested } },
+    data: {
       status: input.toStatus,
-    };
-
-    if (input.toStatus === ResultStatus.APPROVED) {
-      updateData.approvedByStaffId = actorUserId;
-    } else if (input.toStatus === ResultStatus.PUBLISHED) {
-      updateData.publishedAt = now;
-      updateData.verificationHash = calculateVerificationHash({
+      ...(input.toStatus === ResultStatus.APPROVED ? { approvedByStaffId: actorUserId } : {}),
+      ...(input.toStatus === ResultStatus.PUBLISHED ? { publishedAt: now } : {}),
+      ...(input.toStatus === ResultStatus.LOCKED ? { lockedAt: now } : {}),
+    },
+  });
+  if (input.toStatus === ResultStatus.PUBLISHED) {
+    const hashes = results.map((res) =>
+      calculateVerificationHash({
         tenantCode: res.tenant.code,
         admissionNo: res.student.admissionNo,
         periodLabel: res.period.label,
@@ -377,30 +373,27 @@ export async function transitionResultStatuses(
         maxScore: Number(res.maxScore),
         gradeLetter: res.gradeLetter,
         issuedAt: now.toISOString(),
-      });
-    } else if (input.toStatus === ResultStatus.LOCKED) {
-      updateData.lockedAt = now;
-    }
-
-    await tx.result.update({
-      where: { tenantId_id: { tenantId, id: res.id } },
-      data: updateData,
-    });
-
-    // Write append-only ResultAudit row
-    await tx.resultAudit.create({
-      data: {
-        tenantId,
-        resultId: res.id,
-        actorUserId,
-        fromStatus: res.status,
-        toStatus: input.toStatus,
-        fromScore: res.score,
-        toScore: res.score,
-        reason: input.reason ?? null,
-      },
-    });
+      }),
+    );
+    await tx.$executeRaw`
+      UPDATE "Result" SET "verificationHash" = made.hash
+      FROM unnest(${results.map((res) => res.id)}::text[], ${hashes}::text[]) AS made(id, hash)
+      WHERE "Result"."tenantId" = ${tenantId} AND "Result".id = made.id`;
   }
+
+  // One append-only ResultAudit row for each.
+  await tx.resultAudit.createMany({
+    data: results.map((res) => ({
+      tenantId,
+      resultId: res.id,
+      actorUserId,
+      fromStatus: res.status,
+      toStatus: input.toStatus,
+      fromScore: res.score,
+      toScore: res.score,
+      reason: input.reason ?? null,
+    })),
+  });
 
   // Automated communication trigger for published results
   if (input.toStatus === ResultStatus.PUBLISHED) {

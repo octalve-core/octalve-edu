@@ -31,7 +31,7 @@ export const GET = withAuth(
   },
   {
     tenant: true,
-    area: "academics",
+    area: "results", // a support view reads it with the report cards, not with the academic setup (task 0099)
     roles: [Role.ADMIN, Role.CAMPUS_ADMIN, Role.TEACHING_STAFF, Role.NON_TEACHING_STAFF, Role.STUDENT],
   },
 );

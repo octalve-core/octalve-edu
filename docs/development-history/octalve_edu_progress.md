@@ -1,6 +1,6 @@
 # Octalve Edu — Development Progress Tracker
 
-Last Updated: 2026-12-24
+Last Updated: 2026-12-31
 
 Companion to `docs/development-history/domain-implementation-plan.md` (the step-by-step build
 plan), `docs/development-history/phases/*.md` (one detailed doc per completed phase), and
@@ -436,4 +436,8 @@ Record: `docs/HANDOVER.md` section 6.52 and the task file. ISS-0064 and ISS-0089
 
 Record: `docs/HANDOVER.md` section 6.53 and the task files. The set-up page makes the first platform administrator of an empty installation (one migration, and `SETUP_TOKEN`); a notice goes no further than its author may write; a class that the whole school shares shows a teacher the pupils of their campus. Built on `claude/octalve-setup-notices-classes`. Test state: the whole suite on the branch in three lanes: 4928 passed, 7 failed, 57 skipped. Five of the seven ran out of time while the machine was overloaded (the development inbox, the quick tools, two of the sign-in screen, the hand-over after a set-up); each passes when its file is run on its own. The other two were faults of the tests, now corrected: one expected no platform administrator in a database that earlier files had used, and one, older than this work, used a module that only another file's run had loaded. Type check clean; lint without errors.
 
-**Next action:** the maintainer's steps for the release (`docs/DEPLOYMENT.md` sections 2 and 3); then the design for a role at each campus.
+## The order of a release, and work for a whole school at once (2026-12-31) - tasks 0099, 0105 and 0106
+
+Record: `docs/HANDOVER.md` section 6.54 and the task files. The deployment guide works as written on an empty database (one migration); the tables that record what happened are only added to; wrong codes for a sensitive change are limited for each person; an import, a bill run, a publication or a broadcast for a whole school takes as many statements as one for ten people. Built on `claude/octalve-transcripts-and-practice`, on top of PR #169. Test state: The API specs of every part this touches: 378 passed. Their screens, on a desktop and a phone: 152 passed. The database and unit specs of the changed parts: 117 passed. The new tests were first seen to fail on the code before: over HTTP the limit on wrong codes, the practice summary and the transcript (with the area for results, and with the one for academic setup), and in the database the three of `runtime-privileges` and the seven of `whole-school-steps`. The whole suite was not run again on this branch; the last whole run is the one of tasks 0096 to 0098, which it sits on (4928 passed, 7 failed and explained, 57 skipped).
+
+**Next action:** the maintainer's steps for the release (`docs/DEPLOYMENT.md` sections 2 and 3); then staff with a role at each of several campuses (ADR 0019).

@@ -3,6 +3,7 @@ import type { Relationship } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { currentPlaces, openSessions } from "@/lib/academics/current-session";
+import { fromIsoDate } from "@/lib/academics/rules";
 import { csvCell, parseCsv } from "@/lib/people/csv";
 import {
   checkBirthDate,
@@ -15,13 +16,21 @@ import {
   duplicateKey,
   RELATIONSHIPS,
 } from "@/lib/people/rules";
-import { auditPeople, refuse, rollingBack, type PeopleResult } from "@/lib/people/results";
-import { addGuardianWithin } from "@/lib/people/guardians";
 import {
-  enrolWithin,
-  findDuplicate,
-  insertStudent,
+  auditPeople,
+  auditPeopleTogether,
+  refuse,
+  refuseAndRollBack,
+  rollingBack,
+  type PeopleAuditEntry,
+  type PeopleResult,
+} from "@/lib/people/results";
+import {
+  admissionYear,
+  generateAdmissionNos,
   lockStudents,
+  placeFor,
+  registerFor,
   studentWhere,
   STUDENT_ORDER,
   type StudentFilters,
@@ -34,6 +43,9 @@ import {
 // real one re-validates everything, because a dry run proves nothing to the server. Re-running a file is safe: a row that is already in the register (same
 // admission number, name and birthday; or, with no number, a live student with that name and birthday) is SKIPPED and reported, never duplicated.
 // Campus, class, arm and session are looked up BY NAME inside this school — never by id.
+//
+// It goes in three steps, so that a file of a thousand pupils takes a few dozen statements and not some thirty for each pupil (task 0106): every row is read, the file is compared with the
+// register and with itself in memory, and everybody is saved together. The transaction is short, so the school's other work does not wait for it, however far away the database is.
 //
 // EXPORT is the same filter as the student list, administrators only, capped, audited, with every cell neutralised against spreadsheet formulas (csv.ts).
 
@@ -260,142 +272,18 @@ export async function importStudents(
         await lockStudents(tx, tenantId);
         const lookups = await loadLookups(tx, tenantId);
         if (tenant.role === "CAMPUS_ADMIN" && tenant.campusId) lookups.onlyCampusId = tenant.campusId;
-        const rows: ImportRow[] = [];
-        const counts = { rows: 0, created: 0, skipped: 0, errors: 0 };
-        const guardians = new Map<string, string>(); // in-file siblings share one guardian record
+        const read = readRows(names as Column[], dataRows, lookups, now);
+        const { rows, pupils } = await compareWithRegister(tx, tenant, read, Boolean(input.allowDuplicate), now);
 
-        for (let index = 0; index < dataRows.length; index++) {
-          const cellsRaw = dataRows[index];
-          if (cellsRaw.every((cell) => cell.trim() === "")) continue; // a row of nothing but commas
-          const rowNumber = index + 2; // the header is row 1, as in a spreadsheet
-          counts.rows++;
-          const record = {} as Record<Column, string>;
-          for (const column of IMPORT_COLUMNS) record[column] = "";
-          const problems: ImportProblem[] = [];
-          if (cellsRaw.length !== names.length) {
-            problems.push({ column: null, message: `Expected ${names.length} values but found ${cellsRaw.length}.` });
-          } else {
-            names.forEach((name, i) => {
-              const cell = cellsRaw[i].trim();
-              if (cell.length > IMPORT_MAX_CELL)
-                problems.push({ column: name as Column, message: `Too long: at most ${IMPORT_MAX_CELL} characters.` });
-              record[name as Column] = cell;
-            });
-          }
-          const label = `${record.first_name} ${record.last_name}`.trim();
-          const fail = (more: ImportProblem[]) => {
-            counts.errors++;
-            rows.push({
-              row: rowNumber,
-              status: "error",
-              name: label,
-              admissionNo: record.admission_no || null,
-              note: null,
-              problems: more,
-            });
-          };
-          if (problems.length > 0) {
-            fail(problems);
-            continue;
-          }
-          const read = readRow(record, lookups, now);
-          if (!read.ok) {
-            fail(read.problems);
-            continue;
-          }
-          const row = read.value;
-          const fields = { firstName: row.firstName, middleName: row.middleName, lastName: row.lastName, dateOfBirth: row.dateOfBirth };
-
-          // Already in the register? (Re-running a file must not duplicate anyone.)
-          if (row.admissionNo) {
-            const existing = await tx.studentRecord.findFirst({
-              where: { tenantId, admissionNo: { equals: row.admissionNo, mode: "insensitive" } },
-              select: { firstName: true, lastName: true, dateOfBirth: true, admissionNo: true, archivedAt: true },
-            });
-            if (existing) {
-              const same =
-                duplicateKey(existing.firstName, existing.lastName, existing.dateOfBirth.toISOString().slice(0, 10)) ===
-                duplicateKey(row.firstName, row.lastName, row.dateOfBirth);
-              if (same) {
-                counts.skipped++;
-                rows.push({
-                  row: rowNumber,
-                  status: "skipped",
-                  name: label,
-                  admissionNo: existing.admissionNo,
-                  note: "Already in the register; nothing changed.",
-                  problems: [],
-                });
-              } else {
-                fail([{ column: "admission_no", message: "That admission number belongs to another student." }]);
-              }
-              continue;
-            }
-          } else {
-            const twin = await findDuplicate(tx, tenantId, fields);
-            if (twin) {
-              counts.skipped++;
-              rows.push({
-                row: rowNumber,
-                status: "skipped",
-                name: label,
-                admissionNo: twin.admissionNo,
-                note: `Already in the register as ${twin.admissionNo}; nothing changed.`,
-                problems: [],
-              });
-              continue;
-            }
-          }
-
-          const created = await insertStudent(
-            tx,
-            tenantId,
-            actorUserId,
-            row.campusId,
-            fields,
-            row.admissionNo,
-            now,
-            Boolean(input.allowDuplicate),
-          );
-          if (!created.ok) {
-            fail([REFUSAL_TEXT[created.reason] ?? { column: null, message: "This row could not be imported." }]);
-            continue;
-          }
-          const studentId = created.row.id;
-          const rowProblems: ImportProblem[] = [];
-          if (row.place) {
-            const enrolled = await enrolWithin(tx, tenant, actorUserId, { id: studentId, campusId: row.campusId }, row.place, now);
-            if (!enrolled.ok)
-              rowProblems.push(REFUSAL_TEXT[enrolled.reason] ?? { column: "class", message: "The student could not be enrolled." });
-          }
-          if (row.guardian) {
-            const key = `${collapse(`${row.guardian.firstName} ${row.guardian.lastName}`)}|${row.guardian.phone ?? ""}|${row.guardian.email ?? ""}`;
-            const known = guardians.get(key);
-            const linked = await addGuardianWithin(
-              tx,
-              tenant,
-              actorUserId,
-              studentId,
-              known
-                ? { guardianId: known, relationship: row.guardian.relationship }
-                : { ...row.guardian, relationship: row.guardian.relationship },
-            );
-            if (!linked.ok) rowProblems.push({ column: "guardian_name", message: "The guardian could not be added." });
-            else if (!known) guardians.set(key, linked.link.guardian.id);
-          }
-          if (rowProblems.length > 0) {
-            fail(rowProblems);
-            continue;
-          }
-          counts.created++;
-          rows.push({ row: rowNumber, status: "created", name: label, admissionNo: created.row.admissionNo, note: null, problems: [] });
-        }
-
+        const count = (status: ImportRow["status"]) => rows.filter((row) => row.status === status).length;
+        const counts = { rows: rows.length, created: count("created"), skipped: count("skipped"), errors: count("error") };
         const shown = [
           ...rows.filter((r) => r.status === "error"),
           ...rows.filter((r) => r.status !== "error").slice(0, REPORT_OK_ROWS),
         ].sort((x, y) => x.row - y.row);
         const report: ImportReport = { dryRun: input.dryRun, committed: false, counts, headerProblems: [], rows: shown, fileHash };
+
+        if (counts.errors === 0) await savePupils(tx, tenantId, actorUserId, pupils);
         if (input.dryRun || counts.errors > 0) throw new ImportRollback(report);
         await auditPeople(tx, tenantId, actorUserId, "StudentRecord", "STUDENTS_IMPORTED", fileHash.slice(0, 32), undefined, {
           rows: counts.rows,
@@ -411,6 +299,226 @@ export async function importStudents(
     if (error instanceof ImportRollback) return { ok: true, report: error.report };
     throw error;
   }
+}
+
+/// A row of the file: what it says, or what is wrong with it.
+type ReadRow = { row: number; name: string; typedNo: string | null } & (
+  { ok: true; value: Parsed } | { ok: false; problems: ImportProblem[] }
+);
+
+/// Step 1. Every row that holds anything, read. No database work.
+function readRows(names: Column[], dataRows: string[][], lookups: Lookups, now: Date): ReadRow[] {
+  return dataRows.flatMap((cellsRaw, index): ReadRow[] => {
+    if (cellsRaw.every((cell) => cell.trim() === "")) return []; // a row of nothing but commas
+    const record = Object.fromEntries(IMPORT_COLUMNS.map((column) => [column, ""])) as Record<Column, string>;
+    const problems: ImportProblem[] = [];
+    if (cellsRaw.length !== names.length) {
+      problems.push({ column: null, message: `Expected ${names.length} values but found ${cellsRaw.length}.` });
+    } else {
+      names.forEach((name, i) => {
+        const cell = cellsRaw[i].trim();
+        if (cell.length > IMPORT_MAX_CELL) problems.push({ column: name, message: `Too long: at most ${IMPORT_MAX_CELL} characters.` });
+        record[name] = cell;
+      });
+    }
+    const about = {
+      row: index + 2, // the header is row 1, as in a spreadsheet
+      name: `${record.first_name} ${record.last_name}`.trim(),
+      typedNo: record.admission_no || null,
+    };
+    return [{ ...about, ...(problems.length > 0 ? { ok: false as const, problems } : readRow(record, lookups, now)) }];
+  });
+}
+
+/// Somebody a row is compared with: a student of the register, or the pupil of an earlier row (whose number may still have to be generated).
+type Known = { person: string; admissionNo: string | null };
+/// A pupil the file adds to the register. `twin` is the student with the same name and birthday they are added in spite of (`allowDuplicate`).
+type NewPupil = Known & { value: Parsed; twin?: Known };
+
+/// Step 2. Which rows are new pupils, which are in the register already (re-running a file must not duplicate anyone), and what is wrong with the others. New pupils without a number get theirs.
+async function compareWithRegister(
+  tx: Tx,
+  tenant: TenantCtx,
+  read: ReadRow[],
+  allowDuplicate: boolean,
+  now: Date,
+): Promise<{ rows: ImportRow[]; pupils: NewPupil[] }> {
+  const { tenantId } = tenant;
+  const values = read.flatMap((row) => (row.ok ? [row.value] : []));
+  const typedNos = values.flatMap((value) => (value.admissionNo ? [value.admissionNo.toLowerCase()] : []));
+  const register = await registerFor(
+    tx,
+    tenantId,
+    typedNos,
+    values.map((value) => value.dateOfBirth),
+  );
+  const known = (row: { firstName: string; lastName: string; dateOfBirth: string; admissionNo: string | null }): Known => ({
+    person: duplicateKey(row.firstName, row.lastName, row.dateOfBirth),
+    admissionNo: row.admissionNo,
+  });
+  const byNumber = new Map(register.holders.map((row) => [row.admissionNo.toLowerCase(), known(row)]));
+  const byPerson = new Map(register.sameBirthday.map(known).map((student) => [student.person, student]));
+
+  const places = new Map<string, ImportProblem | null>();
+  /// What is wrong with the place a row asks for, if anything: asked once for each campus, session and arm.
+  const placeProblem = async ({ campusId, place }: Parsed): Promise<ImportProblem | null> => {
+    if (!place) return null;
+    const key = `${campusId ?? ""}|${place.sessionId}|${place.classArmId}`;
+    if (!places.has(key)) {
+      const fit = await placeFor(tx, tenant, campusId, place, now);
+      places.set(key, fit.ok ? null : (REFUSAL_TEXT[fit.reason] ?? { column: "class", message: "The student could not be enrolled." }));
+    }
+    return places.get(key)!;
+  };
+
+  const pupils: NewPupil[] = [];
+  /// The report's rows, made once every number is known: a skipped row names the number of the student it repeats.
+  const report: (() => ImportRow)[] = [];
+  for (const row of read) {
+    const { name } = row;
+    const fail = (problems: ImportProblem[]) =>
+      report.push(() => ({ row: row.row, status: "error", name, admissionNo: row.typedNo, note: null, problems }));
+    const skip = (who: Known, note: () => string) =>
+      report.push(() => ({ row: row.row, status: "skipped", name, admissionNo: who.admissionNo, note: note(), problems: [] }));
+    if (!row.ok) {
+      fail(row.problems);
+      continue;
+    }
+    const { value } = row;
+    const { person, admissionNo } = known(value);
+    const holder = admissionNo ? byNumber.get(admissionNo.toLowerCase()) : undefined;
+    const twin = byPerson.get(person);
+    if (holder?.person === person) {
+      skip(holder, () => "Already in the register; nothing changed.");
+      continue;
+    }
+    if (holder) {
+      fail([REFUSAL_TEXT.ADMISSION_NUMBER_TAKEN]);
+      continue;
+    }
+    if (twin && !admissionNo) {
+      skip(twin, () => `Already in the register as ${twin.admissionNo}; nothing changed.`);
+      continue;
+    }
+    if (twin && !allowDuplicate) {
+      fail([REFUSAL_TEXT.POSSIBLE_DUPLICATE]);
+      continue;
+    }
+
+    const pupil: NewPupil = { person, admissionNo, value, twin };
+    pupils.push(pupil);
+    if (admissionNo) byNumber.set(admissionNo.toLowerCase(), pupil);
+    if (!twin) byPerson.set(person, pupil);
+    const problem = await placeProblem(value);
+    if (problem) fail([problem]);
+    else report.push(() => ({ row: row.row, status: "created", name, admissionNo: pupil.admissionNo, note: null, problems: [] }));
+  }
+
+  await giveNumbers(
+    tx,
+    tenantId,
+    pupils.filter((pupil) => !pupil.admissionNo),
+    new Set(typedNos),
+    now,
+  );
+  return { rows: report.map((row) => row()), pupils };
+}
+
+/// Gives each of these pupils the next free number of their year, in the order of the file. A number the file itself types is never given to somebody else.
+async function giveNumbers(tx: Tx, tenantId: string, pupils: NewPupil[], typed: ReadonlySet<string>, now: Date): Promise<void> {
+  const years = new Map<string | null, number>();
+  const byYear = new Map<number, NewPupil[]>();
+  for (const pupil of pupils) {
+    const { campusId } = pupil.value;
+    const year = years.get(campusId) ?? (await admissionYear(tx, tenantId, campusId, now));
+    years.set(campusId, year);
+    byYear.set(year, [...(byYear.get(year) ?? []), pupil]);
+  }
+  for (const [year, waiting] of byYear) {
+    const numbers = await generateAdmissionNos(tx, tenantId, year, waiting.length, typed);
+    // The search has already advanced the counter, so running out rolls the transaction back.
+    if (!numbers) return refuseAndRollBack("ADMISSION_NUMBER_EXHAUSTED");
+    waiting.forEach((pupil, i) => (pupil.admissionNo = numbers[i]));
+  }
+}
+
+const guardianKey = (guardian: { firstName: string; lastName: string; phone: string | null; email: string | null }) =>
+  `${collapse(`${guardian.firstName} ${guardian.lastName}`)}|${guardian.phone ?? ""}|${guardian.email ?? ""}`;
+
+/// Step 3. Saves the pupils with their places, guardians and audit rows: one statement for each kind of row. Nobody else can know of these pupils yet, so what enrolling or linking is
+/// checked for on a student who exists already (an expulsion, a place in the session, another primary contact) cannot be the case here.
+async function savePupils(tx: Tx, tenantId: string, actorUserId: string, pupils: NewPupil[]): Promise<void> {
+  if (pupils.length === 0) return;
+  const students = await tx.studentRecord.createManyAndReturn({
+    data: pupils.map(({ value, admissionNo }) => ({
+      tenantId,
+      campusId: value.campusId,
+      firstName: value.firstName,
+      middleName: value.middleName,
+      lastName: value.lastName,
+      dateOfBirth: fromIsoDate(value.dateOfBirth),
+      admissionNo: admissionNo!,
+    })),
+    select: { id: true, admissionNo: true },
+  });
+  const idByNumber = new Map(students.map((student) => [student.admissionNo, student.id]));
+  const studentId = (pupil: NewPupil) => idByNumber.get(pupil.admissionNo!)!;
+
+  const placed = pupils.flatMap((pupil) => (pupil.value.place ? [{ studentId: studentId(pupil), ...pupil.value.place }] : []));
+  const enrolments = await tx.studentEnrollment.createManyAndReturn({
+    data: placed.map((place) => ({ tenantId, ...place })),
+    select: { id: true, studentId: true, sessionId: true, classArmId: true },
+  });
+
+  // Brothers and sisters in one file share one guardian record: the first of them brings it.
+  const brought = new Map<string, { studentId: string; guardian: NonNullable<Parsed["guardian"]> }>();
+  const linked = pupils.flatMap((pupil) => (pupil.value.guardian ? [{ studentId: studentId(pupil), guardian: pupil.value.guardian }] : []));
+  for (const link of linked) if (!brought.has(guardianKey(link.guardian))) brought.set(guardianKey(link.guardian), link);
+  const guardians = await tx.guardianRecord.createManyAndReturn({
+    data: [...brought.values()].map(({ guardian: { firstName, lastName, phone, email } }) => ({
+      tenantId,
+      firstName,
+      lastName,
+      phone,
+      email,
+    })),
+    select: { id: true, firstName: true, lastName: true, phone: true, email: true },
+  });
+  const guardianIds = new Map(guardians.map((guardian) => [guardianKey(guardian), guardian.id]));
+  const links = await tx.guardianLink.createManyAndReturn({
+    data: linked.map((link) => ({
+      tenantId,
+      studentId: link.studentId,
+      guardianId: guardianIds.get(guardianKey(link.guardian))!,
+      relationship: link.guardian.relationship,
+      isPrimary: true, // the first guardian of a pupil is their primary contact
+      status: "APPROVED" as const,
+      approvedById: actorUserId,
+    })),
+    select: { id: true, studentId: true, guardianId: true, relationship: true, isPrimary: true },
+  });
+
+  const entry = (targetType: string, action: string, targetId: string, afterValue: PeopleAuditEntry["afterValue"]) => ({
+    targetType,
+    action,
+    targetId,
+    afterValue,
+  });
+  await auditPeopleTogether(tx, tenantId, actorUserId, [
+    ...pupils.map((pupil) =>
+      entry("StudentRecord", "STUDENT_CREATED", studentId(pupil), {
+        admissionNo: pupil.admissionNo,
+        campusId: pupil.value.campusId,
+        generated: pupil.value.admissionNo === null,
+        ...(pupil.twin ? { duplicateOverridden: true, existingAdmissionNo: pupil.twin.admissionNo } : {}),
+      }),
+    ),
+    ...enrolments.map(({ id, ...place }) => entry("StudentEnrollment", "ENROLMENT_CREATED", id, place)),
+    ...[...brought].map(([key, first]) =>
+      entry("GuardianRecord", "GUARDIAN_CREATED", guardianIds.get(key)!, { studentId: first.studentId }),
+    ),
+    ...links.map(({ id, ...link }) => entry("GuardianLink", "GUARDIAN_LINKED", id, link)),
+  ]);
 }
 
 async function loadLookups(tx: Tx, tenantId: string): Promise<Lookups> {

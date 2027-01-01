@@ -4,6 +4,9 @@
 //
 //   pnpm db:roles
 //
+// On a new, empty database it comes BEFORE the migrations: they name the role, and give it its privileges themselves. There it
+// makes the role and says so. After a later migration, or in a restored database, it gives the privileges again.
+//
 // Connects with DIRECT_URL (the migrator / an administrator). Needs CREATEROLE to create the role; if the role
 // already exists it only grants. Safe to run again. Prints the exact SQL to run by hand when it cannot.
 import { PrismaClient } from "@prisma/client";
@@ -49,8 +52,16 @@ try {
     }
   }
   await prisma.$executeRawUnsafe(`GRANT CONNECT ON DATABASE "${db}" TO ${role}`);
-  await prisma.$executeRawUnsafe("SELECT app_grant_runtime_privileges()");
-  console.log(`${role} can connect to ${db} and holds the runtime privileges (data only: no DDL, no changes to the audit log).`);
+  // The function comes with the migrations, so an empty database does not have it yet.
+  const [{ migrated }] = await prisma.$queryRaw`SELECT to_regprocedure('public.app_grant_runtime_privileges()') IS NOT NULL AS migrated`;
+  if (migrated) {
+    await prisma.$executeRawUnsafe("SELECT app_grant_runtime_privileges()");
+    console.log(
+      `${role} can connect to ${db} and holds the runtime privileges (data only: no DDL, and the tables that record what happened can only be added to).`,
+    );
+  } else {
+    console.log(`${role} can connect to ${db}, which has no tables yet. Now run the migrations: pnpm prisma migrate deploy`);
+  }
 } finally {
   await prisma.$disconnect();
 }

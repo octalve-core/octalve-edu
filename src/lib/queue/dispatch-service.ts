@@ -1,4 +1,4 @@
-import { NotificationChannel, NotificationDispatchStatus } from "@prisma/client";
+import { NotificationChannel, NotificationDispatchStatus, type Prisma } from "@prisma/client";
 import { forTenant, type Tx } from "../tenant/for-tenant";
 import { trustedTenantId } from "../tenant/verified-tenant";
 
@@ -24,6 +24,19 @@ export interface EnqueueDispatchResult {
   status: NotificationDispatchStatus;
 }
 
+/// The queued row a message becomes.
+const rowOf = (params: EnqueueDispatchParams): Prisma.NotificationDispatchCreateManyInput => ({
+  tenantId: params.tenantId,
+  channel: params.channel,
+  recipientAddress: params.recipientAddress,
+  recipientUserId: params.recipientUserId || null,
+  templateId: params.templateId || null,
+  subject: params.subject || null,
+  body: params.body,
+  metadata: params.metadata ? JSON.parse(JSON.stringify(params.metadata)) : undefined,
+  status: NotificationDispatchStatus.QUEUED,
+});
+
 /**
  * Persists a NotificationDispatch row in QUEUED status, and nothing else: the row IS the queue (task 0057). A scheduler calls GET /api/v1/cron/dispatch-notifications, which takes the due rows and
  * sends them (lib/queue/dispatch-drain.ts). It used to push a BullMQ job to Redis as well; nothing took that job off, and where no Redis was reachable the push threw AFTER the row was written, so a
@@ -32,26 +45,9 @@ export interface EnqueueDispatchResult {
  * `within` is the school's transaction of the change the message is about: the row then exists only if that change is kept. Without it the row is written in a transaction of its own.
  */
 export async function enqueueNotificationDispatch(params: EnqueueDispatchParams, within?: Tx): Promise<EnqueueDispatchResult> {
-  const { tenantId, channel, recipientAddress, recipientUserId, templateId, subject, body, metadata } = params;
-
-  const verifiedTenant = trustedTenantId(tenantId);
-
   // Create the dispatch row under tenant context
-  const write = (tx: Tx) =>
-    tx.notificationDispatch.create({
-      data: {
-        tenantId,
-        channel,
-        recipientAddress,
-        recipientUserId: recipientUserId || null,
-        templateId: templateId || null,
-        subject: subject || null,
-        body,
-        metadata: metadata ? JSON.parse(JSON.stringify(metadata)) : undefined,
-        status: NotificationDispatchStatus.QUEUED,
-      },
-    });
-  const dispatch = within ? await write(within) : await forTenant(verifiedTenant).transaction(write);
+  const write = (tx: Tx) => tx.notificationDispatch.create({ data: rowOf(params) });
+  const dispatch = within ? await write(within) : await forTenant(trustedTenantId(params.tenantId)).transaction(write);
 
   return {
     dispatchId: dispatch.id,
@@ -60,13 +56,11 @@ export async function enqueueNotificationDispatch(params: EnqueueDispatchParams,
 }
 
 /**
- * Batch enqueues multiple dispatches for campaign or group notifications.
+ * Queues the messages of one school together: all of them or none, and in the same few statements for a whole school as for one class (task 0106). `within` as above.
  */
-export async function enqueueBulkNotificationDispatches(dispatches: EnqueueDispatchParams[]): Promise<EnqueueDispatchResult[]> {
-  const results: EnqueueDispatchResult[] = [];
-  for (const item of dispatches) {
-    const res = await enqueueNotificationDispatch(item);
-    results.push(res);
-  }
-  return results;
+export async function enqueueBulkNotificationDispatches(dispatches: EnqueueDispatchParams[], within?: Tx): Promise<{ count: number }> {
+  if (dispatches.length === 0) return { count: 0 };
+  const write = (tx: Tx) => tx.notificationDispatch.createMany({ data: dispatches.map(rowOf) });
+  const { count } = within ? await write(within) : await forTenant(trustedTenantId(dispatches[0].tenantId)).transaction(write);
+  return { count };
 }

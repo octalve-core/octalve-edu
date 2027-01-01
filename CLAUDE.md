@@ -2,7 +2,8 @@
 
 # Octalve Edu — orientation for whoever (or whatever) picks this up next
 
-> ### 🚨 ACTIVE HANDOVER FOR NEXT AI SESSION (Updated 2026-12-24)
+> ### 🚨 ACTIVE HANDOVER FOR NEXT AI SESSION (Updated 2026-12-31)
+> - **A release has a new order, history tables are only added to, and work for a whole school takes a fixed number of steps (tasks 0099, 0105 and 0106, 2026-12-31):** built on `claude/octalve-transcripts-and-practice`, on top of the next entry (**migration `20261224220000_append_only_privileges`**, maintainer-run). Read `docs/HANDOVER.md` section 6.54 before changing imports, billing, broadcasts, the queue, step-up proofs or a table that is only added to.
 > - **The set-up page makes the first platform administrator, a notice goes no further than its author may write, and a shared class shows a teacher their campus's pupils (tasks 0096 to 0098, 2026-12-24):** built on `claude/octalve-setup-notices-classes` (**migration `20261224210000_first_platform_admin`**, maintainer-run; `SETUP_TOKEN` opens `/setup`). Read `docs/HANDOVER.md` section 6.53 before changing set-up, notices or a list of a class's pupils. Section 6 there also has **the maintainer's answers of 2026-12-24** (the release, a role per campus, family access codes, discount approval).
 > - **Three batches of fault fixes and the finance totals (tasks 0078 to 0095, 2026-12-23 and 2026-12-24) are on `dev`** (PRs #164 to #168): read `docs/HANDOVER.md` sections 6.49 to 6.52 before changing coursework, e-mail, invoices, attendance, the timetable, guardians, results, notices, invitations, forms or the Quick Tools.
 > - **The whole migration history is one baseline (task 0050, 2026-11-11):** built on `claude/octalve-squash-all`. `prisma/migrations` holds ONE migration, `20260927053552_baseline` (the final schema, dumped by `pg_dump` from a database the 50 old ones were applied to), plus the lock file; same schema proved byte for byte, applied by `migrate deploy` on fresh lane databases. This supersedes the task 0049 entry and every entry below that names a migration: they are history. A database that applied any old one must be reset (`octalve_edu`, `octalve_edu_test`, lanes 6 to 8), or adopted: bring it up to the old history's last state, empty `_prisma_migrations`, `prisma migrate resolve --applied 20260927053552_baseline` (tried on local throwaway databases in task 0052; `migrate deploy` on such a database fails and leaves a failed row that blocks later runs until it is recovered from). Also: the `integration` project is not part of the usual unit and API regression, and `rls.spec.ts` was red on `dev` (fixed). Details: `docs/tasks/0050-squash-all-migrations.md`, HANDOVER 6.28.
@@ -204,8 +205,8 @@ one-off pattern sources, referenced once for a specific technique and then done:
    teachers call them only when `role === "CAMPUS_ADMIN"`. School-only (never list `CAMPUS_ADMIN`): settings, campuses, fee structures, discounts,
    invoice generation, subjects, grade scales, assessment schemes, results. The platform surface (`/api/v1/platform/*`, `lib/platform/`) goes only
    through the `platform_*` definer functions, needs two-step verification and the password again for every change, and has **no RLS bypass and no
-   "act as a school" mode**; `pnpm platform-admin:make` is the only way to make one. Never call `app_grant_runtime_privileges()` in a new migration
-   (it re-grants UPDATE/DELETE on append-only tables).
+   "act as a school" mode**; `pnpm platform-admin:make` is the only way to make one. A migration that makes an append-only table REVOKEs the
+   rights itself and adds the table to the list in `app_grant_runtime_privileges()` (task 0105), which gives every right first and takes these back.
    **The one exception to "no act as a school" is a support view the SCHOOL grants (ADR 0017):** read-only, time-limited, limited to areas
    (settings, academics, people, attendance, results — never finance), recorded in both audit logs. Every school GET route declares
    `area: "…"` in its `withAuth` options or is on the out-of-reach list with a reason in `tests/unit/route-area-guard.spec.ts`; a route with no
@@ -257,7 +258,7 @@ one-off pattern sources, referenced once for a specific technique and then done:
   role with the docker init script or **`pnpm db:roles`**; (9) **every table with a `tenantId` ships, in the SAME migration that creates it,
   `ENABLE` + `FORCE ROW LEVEL SECURITY` and a policy with BOTH `USING` and `WITH CHECK` on `"tenantId" = app_tenant_id()`** — the catalog guard in `tests/integration/rls.spec.ts` fails the build otherwise
   (and you must add the table to its expected list); a table with **no** `tenantId` must be added to the reviewed identity-table list *on purpose*; a table that must be append-only gets no
-  UPDATE/DELETE policy **and** a `REVOKE` (call `app_grant_runtime_privileges()` again); (10) the **test admin must bypass RLS** and fixtures go through `db`, never the runtime role — a negative test run as
+  UPDATE/DELETE policy, a `REVOKE UPDATE, DELETE, TRUNCATE` in that migration **and** a place in the list of `app_grant_runtime_privileges()` (replace the function in the same migration; `tests/integration/runtime-privileges.spec.ts` names a table that is missing); (10) the **test admin must bypass RLS** and fixtures go through `db`, never the runtime role — a negative test run as
   the owner passes vacuously; (11) a bypassing role in production is refused by `assertRlsEnforced()` (set `ALLOW_RLS_BYPASS=true` only knowingly) — **never memoise a failure**. Records:
   `docs/development-history/phases/phase-0.5.2-tenant-boundary.md`; map: `docs/development-history/roadmap-breakdown.md`. **Next:** Phase 1 (academic structure, designed first — see the plan).
 - **The app shell (0.5.2-H) is BUILT AND VERIFIED** — branch `claude/app-shell-users` (stacked on `claude/tenant-rls`). **Rules that follow:** (1) every signed-in page lives in `src/app/(app)/` (no URL change) and renders

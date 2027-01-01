@@ -12,6 +12,7 @@ import { generateInvoicesForPeriod } from "@/lib/finance/service";
 let school: TestTenant;
 let term1: { id: string };
 let term2: { id: string };
+let sessionId: string;
 const STUDENTS = 6;
 const year = new Date().getFullYear();
 
@@ -23,6 +24,7 @@ test.beforeAll(async () => {
   const session = await db.academicSession.create({
     data: { tenantId, label: "2026/2027", startDate: new Date("2026-09-01"), endDate: new Date("2027-07-20"), status: "ACTIVE" },
   });
+  sessionId = session.id;
   const period = (ordinal: number) =>
     db.academicPeriod.create({
       data: {
@@ -119,4 +121,35 @@ test("a number that is already used (typed by hand, or left by an invoice that w
   const held = await numbersHeld();
   expect(new Set(held).size).toBe(STUDENTS + 1);
   expect(held).toEqual([2, 3, 4, 5, 6, 7, 8].map(numberAt));
+});
+
+test("when more numbers than the limit are already used, the bill run is refused and bills nobody", async () => {
+  const first = await db.studentRecord.findFirstOrThrow({ where: { tenantId: school.id }, select: { id: true } });
+  // 51 invoices are held, so the next number is 52; and the numbers they carry are 52 to 102, one more in a row than a bill run passes over.
+  const past = await Promise.all(
+    Array.from({ length: 51 }, (_, i) =>
+      db.academicPeriod.create({
+        data: {
+          tenantId: school.id,
+          sessionId,
+          kind: "TERM",
+          ordinal: 10 + i,
+          label: `Past ${i}`,
+          startDate: new Date("2020-01-01"),
+          endDate: new Date("2020-02-01"),
+        },
+      }),
+    ),
+  );
+  await db.invoice.createMany({
+    data: past.map((period, i) => ({
+      tenantId: school.id,
+      studentId: first.id,
+      periodId: period.id,
+      invoiceNo: numberAt(52 + i),
+      totalAmount: 1,
+    })),
+  });
+  await expect(bill(term1.id)).rejects.toThrow("Could not allocate an invoice number");
+  expect(await db.invoice.count({ where: { tenantId: school.id, periodId: term1.id } })).toBe(0);
 });

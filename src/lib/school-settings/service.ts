@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/db";
 import { forTenant } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
-import { hasActiveMfa, spendRecoveryCode, verifyTotpForUser } from "@/lib/auth/mfa/service";
+import { parseSecondFactor } from "@/lib/auth/mfa/factor";
+import { hasActiveMfa, verifySecondFactor } from "@/lib/auth/mfa/service";
+import { refundAttempt, reserveAttempt } from "@/lib/auth/rate-limit";
 import { proveOwnPassword } from "@/lib/auth/reauth";
 import { getSchoolSettings } from "./read";
 import { computeSettingsDeltas, type SettingsDelta, type UpdatableSettings } from "./rules";
@@ -23,27 +25,27 @@ export type StepUpVerificationResult =
   | { ok: true; verifiedAt: Date }
   | { ok: false; reason: "INVALID_MFA_CODE" | "WRONG_PASSWORD" | "RATE_LIMITED" | "MFA_NOT_ENROLLED"; status: number };
 
+/// Wrong codes per person per window, as for the other places that ask a signed-in person for one (turning two-step verification off, new recovery codes).
+const WRONG_CODES_PER_WINDOW = 5;
+
 /// Verifies step-up re-authentication (PRD §14, plan §1.3).
-/// If MFA is active, verifies TOTP or recovery code.
+/// If MFA is active: a code from the authenticator or a recovery code, never the password. Five wrong ones and the person waits, whichever change they were for; a right one is given back, and
+/// what cannot be a code at all is a typo, not a guess.
 /// If MFA is not yet enrolled, verifies own password with rate limiting.
 export async function verifyStepUpProof(userId: string, stepUp: StepUpProofInput): Promise<StepUpVerificationResult> {
   const mfaActive = await hasActiveMfa(userId);
 
   if (mfaActive) {
-    if (stepUp.type === "totp") {
-      const valid = await verifyTotpForUser(userId, stepUp.value);
-      if (!valid) return { ok: false, reason: "INVALID_MFA_CODE", status: 403 };
-      return { ok: true, verifiedAt: new Date() };
-    }
+    const wrong = { ok: false, reason: "INVALID_MFA_CODE", status: 403 } as const;
+    if (stepUp.type === "password") return wrong;
+    const factor = parseSecondFactor(stepUp.type === "totp" ? { code: stepUp.value } : { recoveryCode: stepUp.value });
+    if (!factor) return wrong;
 
-    if (stepUp.type === "recovery") {
-      const valid = await spendRecoveryCode(userId, stepUp.value);
-      if (!valid) return { ok: false, reason: "INVALID_MFA_CODE", status: 403 };
-      return { ok: true, verifiedAt: new Date() };
-    }
-
-    // Attempting password when MFA is configured:
-    return { ok: false, reason: "INVALID_MFA_CODE", status: 403 };
+    const key = `stepup:user:${userId}`;
+    if (!(await reserveAttempt(key, WRONG_CODES_PER_WINDOW))) return { ok: false, reason: "RATE_LIMITED", status: 429 };
+    if (!(await verifySecondFactor(userId, factor))) return wrong;
+    await refundAttempt(key);
+    return { ok: true, verifiedAt: new Date() };
   }
 
   // Fallback when MFA is not enrolled: re-authenticate via password

@@ -113,7 +113,7 @@ Staff attendance, staff leave, staff offboarding, recruitment, and performance a
 
 **On `dev` since 2026-12-24:** #164 (6.49), #165 (6.50), #166 (6.51), #167 (6.52) and #168 (the notes), merged with the maintainer's approval; their behaviour changes are confirmed. `master` and `prod` have none of it yet.
 
-**In flight:** `claude/octalve-setup-notices-classes` (6.53, tasks 0096 to 0098), one migration.
+**In flight:** PR #169, `claude/octalve-setup-notices-classes` (6.53, tasks 0096 to 0098), one migration; on top of it `claude/octalve-transcripts-and-practice` (6.54, tasks 0099, 0105 and 0106), one migration.
 
 **The maintainer's answers of 2026-12-24** (they settle the choices that 6.49 to 6.52 left open):
 1. **Release** `dev` to `master` and `master` to `prod` after the merge. It waits for the maintainer's own steps: the Vercel Production Branch, two empty databases, the variables (`docs/DEPLOYMENT.md` sections 2 and 3). Each promotion pull request still needs their approval.
@@ -232,7 +232,21 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
-### 6.53 The first platform administrator, whom a notice is for, and shared classes (tasks 0096, 0097 and 0098, 2026-12-24) - on `claude/octalve-setup-notices-classes`, tested, not merged
+### 6.54 The order of a release, tables that are only added to, wrong codes, and work for a whole school at once (tasks 0099, 0105 and 0106, 2026-12-24 to 2026-12-31) - on `claude/octalve-transcripts-and-practice`, tested, not merged
+
+On top of 6.53 (PR #169). It takes ISS-0077 and ISS-0087 as the maintainer decided them, and ISS-0095 to 0103. Task files: `docs/tasks/0099-transcripts-and-practice-summary.md`, `0105-release-order-and-append-only-rights.md`, `0106-whole-school-actions-in-a-fixed-number-of-steps.md`.
+
+**One migration, `20261224220000_append_only_privileges`**: it replaces the function `app_grant_runtime_privileges()` and runs it once; no table, row or policy changes. The maintainer runs it after `20261224210000_first_platform_admin` and before the code is deployed; the code from before it keeps working. **`docs/DEPLOYMENT.md` has a new order:** the role `app_user` is made before the migrations.
+
+**Behaviour that changes (for the maintainer to confirm):** five wrong codes in five minutes for a sensitive change and the person waits, for up to five minutes; a broadcast that fails has written to nobody; a pupils' file may type a number that an earlier row would have been given; a transcript is read in a support view with the area for results, no longer with the one for academic setup; a guardian's practice summary counts the finished sessions only.
+
+**Rules this adds for new code:** what is done for a whole school at once takes a fixed number of statements (`countSteps` in `tests/support/steps.ts` asks for it); rows saved together share their `createdAt`, so a list that is paged needs a second sort key; a table that is only added to needs a `REVOKE` in the migration that makes it and a place in the list of `app_grant_runtime_privileges()`.
+
+**Not known yet:** the whole application under a database owner that is not a superuser. The tests run as a superuser; the deployment steps were rehearsed as an ordinary owner.
+
+**Test state:** The API specs of every part this touches: 378 passed. Their screens, on a desktop and a phone: 152 passed. The database and unit specs of the changed parts: 117 passed. The new tests were first seen to fail on the code before: over HTTP the limit on wrong codes, the practice summary and the transcript (with the area for results, and with the one for academic setup), and in the database the three of `runtime-privileges` and the seven of `whole-school-steps`. The whole suite was not run again on this branch; the last whole run is the one of tasks 0096 to 0098, which it sits on (4928 passed, 7 failed and explained, 57 skipped). Type check clean; lint without errors.
+
+### 6.53 The first platform administrator, whom a notice is for, and shared classes (tasks 0096, 0097 and 0098, 2026-12-24) - on `claude/octalve-setup-notices-classes`, tested, PR #169 into `dev`
 
 Off `dev` `3c311df`. It takes ISS-0053 and ISS-0067 as the maintainer decided them, and ISS-0090 to 0094. Task files: `docs/tasks/0096-first-platform-administrator.md`, `0097-who-a-notice-is-for.md`, `0098-shared-classes-by-campus.md`.
 
@@ -282,7 +296,7 @@ Each branch is off `dev` `fde9633`, with a task file in `docs/tasks/`; `claude/o
 **Test state:** one full run of every Playwright project on the combined branches, 4768 passed, 6 failed, 57 skipped. Five of the failures were mistakes in three test files (a set-up that billed one pupil twice for a term, the old heading level of a dialog, a field name without its `body.` prefix); each file was corrected and passes when run on its own. The sixth, a two-step sign-in test that expects a second code of the same 30-second step to be refused, failed while the machine was heavily loaded; its file passes when run on its own (29 of 29). The whole suite was not run again after that (`lanes.mjs`, 3 lanes). The new behaviour tests were also run against the unchanged `dev` build, where they fail. An earlier run of the same branches found five other failures, each in a test as well (two wrong expectations, two sign-in tests that ended a session before the school's page was up, one accessibility check taken with the tabs under the top bar). Not run: the walkthrough project, a real phone, the real Cloudinary and mail services.
 
 **Rules these branches add for new code:**
-- A message about a change is queued in that change's transaction: `enqueueNotificationDispatch(params, tx)`.
+- Messages about a change are queued in that change's transaction, all of them together: `enqueueBulkNotificationDispatches` with the transaction (task 0106).
 - `renderEmailHtml` (`lib/email/render.ts`) is the only code that makes e-mail markup; services hand it words.
 - Whatever changes an invoice's amounts or status calls `lockInvoice` before reading the invoice.
 - Every coursework route asks `lib/lms/authority.ts`; a return address is read by `safeReturnTo` only.
