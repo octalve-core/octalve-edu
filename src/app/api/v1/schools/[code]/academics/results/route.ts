@@ -13,7 +13,13 @@ export const GET = withAuth(
         tx,
         auth.tenant.tenantId,
         { periodId: query.periodId, subjectId: query.subjectId, classArmId: query.classArmId, status: query.status },
-        { role: auth.tenant.role, campusId: auth.tenant.campusId, userId: auth.userId, permissions: auth.tenant.permissions ?? [] },
+        {
+          role: auth.tenant.role,
+          campusId: auth.tenant.campusId,
+          postCampusId: auth.tenant.postCampusId,
+          userId: auth.userId,
+          permissions: auth.tenant.permissions ?? [],
+        },
       ),
     );
 
@@ -27,7 +33,11 @@ export const GET = withAuth(
 export const POST = withAuth(
   validate({ body: recordResultsSchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { body }) => {
     const res = await auth.tenant.run((tx) =>
-      recordStudentResults(tx, auth.tenant.tenantId, auth.userId, body, { role: auth.tenant.role, campusId: auth.tenant.campusId }),
+      recordStudentResults(tx, auth.tenant.tenantId, auth.userId, body, {
+        role: auth.tenant.role,
+        campusId: auth.tenant.campusId,
+        postCampusId: auth.tenant.postCampusId,
+      }),
     );
 
     if (!res.ok) {

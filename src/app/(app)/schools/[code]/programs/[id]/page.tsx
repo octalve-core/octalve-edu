@@ -26,7 +26,7 @@ export default async function ProgramPage({ params }: { params: Promise<{ code: 
   return (
     <div className="space-y-6">
       <PageHeader title="Program" description={`A program of ${tenant.tenantName}.`} />
-      <ProgramView schoolCode={tenant.tenantCode} programId={id} schoolCampuses={campuses} />
+      <ProgramView schoolCode={tenant.address} programId={id} schoolCampuses={campuses} />
     </div>
   );
 }

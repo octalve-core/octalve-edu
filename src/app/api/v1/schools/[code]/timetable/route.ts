@@ -10,8 +10,8 @@ import { queryTimetableSlots, createTimetableSlot } from "@/lib/timetable/servic
 // GET /api/v1/schools/[code]/timetable
 export const GET = withAuth(
   validate({ query: queryTimetableSchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { query }) => {
-    const { role, campusId } = auth.tenant;
-    const result = await queryTimetableSlots(auth.tenant.tenantId, query, { userId: auth.userId, role, campusId });
+    const { role, campusId, postCampusId } = auth.tenant;
+    const result = await queryTimetableSlots(auth.tenant.tenantId, query, { userId: auth.userId, role, campusId, postCampusId });
     return ok(result);
   }),
   {

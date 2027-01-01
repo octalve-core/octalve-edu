@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { BY_POST, BY_POST_SPECS } from "./tests/support/by-post";
 import {
   DEVTOOLS_PORT,
   DEVTOOLS_URL,
@@ -25,6 +26,7 @@ import {
 //   unit         pure logic, no database, no server
 //   integration  application modules called in-process against the test database
 //   api          real HTTP against a production build (`next start`) — login/logout/me
+//   api-by-post  the campus rules of `api` once more, for people who hold their role at a campus as a post (ADR 0019)
 //   e2e-*        real Chromium against that same server, desktop and phone viewports
 //   https        real Chromium over real TLS, so the `__Host-` cookie rules are enforced
 //
@@ -128,6 +130,8 @@ export default defineConfig({
     { name: "unit", testDir: "./tests/unit" },
     { name: "integration", testDir: "./tests/integration", dependencies: ["setup"] },
     { name: "api", testDir: "./tests/api", dependencies: ["setup"] },
+    // The campus rules once more, for people who hold their role at a campus as a post (ADR 0019): the same files, see tests/support/by-post.ts.
+    { name: BY_POST, testDir: "./tests/api", testMatch: BY_POST_SPECS, dependencies: ["setup"] },
     {
       name: "e2e-desktop",
       testDir: "./tests/e2e",

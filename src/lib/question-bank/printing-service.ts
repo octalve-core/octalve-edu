@@ -1,9 +1,10 @@
+import type { Actor } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { PrintTargetKind, Role } from "@prisma/client";
 import { keepsQuestionsFrom } from "@/lib/lms/facts";
 import { effectiveSettingsIn } from "@/lib/question-bank/settings-service";
 import { loadViewer } from "@/lib/question-bank/viewer";
-import { mayReachCampus, staffMaySee, mayAccessForm } from "@/lib/question-bank/rules";
+import { mayReachCampus, staffMaySee, mayAccessForm, type BankViewer } from "@/lib/question-bank/rules";
 import {
   canPrintTarget,
   canPupilPrintAttempt,
@@ -24,28 +25,14 @@ export class PrintingServiceError extends Error {
   }
 }
 
-/**
- * Checks whether a user holds active Exam Approver credentials for a school/campus.
- */
-export async function isUserExamApprover(tx: Tx, tenantId: string, userId: string, campusId?: string | null): Promise<boolean> {
-  const membership = await tx.tenantMembership.findFirst({
-    where: { tenantId, userId, deactivatedAt: null },
-    select: { role: true },
-  });
-  if (membership?.role === Role.ADMIN || membership?.role === Role.CAMPUS_ADMIN) {
-    return true;
-  }
-
-  const reviewer = await tx.questionBankReviewer.findFirst({
-    where: {
-      tenantId,
-      userId,
-      isExamApprover: true,
-      OR: campusId ? [{ campusId }, { campusId: null }] : [{ campusId: null }],
-    },
-  });
-
-  return Boolean(reviewer);
+/// Whether the person approves exam papers in the role the request acts in: an administrator, or an exam approver named for the whole school or for the campus they act at.
+function approvesExams(viewer: BankViewer): boolean {
+  return viewer.memberships.some(
+    (acting) =>
+      acting.role === Role.ADMIN ||
+      acting.role === Role.CAMPUS_ADMIN ||
+      viewer.reviewerRows.some((row) => row.isExamApprover && (row.campusId === null || row.campusId === acting.campusId)),
+  );
 }
 
 /**
@@ -70,10 +57,8 @@ function extractOptions(optionsJson: unknown): string[] {
   });
 }
 
-export interface PrintTargetParams {
-  tenantId: string;
+export interface PrintTargetParams extends Actor {
   campusId?: string | null;
-  userId: string;
   targetKind: PrintTargetKind;
   targetId: string;
   includeAnswerKey?: boolean;
@@ -106,20 +91,13 @@ export async function printTarget(
     throw new PrintingServiceError("User account not found.", 401, "UNAUTHORIZED");
   }
 
-  const membership = await tx.tenantMembership.findFirst({
-    where: { tenantId: params.tenantId, userId: params.userId, deactivatedAt: null },
-    select: { role: true },
-  });
-  const userRole = membership?.role ?? Role.TEACHING_STAFF;
-
   // Printing hands out the question text and, when asked, the answer key, so what a person may print is what they may READ: the same rules as the bank itself, decided in this
   // transaction. Anything they may not read is "not found", never "forbidden" (a refusal must not confirm that it exists).
-  const viewer = await loadViewer(tx, params.tenantId, params.userId);
-
-  const [isApprover, nearExamDays] = await Promise.all([
-    isUserExamApprover(tx, params.tenantId, params.userId, params.campusId),
-    getNearExamDays(tx, params.tenantId, params.campusId),
-  ]);
+  const viewer = await loadViewer(tx, params);
+  const userRole = viewer.memberships[0]?.role;
+  if (!userRole) throw new PrintingServiceError("That was not found.", 404, "NOT_FOUND"); // no longer a member, or the post has just ended
+  const isApprover = approvesExams(viewer);
+  const nearExamDays = await getNearExamDays(tx, params.tenantId, params.campusId);
 
   const campus = params.campusId
     ? await tx.campus.findFirst({ where: { tenantId: params.tenantId, id: params.campusId }, select: { name: true } })

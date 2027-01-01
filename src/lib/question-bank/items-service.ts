@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { actorIn } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { findQuizQuestion } from "@/lib/lms/facts";
 import { prepareOfferBackPayload } from "@/lib/question-bank/assessments";
@@ -91,7 +92,7 @@ export async function createItem(
       const campus = await tx.campus.findFirst({ where: { id: input.campusId, tenantId }, select: { id: true } });
       if (!campus) return NOT_FOUND;
     }
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     if (!mayAuthorIn(viewer, input.campusId)) return fail(403, "FORBIDDEN", "You cannot write questions for this campus.");
     if (!(await bankOpenFor(tx, tenantId, viewer, input.campusId))) return fail(403, "BANK_OFF", ACCESS_OFF);
 
@@ -133,7 +134,7 @@ export async function updateItem(tenant: TenantCtx, input: { userId: string; id:
   return tenant.run(async (tx) => {
     const before = await lockItem(tx, tenantId, input.id);
     if (!before) return NOT_FOUND;
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     const facts = factsOf(before);
     if (!staffMaySee(viewer, facts, new Date())) return NOT_FOUND;
 
@@ -172,7 +173,7 @@ export async function submitItem(tenant: TenantCtx, input: { userId: string; id:
   return tenant.run(async (tx) => {
     const before = await lockItem(tx, tenantId, input.id);
     if (!before) return NOT_FOUND;
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     const facts = factsOf(before);
     if (!staffMaySee(viewer, facts, new Date())) return NOT_FOUND;
     if (!maySubmit(viewer, facts)) {
@@ -208,7 +209,7 @@ export async function getItem(
 ): Promise<{ ok: true; item: ItemView; history: HistoryEntry[] } | Fail> {
   const { tenantId } = tenant;
   return tenant.run(async (tx) => {
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     const row = await tx.questionBankItem.findFirst({ where: { id: input.id, tenantId }, select: ITEM_SELECT });
     if (!row || !staffMaySee(viewer, factsOf(row), new Date())) return NOT_FOUND;
     const item = await viewOf(tx, viewer, row);
@@ -261,7 +262,7 @@ export async function listItems(
   const { query } = input;
   const limit = Math.min(Math.max(query.limit ?? 20, 1), LIST_MAX);
   return tenant.run(async (tx) => {
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     const wholeSchool = viewer.isSchoolAdmin || viewer.memberships.some((m) => m.campusId === null);
     const staffCampuses = viewer.memberships.flatMap((m) => (m.campusId === null ? [] : [m.campusId]));
 
@@ -325,7 +326,7 @@ export async function offerBackItem(
 ): Promise<ItemResult> {
   const { tenantId } = tenant;
   return tenant.run(async (tx) => {
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     const targetCampus = input.campusId ?? null;
     if (!mayAuthorIn(viewer, targetCampus)) {
       return fail(403, "FORBIDDEN", "You are not authorized to author questions for this campus.");
@@ -338,7 +339,7 @@ export async function offerBackItem(
     const qq = await findQuizQuestion(
       tx,
       tenantId,
-      { userId: input.userId, role: tenant.role, campusId: tenant.campusId },
+      { userId: input.userId, role: tenant.role, campusId: tenant.campusId, postCampusId: tenant.postCampusId },
       input.quizQuestionId,
     );
     if (!qq) return NOT_FOUND;

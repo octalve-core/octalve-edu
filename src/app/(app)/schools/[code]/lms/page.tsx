@@ -3,6 +3,7 @@ import { forbidden } from "next/navigation";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { LmsPanel } from "@/components/lms/LmsPanel";
 import { classesToSetWorkFor } from "@/lib/lms/facts";
+import { actorIn } from "@/lib/tenant/acting";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "LMS & Assignments" };
@@ -36,7 +37,7 @@ export default async function SchoolLmsPage({ params }: { params: Promise<{ code
         where: {
           tenantId: tenant.tenantId,
           archivedAt: null,
-          ...classesToSetWorkFor({ userId: session.userId, role: tenant.role, campusId: tenant.campusId }),
+          ...classesToSetWorkFor({ ...actorIn(tenant, session.userId), role: tenant.role, campusId: tenant.campusId }),
         },
         select: { id: true, name: true },
         orderBy: { name: "asc" },
@@ -51,7 +52,7 @@ export default async function SchoolLmsPage({ params }: { params: Promise<{ code
         description={`Assignments, course notes, and digital quizzes for ${tenant.tenantName}.`}
       />
       <div className="mt-8">
-        <LmsPanel schoolCode={tenant.tenantCode} canManage={canManage} subjects={subjects} classGroups={classGroups} />
+        <LmsPanel schoolCode={tenant.address} canManage={canManage} subjects={subjects} classGroups={classGroups} />
       </div>
     </div>
   );

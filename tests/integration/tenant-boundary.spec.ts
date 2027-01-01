@@ -44,6 +44,8 @@ test.describe("resolveTenant", () => {
         tenant: {
           tenantId: a.id,
           tenantCode: a.code,
+          address: a.code,
+          postCampusId: null,
           tenantName: "Alpha School",
           schoolType: "K12",
           role: "TEACHING_STAFF",

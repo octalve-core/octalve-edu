@@ -29,7 +29,7 @@ export default async function StaffPage({ params }: { params: Promise<{ code: st
       <PageHeader title="Staff member" description={`${fullName(found.staff)} at ${tenant.tenantName}.`} />
       <div className="mt-6">
         <StaffDetail
-          schoolCode={tenant.tenantCode}
+          schoolCode={tenant.address}
           staffId={id}
           campuses={campuses}
           canEdit={isAdministrator(tenant.role) && !tenant.support}

@@ -23,7 +23,12 @@ export const POST = withAuth(
       if (!(await reserveAttempt(`results:import:${auth.tenant.tenantId}:${auth.userId}`, IMPORTS_PER_WINDOW)))
         return fail("Too many imports. Please try again in a few minutes.", 429, "RATE_LIMITED");
       const res = await auth.tenant.run((tx) =>
-        importMarks(tx, auth.tenant.tenantId, { role: auth.tenant.role, campusId: auth.tenant.campusId, userId: auth.userId }, body),
+        importMarks(
+          tx,
+          auth.tenant.tenantId,
+          { role: auth.tenant.role, campusId: auth.tenant.campusId, postCampusId: auth.tenant.postCampusId, userId: auth.userId },
+          body,
+        ),
       );
       return res.ok ? ok({ report: res.data.report }) : resultFailure(res.failure, res.message);
     },

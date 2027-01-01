@@ -8,6 +8,7 @@ import { auditAcademic } from "@/lib/academics/sessions";
 import { effectiveStatus } from "@/lib/academics/rules";
 import { currentPlaces, openSessions } from "@/lib/academics/current-session";
 import { assignedArmIds } from "@/lib/attendance/access";
+import { classesOfRole, type Actor } from "@/lib/tenant/acting";
 import { approverScope, inScopeResultIds, NO_SCOPE } from "./approver-scope";
 import { entryProblem, schemesForStudents } from "./scheme";
 import { canTransitionResult, validateComponentScores, generateVerificationToken, calculateVerificationHash } from "./rules";
@@ -35,11 +36,22 @@ const NOT_ASSIGNED = "You are not assigned to teach this subject to every studen
 
 const OUT_OF_SCOPE = "This result is outside the classes you approve results for.";
 
+/// What a mark says: the score, the most it can be, and its parts. Two saves that say the same are one mark.
+function markSays(mark: { score: unknown; maxScore: unknown; components: unknown }): string {
+  const parts = Array.isArray(mark.components) ? (mark.components as { name: string; score: unknown; maxScore: unknown }[]) : [];
+  return JSON.stringify([
+    Number(mark.score),
+    Number(mark.maxScore),
+    parts.map((part) => [part.name, Number(part.score), Number(part.maxScore)]),
+  ]);
+}
+
 /// The arms this person is assigned to teach `subjectId` in: a subject assignment, for exactly this subject, on their (live) staff record. A timetable
 /// slot does not count here: it says when a class meets, not who answers for its marks.
-async function armsTaught(tx: Tx, tenantId: string, userId: string, subjectId: string): Promise<string[]> {
+async function armsTaught(tx: Tx, actor: Actor, subjectId: string): Promise<string[]> {
+  const { tenantId, userId } = actor;
   const rows = await tx.staffSubjectAssignment.findMany({
-    where: { tenantId, subjectId, staffRecord: { userId, archivedAt: null } },
+    where: { tenantId, subjectId, staffRecord: { userId, archivedAt: null }, classArm: { classGroup: await classesOfRole(tx, actor) } },
     select: { classArmId: true },
   });
   return rows.map((row) => row.classArmId);
@@ -55,8 +67,8 @@ export async function recordStudentResults(
   tenantId: string,
   actorUserId: string,
   input: RecordResultsInput,
-  /// Who is recording: the role in this school and the campus the membership is anchored to (null = the whole school).
-  caller: { role: string; campusId: string | null },
+  /// Who is recording: the role the request acts in, the campus it is anchored to (null = the whole school), and the campus of the post when it is one (lib/tenant/acting.ts).
+  caller: { role: string; campusId: string | null; postCampusId: string | null },
 ): Promise<ServiceResult<{ count: number; saved: string[] }>> {
   // Validate period and subject exist
   const [period, subject] = await Promise.all([
@@ -109,7 +121,7 @@ export async function recordStudentResults(
   // A teacher records a subject only for the students on the roll of an arm they are assigned to teach it in (an ACTIVE enrolment in this period's
   // session); one student outside that refuses the whole request. An ADMIN is not held to it.
   if (caller.role === "TEACHING_STAFF") {
-    const arms = await armsTaught(tx, tenantId, actorUserId, input.subjectId);
+    const arms = await armsTaught(tx, { tenantId, userId: actorUserId, postCampusId: caller.postCampusId }, input.subjectId);
     const rolled =
       arms.length === 0
         ? []
@@ -180,8 +192,10 @@ export async function recordStudentResults(
 
   // The rows are locked while they are read: a request moving one of them out of DRAFT waits for this one to finish, and one that has already done so
   // is seen here, so "still DRAFT" holds until this request commits. (In id order, so two overlapping requests cannot wait on each other.)
-  const held = await tx.$queryRaw<{ id: string; studentId: string; status: ResultStatus; score: Prisma.Decimal }[]>`
-    SELECT id, "studentId", status, score FROM "Result"
+  const held = await tx.$queryRaw<
+    { id: string; studentId: string; status: ResultStatus; score: Prisma.Decimal; maxScore: Prisma.Decimal; components: unknown }[]
+  >`
+    SELECT id, "studentId", status, score, "maxScore", "componentScores" AS components FROM "Result"
     WHERE "tenantId" = ${tenantId} AND "subjectId" = ${input.subjectId} AND "periodId" = ${input.periodId} AND "studentId" = ANY(${studentIds}::text[])
     ORDER BY id
     FOR UPDATE`;
@@ -256,8 +270,8 @@ export async function recordStudentResults(
       },
     });
 
-    // Record audit row if updated
-    if (before && Number(before.score) !== entry.finalScore) {
+    // A row of its history for every change of what the mark says, the parts and the most it can be included: approving asks it who set the mark.
+    if (before && markSays(before) !== markSays({ ...entry, score: entry.finalScore })) {
       await tx.resultAudit.create({
         data: {
           tenantId,
@@ -330,12 +344,32 @@ export async function transitionResultStatuses(
       )
     : new Set<string>();
 
+  // Who set a mark does not approve it: whoever entered it, and whoever changed it since. At any time, because a mark that was sent back and sent again still says what they typed.
+  // A change of a mark is the row of its history that moves no status (`recordStudentResults`).
+  const changed = new Set(
+    input.toStatus === ResultStatus.APPROVED && !isAdmin
+      ? (
+          await tx.resultAudit.findMany({
+            where: {
+              tenantId,
+              resultId: { in: requested },
+              actorUserId,
+              fromStatus: ResultStatus.DRAFT,
+              toStatus: ResultStatus.DRAFT,
+            },
+            select: { resultId: true },
+          })
+        ).map((row) => row.resultId)
+      : [],
+  );
+
   // Pre-validate transitions for all target records
   for (const res of results) {
     const check = canTransitionResult(res.status, input.toStatus, {
       isAdmin,
       hasApprovePermission: scoped ? covered.has(res.id) : holdsApprove,
       isAuthor: res.enteredByStaffId === actorUserId,
+      hasChanged: changed.has(res.id),
       reason: input.reason,
     });
 
@@ -421,8 +455,14 @@ export async function queryResults(
     classArmId?: string;
     status?: ResultStatus;
   },
-  /// Who is asking: the role in this school, the campus the membership is anchored to (null = the whole school), who they are and what they may do here.
-  caller: { role: string; campusId: string | null; userId: string; permissions: readonly (Permission | string)[] },
+  /// Who is asking: the role the request acts in, the campus it is anchored to (null = the whole school), the campus of the post when it is one, who they are and what they may do here.
+  caller: {
+    role: string;
+    campusId: string | null;
+    postCampusId: string | null;
+    userId: string;
+    permissions: readonly (Permission | string)[];
+  },
 ) {
   let enrolled: Prisma.StudentEnrollmentWhereInput | undefined = filter.classArmId
     ? { classArmId: filter.classArmId, status: "ACTIVE" }
@@ -435,7 +475,8 @@ export async function queryResults(
       : NO_SCOPE;
   if (caller.role === "TEACHING_STAFF" && !scope.general) {
     // Whose place now (the current session of the pupil's campus) is in such an arm; a teacher with none, or a school with no session running, sees none.
-    const arms = new Set([...(await assignedArmIds(tx, tenantId, caller.userId)), ...scope.armIds]);
+    const actor = { tenantId, userId: caller.userId, postCampusId: caller.postCampusId };
+    const arms = new Set([...(await assignedArmIds(tx, actor)), ...scope.armIds]);
     const mine = filter.classArmId ? [...arms].filter((id) => id === filter.classArmId) : [...arms];
     if (mine.length === 0) return [];
     enrolled = { classArmId: { in: mine }, ...currentPlaces(await openSessions(tx, tenantId)) };
@@ -474,11 +515,11 @@ export async function getStudentReportCard(
   tenantId: string,
   studentId: string,
   periodId: string,
-  viewerRole: string,
-  viewerUserId: string,
-  /// The campus the viewer's membership is anchored to; only a campus administrator's remark rights depend on it (task 0046).
-  viewerCampusId: string | null = null,
+  /// `campusId`: the campus the viewer's role is anchored to; only a campus administrator's remark rights depend on it (task 0046). `postCampusId`: lib/tenant/acting.ts.
+  viewer: { role: string; userId: string; campusId: string | null; postCampusId: string | null },
 ) {
+  const viewerRole = viewer.role;
+  const viewerUserId = viewer.userId;
   // IDOR Verification
   if (viewerRole === "STUDENT") {
     const student = await tx.studentRecord.findFirst({
@@ -639,9 +680,7 @@ export async function getStudentReportCard(
         studentId,
         periodId,
         armId: classArmId ?? null,
-        viewerRole,
-        viewerUserId,
-        viewerCampusId,
+        viewer,
       }),
     },
   };

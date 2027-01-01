@@ -155,10 +155,12 @@ async function worldOf(size: number): Promise<World> {
   const tenant: TenantAuthContext["tenant"] = {
     tenantId: trustedTenantId(tenantId),
     tenantCode: school.code,
+    address: school.code,
     tenantName: school.name,
     schoolType: "K12",
     role: Role.ADMIN,
     campusId: null,
+    postCampusId: null,
     permissions: [],
     run: <T>(fn: (tx: Tx) => Promise<T>) => forTenant(trustedTenantId(tenantId)).transaction(fn),
   };

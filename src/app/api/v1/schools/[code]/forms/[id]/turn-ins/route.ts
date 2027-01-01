@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { getPaperWorkForStaff, updateTurnIn, PaperWorkError } from "@/lib/forms/paper-work-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { TurnInStatus, Permission } from "@prisma/client";
 
 const PatchBody = z.object({
@@ -17,7 +18,7 @@ export const GET = withAuth(
     const { id: formId } = await ctx.params;
     try {
       const details = await auth.tenant.run(async (tx) => {
-        return getPaperWorkForStaff(tx, auth.tenant.tenantId, auth.userId, formId);
+        return getPaperWorkForStaff(tx, actorIn(auth.tenant, auth.userId), formId);
       });
       return ok(details);
     } catch (err) {
@@ -45,8 +46,7 @@ export const PATCH = withAuth(
       const result = await auth.tenant.run(async (tx) => {
         return updateTurnIn(
           tx,
-          auth.tenant.tenantId,
-          auth.userId,
+          actorIn(auth.tenant, auth.userId),
           formId,
           parsed.data.studentId,
           parsed.data.status as TurnInStatus,

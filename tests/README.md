@@ -194,6 +194,9 @@ in the app.
 - **Whom a notice is for** (`unit/announcements-rules.spec.ts`, `api/announcements-reach.spec.ts`, `e2e/notice-reach.spec.ts`): each kind of author against each kind of audience, on create and on update, and who then reads the notice. A teacher in a test needs a staff record with a subject assignment (or a timetable slot) before they can write one.
 - **A class of the whole school** (`api/shared-class-pupils.spec.ts`): the same class read by a teacher of each campus, a teacher of none and an administrator, on the roll, the mark sheet and its file, the class list and the class report file, and what each may save.
 
+## A role at each of several campuses (added 2026-12-31; tasks 0101 to 0104)
+- **The project `api-by-post`** runs the files listed in `support/by-post.ts` a second time, with every staff role that is bound to a campus held as a further role: `addMembership` gives it as a post and `api` sends the request to that campus's address. A rule that looks at the main role fails there. A file that asks nothing at a post fails too.
+
 ## The database's rights, and work for a whole school at once (added 2026-12-31; tasks 0105 and 0106)
 - **What the application's role may do** (`integration/runtime-privileges.spec.ts`): the tables that are only added to refuse a change and a removal, after the migrations and after `pnpm db:roles` alike. It names a table that is missing from the list in `app_grant_runtime_privileges()`.
 - **How many statements a piece of work takes** (`integration/whole-school-steps.spec.ts`, with `countSteps` of `support/steps.ts`): the same number for many people as for a few. A new action for a whole school gets a test there.

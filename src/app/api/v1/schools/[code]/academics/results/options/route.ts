@@ -14,6 +14,7 @@ export const GET = withAuth(
         entryOptions(tx, auth.tenant.tenantId, {
           role: auth.tenant.role,
           campusId: auth.tenant.campusId,
+          postCampusId: auth.tenant.postCampusId,
           userId: auth.userId,
           permissions: auth.tenant.permissions ?? [],
         }),

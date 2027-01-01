@@ -81,15 +81,7 @@ test.beforeAll(async () => {
   await addMembership(people.admin.id, a.id, Role.ADMIN);
   await addMembership(people.northAdmin.id, a.id, Role.CAMPUS_ADMIN, north);
   // A campus administrator cannot hold CAN_APPROVE_RESULTS (the database allows permissions only on the two staff roles), so the approver of North's results is a teacher of that campus.
-  await db.tenantMembership.create({
-    data: {
-      userId: people.northApprover.id,
-      tenantId: a.id,
-      role: Role.TEACHING_STAFF,
-      campusId: north,
-      permissions: [Permission.CAN_APPROVE_RESULTS],
-    },
-  });
+  await addMembership(people.northApprover.id, a.id, Role.TEACHING_STAFF, north, [Permission.CAN_APPROVE_RESULTS]);
   await grantApprovalScope(people.northApprover.id, a.id, { kind: "GENERAL" });
   await addMembership(people.southAdmin.id, a.id, Role.CAMPUS_ADMIN, south);
   await addMembership(people.teacher.id, a.id, Role.TEACHING_STAFF, null);

@@ -33,7 +33,7 @@ export default async function UsersPage({ params }: { params: Promise<{ code: st
       {/* A support view only reads: every control is switched off (a disabled fieldset disables everything inside it). The API refuses a write anyway. */}
       <fieldset disabled={Boolean(tenant.support)} className="min-w-0">
         <UsersPanel
-          schoolCode={tenant.tenantCode}
+          schoolCode={tenant.address}
           schoolName={tenant.tenantName}
           campuses={campuses}
           currentUserId={session.userId}

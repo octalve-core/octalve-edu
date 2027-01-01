@@ -7,6 +7,7 @@ export const actorOf = (auth: TenantAuthContext): Actor => ({
   userId: auth.userId,
   role: auth.tenant.role,
   campusId: auth.tenant.campusId,
+  postCampusId: auth.tenant.postCampusId,
 });
 
 /// Why a request about coursework was refused. The service decides (the rules are in authority.ts); this file says it in HTTP.

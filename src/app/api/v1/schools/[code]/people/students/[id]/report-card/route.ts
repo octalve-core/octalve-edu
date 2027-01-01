@@ -37,7 +37,12 @@ export const GET = withAuth(
     const role = auth.tenant.role;
 
     const res = await auth.tenant.run((tx) =>
-      getStudentReportCard(tx, auth.tenant.tenantId, id, query.periodId, role, auth.userId, auth.tenant.campusId),
+      getStudentReportCard(tx, auth.tenant.tenantId, id, query.periodId, {
+        role,
+        userId: auth.userId,
+        campusId: auth.tenant.campusId,
+        postCampusId: auth.tenant.postCampusId,
+      }),
     );
 
     if (!res.ok) {

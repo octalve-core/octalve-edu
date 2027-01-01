@@ -472,6 +472,8 @@ test.describe("removing a picture", () => {
 const inProcess = (): TenantAuthContext["tenant"] => ({
   tenantId: trustedTenantId(a.id),
   tenantCode: a.code,
+  address: a.code,
+  postCampusId: null,
   tenantName: a.name,
   schoolType: "K12",
   role: "TEACHING_STAFF",

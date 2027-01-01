@@ -33,12 +33,16 @@ export async function completeSignIn(
   await liftEndedSuspensions(user.id);
 
   // Read through the user context: a person's own memberships are visible before any tenant is known (§0.5.2).
-  // An administrator of any kind - school, campus, or platform - is an account worth stealing: their sessions get the shorter absolute cap.
+  // An administrator of any kind - school, campus (their main role or a post, ADR 0019), or platform - is an account worth stealing: their sessions get the shorter absolute cap.
   const holdsAdmin =
     Boolean(
       await forUser(user.id).transaction((tx) =>
         tx.tenantMembership.findFirst({
-          where: { userId: user.id, role: { in: [Role.ADMIN, Role.CAMPUS_ADMIN] }, deactivatedAt: null },
+          where: {
+            userId: user.id,
+            deactivatedAt: null,
+            OR: [{ role: { in: [Role.ADMIN, Role.CAMPUS_ADMIN] } }, { posts: { some: { role: Role.CAMPUS_ADMIN } } }],
+          },
           select: { id: true },
         }),
       ),

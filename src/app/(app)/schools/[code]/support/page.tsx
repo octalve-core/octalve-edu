@@ -21,7 +21,7 @@ export default async function SupportAccessPage({ params }: { params: Promise<{ 
         title="Support access"
         description={`Let the platform team look at parts of ${tenant.tenantName} while they help you, and see what they looked at.`}
       />
-      <SupportAccessPanel schoolCode={tenant.tenantCode} />
+      <SupportAccessPanel schoolCode={tenant.address} />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import type { Actor } from "@/lib/tenant/acting";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { FormKind, FormMarkingMethod, FormMarkingStatus, FormResponseStatus } from "@prisma/client";
 import {
@@ -25,12 +26,16 @@ export class ManualMarkingError extends Error {
 
 /// A response of a form the person may not reach, or one that does not belong to the form named in the URL, is answered as a response that does not exist (the campus rule for
 /// forms, task 0024): reading answers is READ, marking is MANAGE.
-async function requireResponseAccess(
-  tx: Tx,
-  p: { tenantId: string; userId: string; urlFormId: string; responseFormId: string; access: "read" | "manage" },
-) {
+async function requireResponseAccess(tx: Tx, p: Actor & { urlFormId: string; responseFormId: string; access: "read" | "manage" }) {
   if (p.responseFormId !== p.urlFormId) throw new ManualMarkingError("Form response not found.", 404, "NOT_FOUND");
-  const facts = { tenantId: p.tenantId, userId: p.userId, formId: p.responseFormId, access: p.access, kind: FormKind.PRACTICE_SET };
+  const facts = {
+    tenantId: p.tenantId,
+    userId: p.userId,
+    postCampusId: p.postCampusId,
+    formId: p.responseFormId,
+    access: p.access,
+    kind: FormKind.PRACTICE_SET,
+  };
   if (!(await reachForm(tx, facts))) {
     throw new ManualMarkingError("Form response not found.", 404, "NOT_FOUND");
   }
@@ -41,9 +46,7 @@ async function requireResponseAccess(
  */
 export async function listPendingMarkingResponses(
   tx: Tx,
-  params: {
-    tenantId: string;
-    userId: string;
+  params: Actor & {
     campusId?: string | null;
     formId?: string;
     markingStatus?: FormMarkingStatus;
@@ -55,6 +58,7 @@ export async function listPendingMarkingResponses(
     !(await reachForm(tx, {
       tenantId: params.tenantId,
       userId: params.userId,
+      postCampusId: params.postCampusId,
       formId: params.formId,
       access: "read",
       kind: FormKind.PRACTICE_SET,
@@ -62,7 +66,7 @@ export async function listPendingMarkingResponses(
   ) {
     throw new ManualMarkingError("Form not found.", 404, "NOT_FOUND");
   }
-  const viewer = await loadViewer(tx, params.tenantId, params.userId);
+  const viewer = await loadViewer(tx, params);
   const where: Record<string, unknown> = {
     tenantId: params.tenantId,
     status: FormResponseStatus.COMPLETED,
@@ -164,9 +168,7 @@ export async function listPendingMarkingResponses(
  */
 export async function getResponseForMarking(
   tx: Tx,
-  params: {
-    tenantId: string;
-    userId: string;
+  params: Actor & {
     formId: string;
     responseId: string;
   },
@@ -255,6 +257,7 @@ export async function getResponseForMarking(
   await requireResponseAccess(tx, {
     tenantId: params.tenantId,
     userId: params.userId,
+    postCampusId: params.postCampusId,
     urlFormId: params.formId,
     responseFormId: response.formId,
     access: "read",
@@ -266,7 +269,13 @@ export async function getResponseForMarking(
   }
   // a holder of the "see form results" grant reads the pupil's answers; the answer key is for those who manage the form
   const mayKey =
-    (await reachForm(tx, { tenantId: params.tenantId, userId: params.userId, formId: response.formId, access: "manage" })) !== null;
+    (await reachForm(tx, {
+      tenantId: params.tenantId,
+      userId: params.userId,
+      postCampusId: params.postCampusId,
+      formId: response.formId,
+      access: "manage",
+    })) !== null;
 
   return {
     id: response.id,
@@ -343,6 +352,8 @@ export async function markFormAnswer(
     formId: string;
     answerId: string;
     teacherUserId: string;
+    /// The post the teacher acts at (lib/tenant/acting.ts), or null for their main role.
+    postCampusId: string | null;
     score: number;
     feedback?: string | null;
   },
@@ -367,6 +378,7 @@ export async function markFormAnswer(
   await requireResponseAccess(tx, {
     tenantId: params.tenantId,
     userId: params.teacherUserId,
+    postCampusId: params.postCampusId,
     urlFormId: params.formId,
     responseFormId: seen.response.formId,
     access: "manage",
@@ -480,6 +492,8 @@ export async function markFormAttempt(
     formId: string;
     responseId: string;
     teacherUserId: string;
+    /// The post the teacher acts at (lib/tenant/acting.ts), or null for their main role.
+    postCampusId: string | null;
     answers: Array<{
       answerId: string;
       score: number;
@@ -508,6 +522,7 @@ export async function markFormAttempt(
   await requireResponseAccess(tx, {
     tenantId: params.tenantId,
     userId: params.teacherUserId,
+    postCampusId: params.postCampusId,
     urlFormId: params.formId,
     responseFormId: seen.formId,
     access: "manage",

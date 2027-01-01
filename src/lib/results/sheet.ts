@@ -1,6 +1,7 @@
 import { EnrollmentStatus, ResultStatus, SessionStatus } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { assignedArmIds, rollPupilsOf } from "@/lib/attendance/access";
+import { classesOfRole, type Actor } from "@/lib/tenant/acting";
 import { approverScope, NO_SCOPE } from "./approver-scope";
 import { OUTSIDE_CAMPUS, isCampusAdmin, mayChangeClass, ownsNothing } from "./campus-admin";
 import { maySendForReview } from "./rules";
@@ -14,7 +15,14 @@ import type { ServiceResult } from "./service";
 //   CAMPUS     - a member anchored to a campus works with that campus's classes and the school's; another campus's arm is "not found", the same answer as an unknown id.
 //   ASSIGNMENT - a teacher enters a subject only in an arm they are ASSIGNED to teach it in (a subject assignment, not a timetable slot).
 
-export type SheetCaller = { role: string; campusId: string | null; userId: string; permissions?: readonly string[] };
+/// `postCampusId`: the campus of the post the request acts at (lib/tenant/acting.ts), or null for the main role.
+export type SheetCaller = {
+  role: string;
+  campusId: string | null;
+  postCampusId: string | null;
+  userId: string;
+  permissions?: readonly string[];
+};
 
 const campusAllows = (caller: SheetCaller, classCampusId: string | null) =>
   !ownsNothing(caller.role, caller.campusId) &&
@@ -44,10 +52,11 @@ export interface PairOption {
   subjectName: string;
 }
 
-/// The (arm, subject) pairs a teacher is assigned: exactly the assignments of their live staff record.
-async function assignedPairs(tx: Tx, tenantId: string, userId: string): Promise<Set<string>> {
+/// The (arm, subject) pairs a teacher is assigned in the role the request acts in: exactly the assignments of their live staff record.
+async function assignedPairs(tx: Tx, actor: Actor): Promise<Set<string>> {
+  const { tenantId, userId } = actor;
   const rows = await tx.staffSubjectAssignment.findMany({
-    where: { tenantId, staffRecord: { userId, archivedAt: null } },
+    where: { tenantId, staffRecord: { userId, archivedAt: null }, classArm: { classGroup: await classesOfRole(tx, actor) } },
     select: { classArmId: true, subjectId: true },
   });
   return new Set(rows.map((r) => `${r.classArmId}:${r.subjectId}`));
@@ -110,7 +119,7 @@ export async function entryOptions(tx: Tx, tenantId: string, caller: SheetCaller
   // a teacher only their assignments, other staff nothing.
   let pairs: PairOption[] = [];
   if (caller.role === "ADMIN" || isCampusAdmin(caller.role) || caller.role === "TEACHING_STAFF") {
-    const mine = caller.role === "TEACHING_STAFF" ? await assignedPairs(tx, tenantId, caller.userId) : null;
+    const mine = caller.role === "TEACHING_STAFF" ? await assignedPairs(tx, { tenantId, ...caller }) : null;
     const subjects = mine ? await tx.subject.findMany({ where: { tenantId, archivedAt: null }, select: { id: true, name: true } }) : [];
     const subjectName = new Map(subjects.map((x) => [x.id, x.name]));
     for (const arm of isCampusAdmin(caller.role) ? arms.filter((a) => mayChangeClass(caller.campusId, a.classGroup.campusId)) : arms) {
@@ -138,7 +147,7 @@ export async function entryOptions(tx: Tx, tenantId: string, caller: SheetCaller
   let readable = arms;
   if (caller.role === "TEACHING_STAFF") {
     const scope = (caller.permissions ?? []).includes("CAN_APPROVE_RESULTS") ? await approverScope(tx, tenantId, caller.userId) : NO_SCOPE;
-    const assigned = await assignedArmIds(tx, tenantId, caller.userId);
+    const assigned = await assignedArmIds(tx, { tenantId, ...caller });
     readable = arms.filter((arm) => scope.general || scope.armIds.has(arm.id) || assigned.has(arm.id));
   }
   const armOptions: ArmOption[] = readable
@@ -240,7 +249,7 @@ export async function getSheet(
     if (period.session.campusId !== null && period.session.campusId !== caller.campusId) return notFound("No such class, subject or term.");
     if (!mayChangeClass(caller.campusId, arm.classGroup.campusId)) return { ok: false, failure: "OUTSIDE_CAMPUS", message: OUTSIDE_CAMPUS };
   }
-  if (caller.role === "TEACHING_STAFF" && !(await assignedPairs(tx, tenantId, caller.userId)).has(`${arm.id}:${subject.id}`)) {
+  if (caller.role === "TEACHING_STAFF" && !(await assignedPairs(tx, { tenantId, ...caller })).has(`${arm.id}:${subject.id}`)) {
     return { ok: false, failure: "NOT_ASSIGNED", message: "You are not assigned to teach this subject to this class." };
   }
 
@@ -359,7 +368,7 @@ export async function classRoster(
     return notFound("No such class or term.");
   if (caller.role === "TEACHING_STAFF") {
     const scope = (caller.permissions ?? []).includes("CAN_APPROVE_RESULTS") ? await approverScope(tx, tenantId, caller.userId) : NO_SCOPE;
-    const mine = scope.general || scope.armIds.has(arm.id) || (await assignedArmIds(tx, tenantId, caller.userId)).has(arm.id);
+    const mine = scope.general || scope.armIds.has(arm.id) || (await assignedArmIds(tx, { tenantId, ...caller })).has(arm.id);
     if (!mine) return notFound("No such class or term.");
   }
 

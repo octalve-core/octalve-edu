@@ -4,6 +4,7 @@ import { validate, type Parsed } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { listPendingMarkingResponses, ManualMarkingError } from "@/lib/forms/manual-marking-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { FormMarkingStatus, Permission } from "@prisma/client";
 
 const Query = z.object({
@@ -19,8 +20,7 @@ export const GET = withAuth(
       try {
         const queue = await auth.tenant.run(async (tx) => {
           return listPendingMarkingResponses(tx, {
-            tenantId: auth.tenant.tenantId,
-            userId: auth.userId,
+            ...actorIn(auth.tenant, auth.userId),
             campusId: auth.tenant.campusId,
             formId,
             markingStatus: query.markingStatus as FormMarkingStatus | undefined,

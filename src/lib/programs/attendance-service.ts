@@ -46,8 +46,8 @@ export async function accessOf(tx: Tx, tenantId: string, userId: string, program
   if (viewer.level === "SUPER" || viewer.level === "ADMIN") return { markAll: true, supervisor: true, groups: new Set(), campusIds: null };
   // A campus administrator can also be named a teacher or a recorder: the staff places count whatever the viewer's level is.
   const [groups, supervisor] = await Promise.all([
-    assignedGroupIds(tx, tenantId, userId, programId),
-    isSupervisor(tx, tenantId, userId, programId),
+    assignedGroupIds(tx, tenantId, { userId, campusId: viewer.campusId }, programId),
+    isSupervisor(tx, tenantId, { userId, campusId: viewer.campusId }, programId),
   ]);
   return { markAll: false, supervisor, groups: new Set(groups), campusIds: viewer.level === "CAMPUS" ? [viewer.campusId] : null };
 }

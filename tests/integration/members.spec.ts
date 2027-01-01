@@ -24,6 +24,8 @@ let b: TestTenant;
 const ctx = (t: TestTenant): TenantAuthContext["tenant"] => ({
   tenantId: trustedTenantId(t.id),
   tenantCode: t.code,
+  address: t.code,
+  postCampusId: null,
   tenantName: t.name,
   schoolType: "K12",
   role: "ADMIN",

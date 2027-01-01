@@ -9,8 +9,9 @@ import { Role } from "@prisma/client";
 //            work; and a teacher ASSIGNED to the work's subject in the pupil's class arm. A timetable slot does not count: it says when a class meets, not who answers for its marks
 //            (the rule results use, lib/results/service.ts `armsTaught`). A hand-in outside the rule is a 404, and a list says how many it leaves out.
 
-/// Who is calling: the person, the role they hold IN THIS SCHOOL and the campus their membership is anchored to (null = the whole school).
-export type Actor = { userId: string; role: Role; campusId: string | null };
+/// Who is calling: the person, the role the request acts in IN THIS SCHOOL and the campus that role is anchored to (null = the whole school). `postCampusId`: that campus when the role is a
+/// post, null when it is the main one (lib/tenant/acting.ts); the rules below do not ask for it, the look-ups of the person's own rows do.
+export type Actor = { userId: string; role: Role; campusId: string | null; postCampusId: string | null };
 
 const STAFF_ROLES: readonly Role[] = [Role.ADMIN, Role.CAMPUS_ADMIN, Role.TEACHING_STAFF];
 /// The roles that set and mark coursework. Everyone else (a STUDENT, a PARENT, NON_TEACHING_STAFF) sees PUBLISHED work, and only a STUDENT sees hand-ins: their own.

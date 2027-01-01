@@ -232,6 +232,16 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.55 A role at each of several campuses, step 1: the table and who a request acts as (task 0101, ADR 0019, 2026-12-24 to 2026-12-31) - on `claude/octalve-campus-posts`, tested, not merged
+
+On top of 6.54. **One migration, `20261224230000_staff_posts`**: a new table `StaffPost`, its policies and two triggers; nothing existing changes. The maintainer runs it before the code.
+
+`/schools/<code>~<campusId>` acts in the role a person holds at that campus, `/schools/<code>` in the main role. Every check goes on reading the one acting role and campus. A service that looks the person up again inside a transaction uses `src/lib/tenant/acting.ts`, never the membership. The test project `api-by-post` runs the campus tests with the role held as a further role.
+
+**Behaviour that changes:** a school whose one approver of results also corrects marks needs an administrator to approve those marks.
+
+**Test state:** Database and unit specs 89, the API specs of the changed parts 324, the project api-by-post 283 passed and 1 skipped. The three tests written for the review's findings fail on the code before. The whole suite was run on top of all four steps (task 0104), not on this branch alone.
+
 ### 6.54 The order of a release, tables that are only added to, wrong codes, and work for a whole school at once (tasks 0099, 0105 and 0106, 2026-12-24 to 2026-12-31) - on `claude/octalve-transcripts-and-practice`, tested, not merged
 
 On top of 6.53 (PR #169). It takes ISS-0077 and ISS-0087 as the maintainer decided them, and ISS-0095 to 0103. Task files: `docs/tasks/0099-transcripts-and-practice-summary.md`, `0105-release-order-and-append-only-rights.md`, `0106-whole-school-actions-in-a-fixed-number-of-steps.md`.

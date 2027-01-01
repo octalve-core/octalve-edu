@@ -1,9 +1,10 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { PrismaClient, Role } from "@prisma/client";
+import { PrismaClient, Role, type Permission } from "@prisma/client";
 import { encryptSecret } from "@/lib/auth/mfa/secret-box";
 import { generateRecoveryCodes, hashRecoveryCode, normaliseRecoveryCode } from "@/lib/auth/mfa/recovery-codes";
 import { generateTotpSecret, totpAt } from "@/lib/auth/mfa/totp";
+import { byPost, mustHaveAskedAtPost } from "./by-post";
 import { TEST_DATABASE_NAME, TEST_DATABASE_URL } from "./env";
 
 /// A client that is hard-wired to the TEST database (never the ambient
@@ -113,9 +114,38 @@ export async function createTenant(opts: { name?: string; campuses?: string[] } 
   return { id: tenant.id, code: tenant.code, name, campuses };
 }
 
-/// Makes `userId` a member of `tenantId`.
-export async function addMembership(userId: string, tenantId: string, role: Role, campusId: string | null = null) {
-  return db.tenantMembership.create({ data: { userId, tenantId, role, campusId } });
+/// Makes `userId` a member of `tenantId`. In the project that runs the campus rules through posts (by-post.ts), a staff role at a campus is given as a post there, and the main role is another
+/// staff role, at another campus when the school has one: what a post must NOT be judged by.
+export async function addMembership(
+  userId: string,
+  tenantId: string,
+  role: Role,
+  campusId: string | null = null,
+  permissions: Permission[] = [],
+) {
+  if (campusId === null || !POST_ROLES.includes(role) || !byPost())
+    return db.tenantMembership.create({ data: { userId, tenantId, role, campusId, permissions } });
+  const elsewhere = await db.campus.findFirst({
+    where: { tenantId, id: { not: campusId } },
+    orderBy: { name: "asc" },
+    select: { id: true },
+  });
+  const main = await db.tenantMembership.create({
+    data: {
+      userId,
+      tenantId,
+      role: role === Role.NON_TEACHING_STAFF ? Role.TEACHING_STAFF : Role.NON_TEACHING_STAFF,
+      campusId: elsewhere?.id ?? null,
+    },
+  });
+  await addPost(userId, tenantId, role, campusId, permissions);
+  return main;
+}
+const POST_ROLES: readonly Role[] = [Role.CAMPUS_ADMIN, Role.TEACHING_STAFF, Role.NON_TEACHING_STAFF];
+
+/// A role `userId` holds at a further campus of `tenantId` (ADR 0019). Their membership must already exist and hold a staff role.
+export async function addPost(userId: string, tenantId: string, role: Role, campusId: string, permissions: Permission[] = []) {
+  return db.staffPost.create({ data: { userId, tenantId, role, campusId, permissions } });
 }
 
 /// Where `userId` approves results in `tenantId` (ADR 0018). Granting CAN_APPROVE_RESULTS through the members API gives a GENERAL scope; a test that writes the
@@ -151,6 +181,7 @@ export async function removeCreatedTenants(): Promise<void> {
   // by the application); a school is removed here, so what points at the records goes first, children before parents.
   for (const table of PROGRAM_TABLES) await db.$executeRawUnsafe(`DELETE FROM "${table}" WHERE "tenantId" = ANY($1::text[])`, ids);
   await db.tenant.deleteMany({ where: { id: { in: ids } } });
+  mustHaveAskedAtPost();
 }
 
 // A promotion (task 0031) is append-only evidence that points at sessions, classes, pupils and enrolments with restricting keys; the test-only removal of a school clears it first.

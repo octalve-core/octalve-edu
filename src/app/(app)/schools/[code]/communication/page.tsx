@@ -53,7 +53,7 @@ export default async function CommunicationPage({ params }: { params: Promise<{ 
       />
       <fieldset disabled={Boolean(tenant.support)} className="min-w-0">
         <CommunicationPanel
-          schoolCode={tenant.tenantCode}
+          schoolCode={tenant.address}
           campuses={campuses}
           classArms={classArms}
           ownCampusOnly={tenant.role === "CAMPUS_ADMIN"}

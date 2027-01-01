@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { actorIn } from "@/lib/tenant/acting";
 import { writeBankAudit } from "@/lib/question-bank/audit";
 import { effectiveSettingsIn } from "@/lib/question-bank/settings-service";
 import { loadViewer } from "@/lib/question-bank/viewer";
@@ -76,7 +77,7 @@ export async function addImage(
   // 1. Who is asking, and may they. Nothing is decoded for a person who may not.
   const early = await tenant.run(async (tx) => {
     const row = await tx.questionBankItem.findFirst({ where: { id: input.itemId, tenantId }, select: ITEM_SELECT });
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     if (!row || !staffMaySee(viewer, factsOf(row), new Date())) return NOT_FOUND;
     const verdict = judge(viewer, row);
     if (!verdict.ok) return verdict;
@@ -115,7 +116,7 @@ export async function addImage(
   try {
     result = await tenant.run(async (tx): Promise<ImageResult> => {
       const before = await lockItem(tx, tenantId, input.itemId);
-      const viewer = await loadViewer(tx, tenantId, input.userId);
+      const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
       if (!before || !staffMaySee(viewer, factsOf(before), new Date())) return NOT_FOUND;
       const verdict = judge(viewer, before);
       if (!verdict.ok) return verdict;
@@ -176,7 +177,7 @@ export async function removeImage(
   const { tenantId } = tenant;
   const done = await tenant.run(async (tx) => {
     const before = await lockItem(tx, tenantId, input.itemId);
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     if (!before || !staffMaySee(viewer, factsOf(before), new Date())) return NOT_FOUND;
     const verdict = judge(viewer, before);
     if (!verdict.ok) return verdict;
@@ -229,7 +230,7 @@ export type ServedImage = { ok: true; bytes: Uint8Array; contentType: string } |
 export async function readImage(tenant: TenantCtx, input: { userId: string; itemId: string; imageId: string }): Promise<ServedImage> {
   const { tenantId } = tenant;
   const found = await tenant.run(async (tx) => {
-    const viewer = await loadViewer(tx, tenantId, input.userId);
+    const viewer = await loadViewer(tx, actorIn(tenant, input.userId));
     const image = await tx.questionBankImage.findFirst({
       where: { id: input.imageId, itemId: input.itemId, tenantId },
       select: {

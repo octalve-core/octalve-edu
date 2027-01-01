@@ -195,6 +195,22 @@ test.describe("Announcements Pure Rules", () => {
       expect(canManageAnnouncement(sampleItem, { userId: "author-1", role: Role.TEACHING_STAFF })).toBe(true);
       expect(canManageAnnouncement(sampleItem, { userId: "other-user", role: Role.TEACHING_STAFF })).toBe(false);
     });
+
+    test("an author manages a campus's notice at that campus, or where they teach there; one for the whole school anywhere", () => {
+      const author = { userId: "author-1", role: Role.TEACHING_STAFF };
+      const ofNorth = { ...sampleItem, campusId: "north", status: AnnouncementStatus.DRAFT };
+      for (const [viewer, allowed] of [
+        [{ ...author, campusId: "north" }, true],
+        [{ ...author, campusId: null }, true],
+        [{ ...author, campusId: "south", campusIds: ["north"] }, true],
+        [{ ...author, campusId: "south" }, false],
+        [{ ...author, campusId: "south", campusIds: ["east"] }, false],
+      ] as const) {
+        expect(canManageAnnouncement(ofNorth, viewer)).toBe(allowed);
+        expect(isAnnouncementVisible(ofNorth, viewer, fixedNow)).toBe(allowed);
+        expect(canManageAnnouncement({ ...ofNorth, campusId: null }, viewer)).toBe(true);
+      }
+    });
   });
 });
 
@@ -261,9 +277,10 @@ test.describe("whom a member may address a notice to (task 0097)", () => {
     staffRecord: {
       findFirst: async () => ({ assignments: [{ classArmId: "a1" }], timetableSlots: [{ classArmId: "a2" }, { classArmId: "a1" }] }),
     },
+    staffPost: { findMany: async () => [] },
   } as unknown as Tx;
   const reachOf = (role: Role, campusId: string | null, permissions: Permission[] = []) =>
-    noticeReach(tx, "t", { userId: "u", role, campusId, permissions } satisfies NoticeAuthor);
+    noticeReach(tx, "t", { userId: "u", role, campusId, postCampusId: null, permissions } satisfies NoticeAuthor);
   const publish = [Permission.CAN_PUBLISH_CONTENT];
 
   test("the school's administrator reaches the whole school, whatever campus their membership names", async () => {

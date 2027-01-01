@@ -4,6 +4,7 @@ import { readJsonBody, validate, type Parsed } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { BANK_STAFF_ROLES, FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { createPracticeSet, listPracticeSetsForStaff, FormsServiceError } from "@/lib/forms/forms-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { FormStatus, BankQuestionType } from "@prisma/client";
 
 const Query = z.object({
@@ -37,7 +38,7 @@ export const GET = withAuth(
     try {
       const forms = await auth.tenant.run(async (tx) => {
         return listPracticeSetsForStaff(tx, {
-          tenantId: auth.tenant.tenantId,
+          ...actorIn(auth.tenant, auth.userId),
           campusId: auth.tenant.campusId,
           status: query.status as FormStatus | "ALL" | undefined,
         });
@@ -66,9 +67,8 @@ export const POST = withAuth(
     try {
       const result = await auth.tenant.run(async (tx) => {
         return createPracticeSet(tx, {
-          tenantId: auth.tenant.tenantId,
+          ...actorIn(auth.tenant, auth.userId),
           campusId: auth.tenant.campusId,
-          userId: auth.userId,
           title: parsed.data.title,
           instructions: parsed.data.instructions,
           opensAt: parsed.data.opensAt,

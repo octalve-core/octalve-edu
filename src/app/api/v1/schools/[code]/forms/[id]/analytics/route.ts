@@ -3,6 +3,7 @@ import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { getQuestionnaireAnalytics } from "@/lib/forms/questionnaires-service";
 import { FormsServiceError } from "@/lib/forms/forms-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { Permission } from "@prisma/client";
 
 export const GET = withAuth(
@@ -12,8 +13,7 @@ export const GET = withAuth(
       const analytics = await auth.tenant.run(async (tx) => {
         return getQuestionnaireAnalytics(tx, {
           formId,
-          tenantId: auth.tenant.tenantId,
-          userId: auth.userId,
+          ...actorIn(auth.tenant, auth.userId),
         });
       });
       return ok(analytics);

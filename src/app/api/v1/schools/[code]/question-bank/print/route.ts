@@ -6,6 +6,7 @@ import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { printTarget, PrintingServiceError } from "@/lib/question-bank/printing-service";
 import { PrintTargetKind } from "@prisma/client";
 import { auditClientInfo } from "@/lib/auth/rate-limit";
+import { actorIn } from "@/lib/tenant/acting";
 
 const Body = z.object({
   targetKind: z.enum(["QUESTION_BANK_ITEM", "FORM", "QUIZ"]),
@@ -30,9 +31,8 @@ export const POST = withAuth(
     try {
       const result = await auth.tenant.run(async (tx) => {
         return printTarget(tx, {
-          tenantId: auth.tenant.tenantId,
+          ...actorIn(auth.tenant, auth.userId),
           campusId: auth.tenant.campusId,
-          userId: auth.userId,
           targetKind: parsed.data.targetKind as PrintTargetKind,
           targetId: parsed.data.targetId,
           includeAnswerKey: parsed.data.includeAnswerKey,

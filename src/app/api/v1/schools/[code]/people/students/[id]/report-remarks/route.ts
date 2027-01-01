@@ -28,7 +28,12 @@ export const PUT = withAuth(
   validate({ body }, async (_req, auth: TenantAuthContext, ctx: Ctx, { body: input }) => {
     const { id } = await ctx.params;
     if (!isPlausibleId(id)) return fail("No such pupil on the roll of that term.", 404, "NOT_FOUND");
-    const caller = { role: auth.tenant.role, userId: auth.userId, campusId: auth.tenant.campusId };
+    const caller = {
+      role: auth.tenant.role,
+      userId: auth.userId,
+      campusId: auth.tenant.campusId,
+      postCampusId: auth.tenant.postCampusId,
+    };
     const result = await auth.tenant.run((tx) => saveReportRemarks(tx, auth.tenant.tenantId, caller, id, input));
     if (!result.ok) return fail(result.message, result.status, result.code);
     const { changed, teacherRemark, principalRemark } = result.data;

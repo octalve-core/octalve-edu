@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { BANK_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { resolveQuestionReport, ReportServiceError } from "@/lib/question-bank/reports-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { QuestionReportOutcome } from "@prisma/client";
 
 const Body = z.object({
@@ -26,8 +27,7 @@ export const PATCH = withAuth(
     try {
       const result = await auth.tenant.run(async (tx) => {
         return resolveQuestionReport(tx, {
-          tenantId: auth.tenant.tenantId,
-          userId: auth.userId,
+          ...actorIn(auth.tenant, auth.userId),
           reportId,
           outcome: parsed.data.outcome as QuestionReportOutcome,
           outcomeReason: parsed.data.outcomeReason,

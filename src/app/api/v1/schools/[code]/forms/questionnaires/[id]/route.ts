@@ -6,6 +6,7 @@ import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { BANK_STAFF_ROLES, FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { getQuestionnaireForStaff, updateQuestionnaire } from "@/lib/forms/questionnaires-service";
 import { FormsServiceError } from "@/lib/forms/forms-service";
+import { actorIn } from "@/lib/tenant/acting";
 
 // A questionnaire for the staff who manage it (the list route had no detail and nothing could publish a draft): GET the questionnaire with its questions, PATCH its details and status
 // (DRAFT to PUBLISHED, and so on). The rules are the service's (`reachForm`: the school, the campus and who manages it); this route only carries them.
@@ -26,9 +27,7 @@ export const GET = withAuth(
   async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string; id: string }> }) => {
     const { id: formId } = await ctx.params;
     try {
-      const form = await auth.tenant.run(async (tx) =>
-        getQuestionnaireForStaff(tx, { formId, tenantId: auth.tenant.tenantId, userId: auth.userId }),
-      );
+      const form = await auth.tenant.run(async (tx) => getQuestionnaireForStaff(tx, { formId, ...actorIn(auth.tenant, auth.userId) }));
       return ok({ form });
     } catch (err) {
       if (err instanceof FormsServiceError) return fail(err.message, err.statusCode, err.code);
@@ -50,8 +49,7 @@ export const PATCH = withAuth(
       const result = await auth.tenant.run(async (tx) =>
         updateQuestionnaire(tx, {
           formId,
-          tenantId: auth.tenant.tenantId,
-          userId: auth.userId,
+          ...actorIn(auth.tenant, auth.userId),
           title: parsed.data.title,
           instructions: parsed.data.instructions,
           status: parsed.data.status as FormStatus | undefined,

@@ -1,5 +1,6 @@
 import { HTTP_URL } from "./env";
-import { uniqueIp } from "./db";
+import { askedAtPost, byPost } from "./by-post";
+import { db, sha256Hex, uniqueIp } from "./db";
 
 // Plain `fetch` on purpose, not Playwright's APIRequestContext: that keeps a
 // cookie jar between calls, which would silently attach a session to a request
@@ -34,7 +35,8 @@ export type ApiResponse = {
   json: any;
 };
 
-export async function api(path: string, opts: ApiOptions = {}): Promise<ApiResponse> {
+export async function api(asked: string, opts: ApiOptions = {}): Promise<ApiResponse> {
+  const path = byPost() && opts.cookie ? await atTheirPost(asked, opts.cookie) : asked;
   const baseUrl = opts.baseUrl ?? HTTP_URL;
   const headers: Record<string, string> = {};
   if (opts.form === undefined && (opts.body !== undefined || opts.rawBody !== undefined)) headers["content-type"] = "application/json";
@@ -114,4 +116,18 @@ export async function loginAs(
   });
   const cookie = sessionCookie(res);
   return Object.assign(res, { token: cookie && cookie.value ? cookie.value : null });
+}
+
+/// In the project that runs the campus rules through posts (by-post.ts): the same address, at the post the signed-in person holds in the school it names. Anybody without one keeps the address as
+/// it is.
+async function atTheirPost(path: string, cookie: string): Promise<string> {
+  const code = /^\/api\/v1\/schools\/([^/?~]+)(?=[/?]|$)/.exec(path)?.[1];
+  const token = cookie.split("=").slice(1).join("=");
+  if (!code || !token) return path;
+  const session = await db.session.findUnique({ where: { tokenHash: sha256Hex(token) }, select: { userId: true } });
+  const post =
+    session && (await db.staffPost.findFirst({ where: { userId: session.userId, tenant: { code } }, select: { campusId: true } }));
+  if (!post) return path;
+  askedAtPost();
+  return path.replace(`/schools/${code}`, `/schools/${code}~${post.campusId}`);
 }

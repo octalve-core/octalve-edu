@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/shell/PageHeader";
 import { FormPage } from "@/components/forms/FormPage";
 import { FormsApiProvider } from "@/components/forms/FormsApi";
 import { reachForm } from "@/lib/forms/access";
+import { actorIn } from "@/lib/tenant/acting";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
 export const metadata: Metadata = { title: "Form" };
@@ -22,7 +23,7 @@ export default async function FormRoute({ params }: { params: Promise<{ code: st
 
   const form = SHAPE.test(id)
     ? await tenant.run(async (tx) => {
-        const reached = await reachForm(tx, { tenantId: tenant.tenantId, userId: session.userId, formId: id, access: "view" });
+        const reached = await reachForm(tx, { ...actorIn(tenant, session.userId), formId: id, access: "view" });
         if (!reached) return null;
         const row = await tx.form.findFirst({
           where: { id: reached.id, tenantId: tenant.tenantId },
@@ -40,7 +41,7 @@ export default async function FormRoute({ params }: { params: Promise<{ code: st
           We could not find that form.
         </p>
         <Link
-          href={`/schools/${tenant.tenantCode}/forms`}
+          href={`/schools/${tenant.address}/forms`}
           className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-fg hover:underline"
         >
           <span aria-hidden="true">←</span>
@@ -50,7 +51,7 @@ export default async function FormRoute({ params }: { params: Promise<{ code: st
     );
   }
   return (
-    <FormsApiProvider schoolCode={tenant.tenantCode}>
+    <FormsApiProvider schoolCode={tenant.address}>
       <FormPage formId={form.id} kind={form.kind} initialTitle={form.title} />
     </FormsApiProvider>
   );

@@ -1445,6 +1445,7 @@ test.describe("catalog guard", () => {
       "SchoolSettings",
       "Section",
       "SettingsChangeAudit",
+      "StaffPost",
       "StaffRecord",
       "StaffSubjectAssignment",
       "StandingEvent",

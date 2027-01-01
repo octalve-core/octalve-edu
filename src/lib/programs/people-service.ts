@@ -177,8 +177,7 @@ export async function reachOf(
 ): Promise<Prisma.ProgramParticipantWhereInput> {
   if (viewer.level === "CAMPUS") return { campusId: viewer.campusId };
   // A teacher or a recorder sees the people in the groups they are assigned to (and the groups inside them); a supervisor sees everyone.
-  if (viewer.level === "STAFF" && !viewer.supervisor)
-    return { groupId: { in: await assignedGroupIds(tx, tenantId, viewer.userId, programId) } };
+  if (viewer.level === "STAFF" && !viewer.supervisor) return { groupId: { in: await assignedGroupIds(tx, tenantId, viewer, programId) } };
   return {};
 }
 

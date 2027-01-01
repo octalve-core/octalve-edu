@@ -27,7 +27,7 @@ export default async function FormsPage({ params }: { params: Promise<{ code: st
             : `The questionnaires addressed to you at ${tenant.tenantName}.`
         }
       />
-      <FormsSections schoolCode={tenant.tenantCode} canWrite={canWrite} />
+      <FormsSections schoolCode={tenant.address} canWrite={canWrite} />
     </div>
   );
 }

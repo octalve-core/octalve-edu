@@ -37,21 +37,18 @@ export const GET = withAuth(
 // POST /api/v1/schools/[code]/finance/invoices
 // Batch generation of invoices for a period
 export const POST = withAuth(
-  validate(
-    { body: generateInvoicesSchema },
-    async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string }> }, { body }) => {
-      try {
-        const { code } = await ctx.params;
-        const dueDate = body.dueDate ? new Date(body.dueDate) : undefined;
-        const summary = await generateInvoicesForPeriod(auth.tenant.tenantId, code, body.periodId, {
-          dueDate,
-          actorUserId: auth.userId,
-        });
-        return ok(summary, {}, 201);
-      } catch (err: unknown) {
-        return financeFailure(err, "INVOICES");
-      }
-    },
-  ),
+  validate({ body: generateInvoicesSchema }, async (_req, auth: TenantAuthContext, _ctx: unknown, { body }) => {
+    try {
+      const dueDate = body.dueDate ? new Date(body.dueDate) : undefined;
+      // The numbers are made from the school's own code, never from the address, which can also name the campus the writer acts at (ADR 0019).
+      const summary = await generateInvoicesForPeriod(auth.tenant.tenantId, auth.tenant.tenantCode, body.periodId, {
+        dueDate,
+        actorUserId: auth.userId,
+      });
+      return ok(summary, {}, 201);
+    } catch (err: unknown) {
+      return financeFailure(err, "INVOICES");
+    }
+  }),
   { tenant: true, roles: [Role.ADMIN], permissions: [Permission.CAN_MANAGE_FINANCE] },
 );

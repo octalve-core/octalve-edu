@@ -19,7 +19,7 @@ export default async function ChildrenPage({ params }: { params: Promise<{ code:
         title="My children"
         description="How question practice is going for the pupils linked to you, as far as the school lets you see, and the questionnaires addressed to you."
       />
-      <ParentSections schoolCode={tenant.tenantCode} />
+      <ParentSections schoolCode={tenant.address} />
     </div>
   );
 }

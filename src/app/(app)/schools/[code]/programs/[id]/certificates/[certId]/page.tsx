@@ -28,7 +28,7 @@ export default async function CertificateRoute({ params }: { params: Promise<{ c
           We could not find that certificate.
         </p>
         <Link
-          href={`/schools/${tenant.tenantCode}/programs`}
+          href={`/schools/${tenant.address}/programs`}
           className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-brand-fg hover:underline"
         >
           <span aria-hidden="true">←</span>
@@ -37,5 +37,5 @@ export default async function CertificateRoute({ params }: { params: Promise<{ c
       </div>
     );
   }
-  return <CertificatePrint schoolCode={tenant.tenantCode} programId={id} certId={certId} />;
+  return <CertificatePrint schoolCode={tenant.address} programId={id} certId={certId} />;
 }

@@ -4,6 +4,7 @@ import { validate, type Parsed } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { BANK_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { listReportsForReviewer, ReportServiceError } from "@/lib/question-bank/reports-service";
+import { actorIn } from "@/lib/tenant/acting";
 import { QuestionReportStatus } from "@prisma/client";
 
 const Query = z.object({
@@ -17,9 +18,8 @@ export const GET = withAuth(
     try {
       const reports = await auth.tenant.run(async (tx) => {
         return listReportsForReviewer(tx, {
-          tenantId: auth.tenant.tenantId,
+          ...actorIn(auth.tenant, auth.userId),
           campusId: auth.tenant.campusId,
-          userId: auth.userId,
           status: query.status as QuestionReportStatus | "ALL" | undefined,
           itemId: query.itemId,
         });

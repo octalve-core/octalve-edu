@@ -2,6 +2,7 @@ import { fail, ok } from "@/lib/api/envelope";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { FORM_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { closePracticeSet, FormsServiceError } from "@/lib/forms/forms-service";
+import { actorIn } from "@/lib/tenant/acting";
 
 export const POST = withAuth(
   async (_req, auth: TenantAuthContext, ctx: { params: Promise<{ code: string; id: string }> }) => {
@@ -10,8 +11,7 @@ export const POST = withAuth(
       const result = await auth.tenant.run(async (tx) => {
         return closePracticeSet(tx, {
           formId,
-          tenantId: auth.tenant.tenantId,
-          userId: auth.userId,
+          ...actorIn(auth.tenant, auth.userId),
         });
       });
       return ok(result);

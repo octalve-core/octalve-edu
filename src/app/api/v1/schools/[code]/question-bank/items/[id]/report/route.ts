@@ -4,6 +4,7 @@ import { readJsonBody } from "@/lib/api/validate";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { BANK_STAFF_ROLES } from "@/lib/question-bank/items-http";
 import { reportQuestionAsTeacher, ReportServiceError } from "@/lib/question-bank/reports-service";
+import { actorIn } from "@/lib/tenant/acting";
 
 const Body = z.object({
   reason: z.string().trim().min(5).max(1000),
@@ -23,9 +24,8 @@ export const POST = withAuth(
     try {
       const result = await auth.tenant.run(async (tx) => {
         return reportQuestionAsTeacher(tx, {
-          tenantId: auth.tenant.tenantId,
+          ...actorIn(auth.tenant, auth.userId),
           campusId: auth.tenant.campusId,
-          userId: auth.userId,
           itemId,
           reason: parsed.data.reason,
         });

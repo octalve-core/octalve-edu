@@ -2,7 +2,16 @@ import "../support/env";
 import { test, expect } from "@playwright/test";
 import { AnnouncementStatus, GuardianLinkStatus, Permission, Role } from "@prisma/client";
 import { SAAS_URL } from "../support/env";
-import { createTenant, createUser, db, removeCreatedTenants, seedInstance, type TestTenant, type TestUser } from "../support/db";
+import {
+  addMembership,
+  createTenant,
+  createUser,
+  db,
+  removeCreatedTenants,
+  seedInstance,
+  type TestTenant,
+  type TestUser,
+} from "../support/db";
 import { api, cookieHeader, loginAs } from "../support/http";
 
 // Whom a member may address a notice to, over real HTTP (task 0097, the maintainer's decision of 2026-12-24): a teacher the classes they teach, other staff who may publish their campus, a campus
@@ -33,7 +42,7 @@ const patch = (who: string, id: string, body: object) => api(`${base()}/${id}`, 
 
 async function member(who: string, role: Role, campusId: string | null = null, permissions: Permission[] = []) {
   const user = await createUser({ name: who });
-  await db.tenantMembership.create({ data: { userId: user.id, tenantId: a.id, role, campusId, permissions } });
+  await addMembership(user.id, a.id, role, campusId, permissions);
   users[who] = user;
   return user;
 }

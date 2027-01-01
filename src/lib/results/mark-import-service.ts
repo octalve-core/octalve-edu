@@ -145,7 +145,7 @@ export async function importMarks(
             },
       ),
     },
-    { role: caller.role, campusId: caller.campusId },
+    { role: caller.role, campusId: caller.campusId, postCampusId: caller.postCampusId },
   );
   if (!written.ok) return written;
 

@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { currentPlaces, openSessions } from "@/lib/academics/current-session";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { actorIn, classesOfRole, type Actor } from "@/lib/tenant/acting";
 import { attendanceFailure } from "./http";
 
 // Who may read a class arm's roll call or a student's attendance history, and who may take a roll (task 0010 F3, ISS-0013, plan "Build design -
@@ -30,11 +31,13 @@ export function rollPupilsOf(role: string, campusId: string | null): Prisma.Stud
   return { OR: [{ campusId: null }, { campusId }] };
 }
 
-/// The arms this person teaches: a subject assignment or a timetable slot of their (live) staff record. The results list uses the same definition.
-export async function assignedArmIds(tx: Tx, tenantId: string, userId: string): Promise<Set<string>> {
+/// The arms this person teaches in the role the request acts in: a subject assignment or a timetable slot of their (live) staff record. The results list uses the same definition.
+export async function assignedArmIds(tx: Tx, actor: Actor): Promise<Set<string>> {
+  const { tenantId, userId } = actor;
+  const ofRole = { where: { classArm: { classGroup: await classesOfRole(tx, actor) } }, select: { classArmId: true } };
   const staff = await tx.staffRecord.findFirst({
     where: { tenantId, userId, archivedAt: null },
-    select: { assignments: { select: { classArmId: true } }, timetableSlots: { select: { classArmId: true } } },
+    select: { assignments: ofRole, timetableSlots: ofRole },
   });
   return new Set([...(staff?.assignments ?? []), ...(staff?.timetableSlots ?? [])].map((row) => row.classArmId));
 }
@@ -46,7 +49,7 @@ export async function armAccess(auth: Auth, armId: string): Promise<Response | n
   const allowed = await auth.tenant.run(async (tx) => {
     const arm = await tx.classArm.findFirst({ where: { tenantId, id: armId }, select: { classGroup: { select: { campusId: true } } } });
     if (!arm || !campusAllows(own, arm.classGroup.campusId)) return false;
-    return role === "TEACHING_STAFF" ? (await assignedArmIds(tx, tenantId, auth.userId)).has(armId) : true;
+    return role === "TEACHING_STAFF" ? (await assignedArmIds(tx, actorIn(auth.tenant, auth.userId))).has(armId) : true;
   });
   return allowed ? null : notFound();
 }
@@ -59,7 +62,7 @@ export async function studentAccess(auth: Auth, studentId: string): Promise<Resp
     const student = await tx.studentRecord.findFirst({ where: { tenantId, id: studentId }, select: { campusId: true } });
     if (!student || !campusAllows(own, student.campusId)) return false;
     if (role !== "TEACHING_STAFF") return true;
-    const arms = await assignedArmIds(tx, tenantId, auth.userId);
+    const arms = await assignedArmIds(tx, actorIn(auth.tenant, auth.userId));
     if (arms.size === 0) return false;
     const enrolment = await tx.studentEnrollment.findFirst({
       where: { tenantId, studentId, classArmId: { in: [...arms] }, ...currentPlaces(await openSessions(tx, tenantId)) },
@@ -78,7 +81,7 @@ export async function listRollCallArms(auth: Auth): Promise<RollCallArm[]> {
   const { role, tenantId, campusId: own } = auth.tenant;
   return auth.tenant.run(async (tx) => {
     const restrictCampus = role !== "ADMIN" && own !== null;
-    const assigned = role === "TEACHING_STAFF" ? await assignedArmIds(tx, tenantId, auth.userId) : null;
+    const assigned = role === "TEACHING_STAFF" ? await assignedArmIds(tx, actorIn(auth.tenant, auth.userId)) : null;
     if (assigned && assigned.size === 0) return [];
     return tx.classArm.findMany({
       where: {

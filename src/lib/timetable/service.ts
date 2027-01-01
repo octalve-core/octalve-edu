@@ -1,5 +1,6 @@
 import { Role, type Prisma } from "@prisma/client";
 import { currentPlaces, openSessions } from "@/lib/academics/current-session";
+import { classesOfRole } from "@/lib/tenant/acting";
 import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
 import { trustedTenantId } from "@/lib/tenant/verified-tenant";
 import {
@@ -106,11 +107,13 @@ export interface TimetableReader {
   userId: string;
   role: Role;
   campusId: string | null;
+  /// The campus of the post the request acts at (lib/tenant/acting.ts), or null for the main role.
+  postCampusId: string | null;
 }
 
 /**
  * The lessons a reader sees (task 0068's campus rule, applied to reading). A school administrator: all of them. Other staff: those of their own campus's class arms and of
- * the whole school's, and their own lessons wherever they are; staff with no campus see every class, except a campus administrator, who then sees the whole school's only.
+ * the whole school's, and their own lessons in the classes that answer in the role they act in (ADR 0019: for somebody with no post, wherever they are); staff with no campus see every class, except a campus administrator, who then sees the whole school's only.
  * A pupil and a guardian: the lessons of the class arms they, or their children, are in now.
  */
 async function timetableReach(tx: Tx, tenantId: string, reader: TimetableReader): Promise<Prisma.TimetableSlotWhereInput> {
@@ -128,7 +131,10 @@ async function timetableReach(tx: Tx, tenantId: string, reader: TimetableReader)
   }
   if (reader.campusId === null && reader.role !== Role.CAMPUS_ADMIN) return {};
   const ofCampus = reader.campusId === null ? [{ campusId: null }] : [{ campusId: null }, { campusId: reader.campusId }];
-  return { OR: [{ classArm: { classGroup: { OR: ofCampus } } }, { staffRecord: { userId: reader.userId } }] };
+  const own = await classesOfRole(tx, { tenantId, userId: reader.userId, postCampusId: reader.postCampusId });
+  return {
+    OR: [{ classArm: { classGroup: { OR: ofCampus } } }, { staffRecord: { userId: reader.userId }, classArm: { classGroup: own } }],
+  };
 }
 
 /**

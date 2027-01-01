@@ -32,7 +32,7 @@ export default async function LearnPage({ params }: { params: Promise<{ code: st
         description="Practice sets, questionnaires and paper work set for you, and questions to practise on your own."
       />
       {suspended && <StandingNotice until={record.standingUntil ? dayOf(record.standingUntil) : null} />}
-      <LearnSections schoolCode={tenant.tenantCode} />
+      <LearnSections schoolCode={tenant.address} />
     </div>
   );
 }
