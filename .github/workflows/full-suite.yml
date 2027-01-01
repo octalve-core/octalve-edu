@@ -1,0 +1,78 @@
+name: Whole test suite
+
+# Every Playwright project (unit, integration, API, browser on a desktop and a phone screen, https), in parts that each have their own database and Redis.
+# Started by hand, on any branch: Actions, "Whole test suite", "Run workflow"; or `gh workflow run full-suite.yml --ref <branch>`.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: full-suite-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      # one part's failure says nothing about the others
+      fail-fast: false
+      matrix:
+        # The browser tests are most of the time, so they get most of the parts. A part is a set of whole files: tests that depend on the order within a file keep it.
+        include:
+          - { name: "Unit, integration, https", args: "--project=unit --project=integration --project=https" }
+          - { name: "API 1 of 3", args: "--project=api --shard=1/3" }
+          - { name: "API 2 of 3", args: "--project=api --shard=2/3" }
+          - { name: "API 3 of 3", args: "--project=api --shard=3/3" }
+          - { name: "API by post", args: "--project=api-by-post" }
+          - { name: "Desktop 1 of 4", args: "--project=e2e-desktop --shard=1/4" }
+          - { name: "Desktop 2 of 4", args: "--project=e2e-desktop --shard=2/4" }
+          - { name: "Desktop 3 of 4", args: "--project=e2e-desktop --shard=3/4" }
+          - { name: "Desktop 4 of 4", args: "--project=e2e-desktop --shard=4/4" }
+          - { name: "Phone 1 of 4", args: "--project=e2e-mobile --shard=1/4" }
+          - { name: "Phone 2 of 4", args: "--project=e2e-mobile --shard=2/4" }
+          - { name: "Phone 3 of 4", args: "--project=e2e-mobile --shard=3/4" }
+          - { name: "Phone 4 of 4", args: "--project=e2e-mobile --shard=4/4" }
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/octalve_ci_test
+      TEST_REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      # The PDF tests read what was printed with these; without them they are skipped.
+      - if: contains(matrix.args, '--project=unit')
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils ghostscript
+      - run: pnpm build
+      - run: pnpm exec playwright test ${{ matrix.args }} --reporter=line,github --timeout=60000

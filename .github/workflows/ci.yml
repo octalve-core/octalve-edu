@@ -1,0 +1,92 @@
+name: CI
+
+# Quality, the production build and the tests that need no browser, on every pull request to the three long-lived branches and on every merge into them.
+# The whole suite (API and browser too) is `full-suite.yml`, started by hand.
+on:
+  push:
+    branches: [dev, master, prod]
+  pull_request:
+    branches: [dev, master, prod]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    name: Typecheck, lint, format
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma:generate
+      # The route types the pages use are written by a build, `next dev` or this; a clean checkout has none.
+      - run: pnpm exec next typegen
+      - run: pnpm typecheck
+      - run: pnpm lint
+      # Only the files the pull request changes: a few older files are not Prettier-clean, and a file is left as clean as it was found.
+      - name: Prettier on the changed files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only --diff-filter=d "origin/$BASE...HEAD" | grep -E '\.(ts|tsx|js|mjs|json|css|ya?ml)$' || true)
+          if [ -z "$files" ]; then echo "No Prettier-checked files changed."; exit 0; fi
+          echo "$files" | xargs -d '\n' pnpm exec prettier --check
+
+  tests:
+    name: Build, unit and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # A throwaway database on the service container: the setup project makes it and the `app_user` role, and applies every migration.
+      TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/octalve_ci_test
+      TEST_REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The PDF tests read what was printed with these; without them they are skipped.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils ghostscript
+      # Every project starts the same servers, and they need a production build. The integration tests also compare the Prisma schema with what the migrations build.
+      - run: pnpm build
+      - run: pnpm exec playwright test --project=setup --project=unit --project=integration --reporter=line

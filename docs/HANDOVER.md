@@ -232,6 +232,12 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.59 Checks on GitHub (task 0100) - on `claude/octalve-github-checks`, rehearsed, not merged
+
+`.github/workflows/ci.yml` runs types, lint, formatting of the changed files, the production build and the unit and integration tests on every pull request into `dev`, `master` and `prod`. `full-suite.yml` runs every project, and is started by hand; a new Playwright project must be named in its matrix. Neither reads a secret. A failed check does not stop a merge until a branch protection rule says so.
+
+**Test state:** the steps of `ci.yml` rehearsed on a computer, in a fresh clone of `dev` with no `.env`, against new Postgres 16 and Redis 7 containers and with only the workflow's variables: install, types, lint (no errors), Prettier on the changed files, production build, and the setup, unit and integration tests, 2219 passed. Not run: either workflow on GitHub, and `full-suite.yml` at all.
+
 ### 6.58 A role at each of several campuses, step 4: the lists of people (task 0104) - on `claude/octalve-campus-lists`, tested, not merged
 
 `src/lib/members/places.ts` is the one place that says where somebody works: a list of people by campus asks it. For a staff record another campus keeps, a campus administrator gives and takes the classes of their own campus and changes nothing else. Ending a role takes that campus's subjects, question-bank reviews and approval classes off the person; lessons stay on the timetable and their number is said.

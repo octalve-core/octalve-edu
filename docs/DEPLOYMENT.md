@@ -27,7 +27,7 @@ Two rules sit over every step:
 | **Production Branch in Vercel** | **`master` today; decided: `prod`** (2.1). Until it is changed, every merge into `master` deploys to Vercel's *Production* environment, at the real address. | `vercel api /v9/projects/octalve-edu --scope portfolio-frontend-react-team-2` and read `link.productionBranch` |
 | Previews | Every push to `dev` and every pull request gets its own preview address and the **Preview** environment variables. | the pull request's Vercel check |
 | Where `master` and `prod` stand | `prod` was last moved on 2026-11-12 (the merge of pull request 100) and has everything `master` has; `master` is at pull request 99 (2026-11-10). On 2026-11-13 `dev` was **65 commits ahead of `master`**. Tags `v1.0.0` and `v1.0.1` exist. | `git rev-list --count origin/master..origin/dev` |
-| Automated checks | There is **no GitHub Actions workflow**. The tests are run by hand (section 4, step 1); the only automatic check on a pull request is Vercel's build. | `.github/` does not exist |
+| Automated checks | Every pull request into `dev`, `master` and `prod`, and every merge into them, runs types, lint, formatting of the changed files, the production build, and the unit and integration tests (`ci.yml`). The whole suite is `full-suite.yml`, which you start by hand (section 4, step 1). Vercel builds each pull request as before. A failed check does not stop a merge: that takes a branch protection rule, which only you can set. | `.github/workflows/` |
 | Branch protection | **None** on `master` or `prod` (checked 2026-11-13). Your approval is a rule between you and the helper, not something GitHub enforces. | `gh api repos/octalve-core/octalve-edu/branches/master/protection` answers "Branch not protected" |
 | Database | PostgreSQL through Prisma. The hosted one named in `docs/HANDOVER.md` section 3 is `db.prisma.io` with the **old** migration history applied (31 migrations on 2026-10-29; the history is now one baseline). **Its content, its roles and its state were not looked at for this guide.** You said on 2026-11-12 that there is no production data yet. | section 3.2 |
 | Environment variables on Vercel | Seen on 2026-11-12, Production: `REDIS_URL`, `POSTGRES_URL`, `DATABASE_URL`, `PRISMA_DATABASE_URL` (Preview and Production) and `CRON_SECRET` (Production only). Everything else in section 3.3 is **not set**, including `DIRECT_URL`. | `vercel env ls --environment production --scope portfolio-frontend-react-team-2` (names only) |
@@ -159,7 +159,7 @@ pnpm typecheck && pnpm lint && pnpm format:check
 env -u TEST_DATABASE_URL -u DATABASE_URL pnpm build
 ```
 
-then the tests (`pnpm test` runs a build and every suite: unit, integration, API, browser, HTTPS; it takes hours, only against a throwaway `_test` database, and `pnpm test:lanes` runs several at once, see `README.md`). Read the failures before explaining them. The release pull request must say what was run and what was not.
+then the tests (`pnpm test` runs a build and every suite: unit, integration, API, browser, HTTPS; it takes hours, only against a throwaway `_test` database, and `pnpm test:lanes` runs several at once, see `README.md`). The same suite runs on GitHub in thirteen parts at once: `gh workflow run full-suite.yml --ref dev`, or Actions, "Whole test suite", "Run workflow". Read the failures before explaining them. The release pull request must say what was run and what was not.
 
 **Step 2. Read what this release carries.**
 
