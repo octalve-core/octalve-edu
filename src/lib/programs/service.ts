@@ -1,8 +1,9 @@
 import { Prisma, ProgramKind, ProgramStaffStatus, ProgramStatus } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { PLACES, holds, placesOf } from "@/lib/members/places";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import { namesOf } from "@/lib/standing/common";
-import { canManage, levelsOf, viewerOf, type ProgramViewer } from "./access";
+import { canManage, fittingPlace, levelsOf, viewerOf, type ProgramViewer } from "./access";
 import { NOT_FOUND, change, done, refuse, writeAudit, type Result } from "./common";
 import { parseBands, type Band } from "./assessment-rules";
 import { assessmentsStateOf } from "./assessment-service";
@@ -165,7 +166,7 @@ export async function getProgram(auth: TenantAuthContext, programId: string): Pr
         staff: {
           where: { status: ProgramStaffStatus.ACTIVE },
           include: {
-            membership: { include: { user: { select: { name: true, email: true } }, campus: { select: { name: true } } } },
+            membership: { select: { ...PLACES, user: { select: { name: true, email: true } } } },
             groups: { select: { groupId: true } },
           },
           orderBy: { createdAt: "asc" },
@@ -192,6 +193,10 @@ export async function getProgram(auth: TenantAuthContext, programId: string): Pr
     const guardianView = await guardianViewStateOf(tx, tenantId, programId, program.progressGuardianView);
     const access = await accessOf(tx, tenantId, auth.userId, programId, viewer);
     const liveGroupIds = program.groups.filter((group) => group.archivedAt === null).map((group) => group.id);
+    // The campus through which somebody serves the program; for one whom none of their roles carries any more, that of the main role.
+    const runsIn = program.campuses.map((link) => link.campusId);
+    const throughOf = (member: (typeof program.staff)[number]["membership"]) =>
+      (fittingPlace(runsIn, member) ?? placesOf(member)[0]).campusName;
 
     let audit: ProgramDetail["audit"] = null;
     if (manage) {
@@ -255,14 +260,14 @@ export async function getProgram(auth: TenantAuthContext, programId: string): Pr
           userId: place.userId,
           name: place.membership.user.name ?? place.membership.user.email ?? "Unnamed",
           email: manage ? place.membership.user.email : null,
-          campusName: place.membership.campus?.name ?? null,
+          campusName: throughOf(place.membership),
         })),
       staff: program.staff.map((place) => ({
         id: place.id,
         userId: place.userId,
         name: place.membership.user.name ?? place.membership.user.email ?? "Unnamed",
         email: manage ? place.membership.user.email : null,
-        campusName: place.membership.campus?.name ?? null,
+        campusName: throughOf(place.membership),
         role: place.role,
         groupIds: place.groups.map((row) => row.groupId),
       })),
@@ -527,10 +532,16 @@ export async function unlinkCampus(auth: TenantAuthContext, programId: string, c
     // A campus cannot leave while any person IS or WAS in the program through it (the person keeps their history with the campus).
     const people = await tx.programParticipant.count({ where: { tenantId, programId: program.id, campusId } });
     if (people > 0) return refuse(409, "CAMPUS_HAS_PEOPLE", "People are in this program through that campus. They would lose their place.");
-    const serving = await tx.programStaff.count({
-      where: { tenantId, programId: program.id, status: ProgramStaffStatus.ACTIVE, membership: { campusId } },
+    // Whoever serves through this campus and could not serve through one of the others: by any of their roles (ADR 0019).
+    const remaining = (await tx.programCampus.findMany({ where: { tenantId, programId: program.id }, select: { campusId: true } }))
+      .map((row) => row.campusId)
+      .filter((id) => id !== campusId);
+    const active = await tx.programStaff.findMany({
+      where: { tenantId, programId: program.id, status: ProgramStaffStatus.ACTIVE, membership: { is: holds({ campusId }) } },
+      select: { membership: { select: PLACES } },
     });
-    if (serving > 0) return refuse(409, "CAMPUS_IN_USE", "End the program admins who serve through this campus first.");
+    if (active.some((place) => fittingPlace(remaining, place.membership) === null))
+      return refuse(409, "CAMPUS_IN_USE", "End the program admins who serve through this campus first.");
     await tx.programCampus.delete({ where: { programId_campusId: { programId: program.id, campusId } } });
     await writeAudit(tx, tenantId, {
       programId: program.id,

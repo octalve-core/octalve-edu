@@ -1,6 +1,7 @@
 import { Prisma, ParticipantKind, ProgramPlaceStatus, StandingState, StandingSubject, type Gender } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import type { Tx } from "@/lib/tenant/for-tenant";
+import { PLACES, placesOf, staffRecordAt } from "@/lib/members/places";
 import { guardiansVisibleTo } from "@/lib/people/guardians";
 import { maySuspendSwitch } from "@/lib/standing/settings";
 import { asDate, namesOf, today, writeEvent, type HistoryEntry } from "@/lib/standing/common";
@@ -402,6 +403,19 @@ async function reachableCampuses(tx: Tx, tenantId: string, programId: string, vi
 const guardianReach = (tenant: TenantAuthContext["tenant"]): Prisma.GuardianRecordWhereInput =>
   tenant.campusId === null ? {} : guardiansVisibleTo(tenant);
 
+/// The campus a member of staff is in a program through: the one that keeps their record, and else one where they hold a role (ADR 0019), of those the program runs in and the caller handles
+/// people of. When none is, the one that keeps the record: the answer is then `campusAllowed`'s.
+function staffThrough(
+  linked: readonly string[],
+  viewer: ProgramViewer,
+  record: { campusId: string | null; membership: Parameters<typeof placesOf>[0] | null },
+): string | null {
+  const roles = record.membership && record.membership.deactivatedAt === null ? placesOf(record.membership) : [];
+  const own = [record.campusId, ...roles.map((place) => place.campusId)];
+  const through = own.find((campusId) => placeFits(linked, campusId) && mayManagePerson(viewer, campusId));
+  return through === undefined ? record.campusId : through;
+}
+
 /// Pupils, members of staff or guardians the viewer may add: live records whose campus the viewer may manage (a school-level record only for the administrator and a program admin;
 /// guardians by `guardianReach`), found by name or admission number (a guardian by name or phone), with the note that says why one cannot be added. At most 25 at a time.
 export async function candidates(
@@ -458,21 +472,29 @@ export async function candidates(
       );
     }
     if (query.kind === "STAFF") {
+      const worksThere = staffRecordAt({ in: campuses.map((campus) => campus.id) }, { active: true }).OR;
       const staff = await tx.staffRecord.findMany({
-        where: { tenantId, archivedAt: null, AND: [{ OR: campusWhere }, { OR: [{ firstName: like }, { lastName: like }] }] },
+        where: {
+          tenantId,
+          archivedAt: null,
+          AND: [{ OR: [...campusWhere, ...worksThere] }, { OR: [{ firstName: like }, { lastName: like }] }],
+        },
         orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
         take: 25,
-        select: { id: true, firstName: true, lastName: true, designation: true, campusId: true },
+        select: { id: true, firstName: true, lastName: true, designation: true, campusId: true, membership: { select: PLACES } },
       });
       return done(
-        staff.map((s) => ({
-          id: s.id,
-          name: `${s.firstName} ${s.lastName}`,
-          detail: s.designation ?? "Staff",
-          campusId: s.campusId,
-          campusName: s.campusId ? (names.get(s.campusId) ?? "") : "",
-          note: noteFor(s.id),
-        })),
+        staff.map((s) => {
+          const through = staffThrough(linked, viewer, s);
+          return {
+            id: s.id,
+            name: `${s.firstName} ${s.lastName}`,
+            detail: s.designation ?? "Staff",
+            campusId: through,
+            campusName: through ? (names.get(through) ?? "") : "",
+            note: noteFor(s.id),
+          };
+        }),
       );
     }
     // A guardian has no campus of their own: they are added through the school (or, for a campus administrator, through their campus).
@@ -594,7 +616,7 @@ const alreadyIn = (status: ProgramPlaceStatus) =>
     status === "ACTIVE" ? "They are already in this program." : "They have left this program. Re-enrol them instead.",
   );
 
-/// Adds one person: a pupil, a member of staff or a guardian by LINKING their record (the campus is the record's), or a person typed in (adult, child) through a campus the program runs in.
+/// Adds one person: a pupil, a member of staff or a guardian by LINKING their record (the campus is the record's; for staff see `staffThrough`), or a person typed in (adult, child) through a campus the program runs in.
 /// One place per person: a person already in the program is refused, and one who has left is told to be re-enrolled. A namesake of a typed-in person is refused unless the administrator
 /// confirms, and the confirmation is audited.
 export async function addPerson(auth: TenantAuthContext, programId: string, input: AddInput): Promise<Result<{ id: string }>> {
@@ -627,17 +649,21 @@ export async function addPerson(auth: TenantAuthContext, programId: string, inpu
     } else if (input.kind === "STAFF") {
       const record = await tx.staffRecord.findFirst({
         where: { tenantId, id: input.staffRecordId },
-        select: { id: true, campusId: true, firstName: true, lastName: true, archivedAt: true },
+        select: { id: true, campusId: true, firstName: true, lastName: true, archivedAt: true, membership: { select: PLACES } },
       });
       if (!record || record.archivedAt) return refuse(404, "NOT_FOUND", "That member of staff was not found.");
-      const allowed = await campusAllowed(tx, tenantId, program.id, record.campusId, viewer);
+      const linked = (await tx.programCampus.findMany({ where: { tenantId, programId: program.id }, select: { campusId: true } })).map(
+        (row) => row.campusId,
+      );
+      const through = staffThrough(linked, viewer, record);
+      const allowed = await campusAllowed(tx, tenantId, program.id, through, viewer);
       if (!allowed.ok) return allowed;
       const existing = await tx.programParticipant.findFirst({
         where: { programId: program.id, staffRecordId: record.id },
         select: { status: true },
       });
       if (existing) return alreadyIn(existing.status);
-      data = { ...base, kind: ParticipantKind.STAFF, staffRecordId: record.id, campusId: record.campusId };
+      data = { ...base, kind: ParticipantKind.STAFF, staffRecordId: record.id, campusId: through };
       label = `${record.firstName} ${record.lastName}`;
     } else if (input.kind === "GUARDIAN") {
       // A guardian outside the caller's reach gets the answer an unknown id gets.

@@ -39,13 +39,17 @@ const scope = (kind: ScopeView["kind"], extra: Partial<ScopeView> = {}): ScopeVi
 });
 
 test.describe("fitsCampus", () => {
-  test("a person with no campus fits everything; an item with no campus fits everybody; otherwise the campuses must be the same", () => {
-    const table: [string | null, string | null, boolean][] = [
-      [null, null, true],
-      [null, "north", true],
-      ["north", null, true],
-      ["north", "north", true],
-      ["north", "south", false],
+  test("a role of no campus fits everything; an item with no campus fits everybody; otherwise it must be the campus of one of the person's roles", () => {
+    const table: [(string | null)[], string | null, boolean][] = [
+      [[null], null, true],
+      [[null], "north", true],
+      [["north"], null, true],
+      [["north"], "north", true],
+      [["north"], "south", false],
+      [["north", "south"], "south", true],
+      [["north", "south"], "east", false],
+      [["north", null], "east", true],
+      [[], "north", false],
     ];
     for (const [person, item, expected] of table) expect(fitsCampus(person, item), `${person} / ${item}`).toBe(expected);
   });

@@ -25,7 +25,11 @@ export function useEnrolmentChoices(schoolCode: string, campusId?: string | null
   const sessionList = (sessions.reply?.data?.sessions as SessionView[] | undefined) ?? [];
   const groupList = (groups.reply?.data?.classGroups as ClassGroupView[] | undefined) ?? [];
   const arms = groupList.flatMap((group) =>
-    group.arms.map((arm) => ({ value: arm.id, label: `${group.name} ${arm.name}${group.campusName ? ` · ${group.campusName}` : ""}` })),
+    group.arms.map((arm) => ({
+      value: arm.id,
+      label: `${group.name} ${arm.name}${group.campusName ? ` · ${group.campusName}` : ""}`,
+      campusId: group.campusId,
+    })),
   );
   const open = sessionList.filter(
     (session) =>

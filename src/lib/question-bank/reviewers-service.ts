@@ -1,5 +1,6 @@
 import { Prisma, Role } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { holds } from "@/lib/members/places";
 import { writeBankAudit } from "@/lib/question-bank/audit";
 import { normalizeLabel } from "@/lib/question-bank/labels";
 import { hasForbiddenCharacters } from "@/lib/question-bank/validation";
@@ -119,15 +120,15 @@ export async function addReviewer(tenant: TenantCtx, input: AddReviewerInput): P
         const campus = await tx.campus.findFirst({ where: { id: input.campusId, tenantId }, select: { id: true } });
         if (!campus) return NOT_FOUND; // another school's campus is, to this one, a campus that does not exist
       }
-      // An active member of THIS school with a staff role; a pupil's or a parent's membership, or a deactivated one, does not count. For a campus, the membership is of that
-      // campus or of the whole school (no campus); for every campus, any staff membership of the school.
+      // An active member of THIS school with a staff role; a pupil's or a parent's membership, or a deactivated one, does not count. For a campus, one of their roles is at that
+      // campus (ADR 0019) or the main one is for the whole school (no campus); for every campus, any staff membership of the school.
+      const role = { in: [...STAFF] };
       const staff = await tx.tenantMembership.findFirst({
         where: {
           tenantId,
           userId: input.userId,
           deactivatedAt: null,
-          role: { in: [...STAFF] },
-          ...(input.campusId ? { OR: [{ campusId: input.campusId }, { campusId: null }] } : {}),
+          ...(input.campusId ? { OR: [...holds({ campusId: input.campusId, role }).OR, { campusId: null, role }] } : { role }),
         },
         select: { id: true },
       });

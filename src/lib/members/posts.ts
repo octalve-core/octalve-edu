@@ -1,6 +1,9 @@
 import { Permission, type Role } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { auditPeople } from "@/lib/people/results";
+import { fitsCampus } from "@/lib/results/approver-view";
 import type { Tx } from "@/lib/tenant/for-tenant";
+import { PLACES, mayTeachAt, placesOf } from "./places";
 import { ADMIN_LEVEL_ROLES, STAFF_ROLES, normalisePermissions } from "./rules";
 
 // A role at a further campus (ADR 0019): giving, changing and ending it. The word "post" stays in the code; a screen says "role at South".
@@ -32,8 +35,11 @@ export type PostFailure =
   | "PERMISSIONS_NOT_APPLICABLE";
 /// `index`: which of the changes asked for is refused.
 /// `approvesNothingAt`: the campuses where a role holds the permission to approve results while nothing the person approves (ADR 0018) is there: an administrator still has to choose what.
+/// `lessonsLeft`: the campuses the person no longer works at where lessons on the timetable still name them.
 export type PostsResult =
-  { ok: true; posts: PublicPost[]; changed: number; approvesNothingAt: string[] } | { ok: false; reason: PostFailure; index?: number };
+  | { ok: true; posts: PublicPost[]; changed: number; approvesNothingAt: string[]; lessonsLeft: LessonsLeft[] }
+  | { ok: false; reason: PostFailure; index?: number };
+export type LessonsLeft = { campusId: string; lessons: number };
 
 const POST_SELECT = { id: true, campusId: true, role: true, permissions: true, campus: { select: { name: true } } } as const;
 
@@ -122,6 +128,54 @@ export async function endAllPosts(tx: Tx, who: Who, endedWith: string): Promise<
   return posts.length;
 }
 
+/// What a person was given to do at a campus they no longer work at goes with the role: the subjects they teach there, their question-bank reviews and the sections and classes they approve results for.
+/// Given again if a role is given again, by whoever gives it. Lessons stay on the timetable, because a lesson needs a teacher: their number is answered, so that somebody gives them to another.
+/// Nothing is taken that another of their roles, or the campus that keeps their record, still allows.
+async function takeBack(tx: Tx, who: Who, campusId: string): Promise<number> {
+  const { tenantId, userId, actorUserId } = who;
+  const member = await tx.tenantMembership.findUnique({ where: { userId_tenantId: { userId, tenantId } }, select: PLACES });
+  if (!member) return 0;
+  const places = placesOf(member);
+  const atCampus = { classGroup: { campusId } };
+
+  const record = await tx.staffRecord.findFirst({ where: { tenantId, userId }, select: { id: true, campusId: true } });
+  let lessons = 0;
+  if (record && !mayTeachAt({ campusId: record.campusId, membership: member }, campusId)) {
+    const taken = await tx.staffSubjectAssignment.findMany({
+      where: { tenantId, staffRecordId: record.id, classArm: atCampus },
+      select: { id: true, subjectId: true, classArmId: true },
+    });
+    await tx.staffSubjectAssignment.deleteMany({ where: { tenantId, id: { in: taken.map((row) => row.id) } } });
+    for (const { id, subjectId, classArmId } of taken)
+      await auditPeople(tx, tenantId, actorUserId, "StaffSubjectAssignment", "STAFF_UNASSIGNED", id, {
+        staffRecordId: record.id,
+        subjectId,
+        classArmId,
+      });
+    lessons = await tx.timetableSlot.count({ where: { tenantId, staffRecordId: record.id, classArm: atCampus } });
+  }
+
+  // A role for the whole school still reaches the campus; a reviewer's row counts for whoever has one.
+  if (!places.some((place) => place.campusId === null)) {
+    const reviews = await tx.questionBankReviewer.deleteMany({ where: { tenantId, userId, campusId } });
+    if (reviews.count > 0) await log(tx, who, "MEMBER_POST_REVIEWS_REMOVED", { campusId, reviews: reviews.count });
+  }
+
+  const approvesAt = places.filter((place) => place.permissions.includes(Permission.CAN_APPROVE_RESULTS)).map((place) => place.campusId);
+  if (approvesAt.length > 0 && !fitsCampus(approvesAt, campusId)) {
+    const scopes = await tx.resultApprovalScope.deleteMany({
+      where: { tenantId, userId, OR: [{ section: { campusId } }, { classGroup: { campusId } }] },
+    });
+    if (scopes.count > 0) await log(tx, who, "RESULT_APPROVAL_SCOPE_CHANGED", { campusId, scopeCount: scopes.count });
+  }
+  return lessons;
+}
+
+const log = (tx: Tx, who: Who, action: string, beforeValue: object) =>
+  tx.auditLog.create({
+    data: { tenantId: who.tenantId, actorUserId: who.actorUserId, action, targetType: "User", targetId: who.userId, beforeValue },
+  });
+
 /**
  * Gives, changes and ends the roles a person has at further campuses: all of the changes or none. A school administrator's (the route says so). A campus that is not named stays as it is.
  * `proven`: whether the person asking has just confirmed who they are; making somebody a campus administrator needs it.
@@ -167,10 +221,10 @@ export async function setPosts(
       const after: Held = { campusId, role, permissions: canHold ? normalisePermissions(permissions ?? before?.permissions ?? []) : [] };
       if (!before || !same(before, after)) wanted.push({ index, before, after });
     }
-    const answer = async (changed: number): Promise<PostsResult> => {
+    const answer = async (changed: number, lessonsLeft: LessonsLeft[] = []): Promise<PostsResult> => {
       const now = await postsOf(tx, tenantId, targetUserId);
       const approvesNothingAt = await campusesWithNothingToApprove(tx, tenantId, targetUserId, now);
-      return { ok: true, posts: now.map(publicPost), changed, approvesNothingAt };
+      return { ok: true, posts: now.map(publicPost), changed, approvesNothingAt, lessonsLeft };
     };
     if (wanted.length === 0) return answer(0); // nothing different: nothing written
 
@@ -197,8 +251,14 @@ export async function setPosts(
       const action = after === null ? "MEMBER_POST_ENDED" : before === null ? "MEMBER_POST_GIVEN" : "MEMBER_POST_CHANGED";
       await audit(tx, who, action, before, after);
     }
+    const lessonsLeft: LessonsLeft[] = [];
+    for (const { before, after } of wanted) {
+      if (after !== null || before === null) continue;
+      const lessons = await takeBack(tx, who, before.campusId);
+      if (lessons > 0) lessonsLeft.push({ campusId: before.campusId, lessons });
+    }
     await followApproval(tx, who, approvedBefore);
-    return answer(wanted.length);
+    return answer(wanted.length, lessonsLeft);
   });
 }
 
@@ -208,11 +268,11 @@ export async function endPost(
   actorUserId: string,
   targetUserId: string,
   campusId: string,
-): Promise<{ ok: true } | { ok: false; reason: PostFailure }> {
+): Promise<{ ok: true; lessons: number } | { ok: false; reason: PostFailure }> {
   if (targetUserId === actorUserId) return { ok: false, reason: "SELF" };
   const { tenantId } = tenant;
   const who: Who = { tenantId, actorUserId, userId: targetUserId };
-  return tenant.run(async (tx): Promise<{ ok: true } | { ok: false; reason: PostFailure }> => {
+  return tenant.run(async (tx): Promise<{ ok: true; lessons: number } | { ok: false; reason: PostFailure }> => {
     const isAdmin = tenant.role === "ADMIN";
     if (!isAdmin && (tenant.role !== "CAMPUS_ADMIN" || tenant.campusId !== campusId)) return { ok: false, reason: "NOT_FOUND" };
     await lockMember(tx, tenantId, targetUserId);
@@ -225,7 +285,8 @@ export async function endPost(
     const approvedBefore = await approvesSomewhere(tx, tenantId, targetUserId);
     await tx.staffPost.delete({ where: { id: post.id } });
     await audit(tx, who, "MEMBER_POST_ENDED", post, null);
+    const lessons = await takeBack(tx, who, campusId);
     await followApproval(tx, who, approvedBefore);
-    return { ok: true };
+    return { ok: true, lessons };
   });
 }

@@ -65,7 +65,8 @@ export const queryTimetableSchema = z.strictObject({
 
 export type QueryTimetableInput = z.infer<typeof queryTimetableSchema>;
 
-export type TimetableFailure = "NOT_FOUND" | "CLASH" | "INVALID_FOREIGN_KEY" | "BAD_REQUEST";
+/// TEACHER_ELSEWHERE: the teacher does not work at the campus of the class (ADR 0019).
+export type TimetableFailure = "NOT_FOUND" | "CLASH" | "INVALID_FOREIGN_KEY" | "TEACHER_ELSEWHERE" | "BAD_REQUEST";
 
 export function timetableFailure(reason: TimetableFailure, detail?: string, clashes?: TimetableClash[]): Response {
   switch (reason) {
@@ -80,6 +81,10 @@ export function timetableFailure(reason: TimetableFailure, detail?: string, clas
       );
     case "INVALID_FOREIGN_KEY":
       return fail(detail ?? "Invalid class arm, subject, or staff record reference.", 400, "INVALID_FOREIGN_KEY");
+    case "TEACHER_ELSEWHERE":
+      return fail(detail ?? "That teacher does not work at this class's campus.", 409, "TEACHER_ELSEWHERE", [
+        { path: "body.staffRecordId", message: "Choose somebody who works at this class's campus." },
+      ]);
     default:
       return fail(detail ?? "Timetable operation failed.", 400, "BAD_REQUEST");
   }

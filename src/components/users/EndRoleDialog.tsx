@@ -17,7 +17,8 @@ export function EndRoleDialog({
   member: Member | null;
   onClose: () => void;
   schoolCode: string;
-  onDone: (member: Member) => void;
+  /// `lessons`: how many lessons of that campus still name them.
+  onDone: (member: Member, lessons: number) => void;
 }) {
   return (
     <Dialog
@@ -39,7 +40,7 @@ function EndRoleBody({
   member: Member;
   onClose: () => void;
   schoolCode: string;
-  onDone: (member: Member) => void;
+  onDone: (member: Member, lessons: number) => void;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,7 +52,7 @@ function EndRoleBody({
     setError(null);
     const reply = await sendJson(`/api/v1/schools/${schoolCode}/members/${member.userId}/posts/${member.campusId}`, "DELETE");
     setPending(false);
-    if (reply.ok || reply.status === 404) return onDone(member); // a role that is gone already is what was asked for
+    if (reply.ok || reply.status === 404) return onDone(member, Number(reply.data?.lessons ?? 0)); // a role that is gone already is what was asked for
     if (reply.status === 401) setError(SESSION_ENDED);
     else if (reply.status === 429) setError(RATE_LIMITED);
     else if (reply.status === 0) setError(NETWORK_ERROR);
@@ -61,8 +62,8 @@ function EndRoleBody({
   return (
     <div className="space-y-4">
       <p className="text-sm leading-relaxed text-fg-2">
-        They lose access to {campus} on their next request and keep the rest of their work at the school. Nothing they did is deleted.
-        Classes and periods at {campus} stay in their name until you change them.
+        They lose access to {campus} on their next request and keep the rest of their work at the school. The subjects they teach at{" "}
+        {campus} are taken off them. Lessons stay on the timetable until you give them to somebody else. Nothing they did is deleted.
       </p>
       {error && <Alert variant="error">{error}</Alert>}
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

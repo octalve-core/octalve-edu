@@ -1,6 +1,7 @@
 import { fail } from "@/lib/api/envelope";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import { isAnnouncementVisible } from "@/lib/announcements/rules";
+import { staffRecordAt } from "@/lib/members/places";
 
 // Route-level answers to "may THIS member change THIS row?" for a CAMPUS_ADMIN (plan C3/C4, ADR 0016). `withAuth({ roles })` only says a role was
 // listed; for a campus administrator the row's campus decides. An ADMIN is school-wide, so every helper returns at once for them — no lookup, no
@@ -55,8 +56,27 @@ export const ownCampusOnly = (auth: Auth, campusId: string | null | undefined): 
 export const studentScope = (auth: Auth, id: string) =>
   lookup(auth, "student", async (tx) => (await tx.studentRecord.findFirst({ where: { id }, select: { campusId: true } }))?.campusId);
 
+/// A staff record is the campus's that keeps it. To the administrator of a campus where its person works too (ADR 0019) one that another campus keeps is in their list, so it is not "no such record":
+/// `worksHere` says what it is.
+async function judgeStaff(auth: Auth, id: string, worksHere: () => Response | null): Promise<Response | null> {
+  if (auth.tenant.role === "ADMIN") return null;
+  const own = auth.tenant.role === "CAMPUS_ADMIN" ? auth.tenant.campusId : null;
+  const found = await auth.tenant.run(async (tx) => {
+    const record = await tx.staffRecord.findFirst({ where: { id }, select: { campusId: true } });
+    const another = own !== null && record !== null && record.campusId !== null && record.campusId !== own;
+    return { campusId: record?.campusId, here: another && (await tx.staffRecord.count({ where: { id, ...staffRecordAt(own) } })) > 0 };
+  });
+  return found.here ? worksHere() : judgeCampus(auth, found.campusId, "staff record");
+}
+
+/// Changing the record or what hangs on it, except the classes.
 export const staffScope = (auth: Auth, id: string) =>
-  lookup(auth, "staff record", async (tx) => (await tx.staffRecord.findFirst({ where: { id }, select: { campusId: true } }))?.campusId);
+  judgeStaff(auth, id, () =>
+    fail("They also work elsewhere in the school, so only a school administrator can do that.", 403, "WORKS_ELSEWHERE"),
+  );
+
+/// Giving and taking classes: whoever works at the campus may teach its classes, and the service lets the caller name those and no others.
+export const staffClassScope = (auth: Auth, id: string) => judgeStaff(auth, id, () => null);
 
 /// A guardian has no campus of their own: they are the campus's when a live link names a student of THAT campus. One who is linked only to other
 /// campuses' students (or to no one) is "no such guardian" to a campus administrator.

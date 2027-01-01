@@ -543,7 +543,7 @@ function ApproverCard({
           <h3 className="text-sm font-bold break-words text-fg">{who}</h3>
           <p className="text-xs break-words text-fg-muted">
             {approver.name && approver.email ? `${approver.email} · ` : ""}
-            {roleLabel(approver.role)} · {approver.campusName ?? "All campuses"}
+            {approver.places.map((place) => `${roleLabel(place.role)} · ${place.campusName ?? "All campuses"}`).join("; ")}
           </p>
         </div>
         <Button

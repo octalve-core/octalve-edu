@@ -1,6 +1,8 @@
 import { Permission, Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/tenant/for-tenant";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
+import { PLACES, holds, placesOf } from "@/lib/members/places";
+import { fitsCampus } from "./approver-view";
 import { cleanSectionName, normaliseScopeSet, sameCampus, scopeKey, type ScopeEntry } from "./section-rules";
 
 // Sections and approver scopes: the administrator's side of ADR 0018. What a scope MEANS (which results a person sees and may approve) lives in approver-scope.ts; this file
@@ -48,6 +50,8 @@ export type ApproverView = {
   role: string;
   campusId: string | null;
   campusName: string | null;
+  /// Every role in which they may approve, the main one first (ADR 0019). The three fields above are the first of these.
+  places: { role: string; campusId: string | null; campusName: string | null }[];
   scopes: ScopeView[];
 };
 export type ScopeView = {
@@ -126,20 +130,18 @@ export async function listSections(tenant: TenantCtx) {
   });
 }
 
-/// Everyone who holds CAN_APPROVE_RESULTS and is an active member, with where they approve. A person with the permission and no scope is listed with an empty list: they
+/// The roles in which a person may approve results.
+const approvingPlaces = (member: Parameters<typeof placesOf>[0]) =>
+  placesOf(member).filter((place) => place.permissions.includes(Permission.CAN_APPROVE_RESULTS));
+
+/// Everyone who holds CAN_APPROVE_RESULTS in any of their roles and is an active member, with where they approve. A person with the permission and no scope is listed with an empty list: they
 /// approve nothing (fail closed), and the screen can say so.
 export async function listApprovers(tenant: TenantCtx): Promise<{ approvers: ApproverView[] }> {
   const { tenantId } = tenant;
   return tenant.run(async (tx) => {
     const members = await tx.tenantMembership.findMany({
-      where: { tenantId, deactivatedAt: null, permissions: { has: Permission.CAN_APPROVE_RESULTS } },
-      select: {
-        userId: true,
-        role: true,
-        campusId: true,
-        user: { select: { name: true, email: true } },
-        campus: { select: { name: true } },
-      },
+      where: { tenantId, deactivatedAt: null, ...holds({ permissions: { has: Permission.CAN_APPROVE_RESULTS } }) },
+      select: { userId: true, ...PLACES, user: { select: { name: true, email: true } } },
       orderBy: [{ user: { name: "asc" } }, { user: { email: "asc" } }, { id: "asc" }],
     });
     const rows = await tx.resultApprovalScope.findMany({
@@ -160,15 +162,17 @@ export async function listApprovers(tenant: TenantCtx): Promise<{ approvers: App
       byUser.set(row.userId, list);
     }
     return {
-      approvers: members.map((member) => ({
-        userId: member.userId,
-        name: member.user.name,
-        email: member.user.email,
-        role: member.role,
-        campusId: member.campusId,
-        campusName: member.campus?.name ?? null,
-        scopes: byUser.get(member.userId) ?? [],
-      })),
+      approvers: members.map((member) => {
+        const places = approvingPlaces(member).map(({ role, campusId, campusName }) => ({ role, campusId, campusName }));
+        return {
+          userId: member.userId,
+          name: member.user.name,
+          email: member.user.email,
+          ...places[0],
+          places,
+          scopes: byUser.get(member.userId) ?? [],
+        };
+      }),
     };
   });
 }
@@ -328,8 +332,8 @@ const scopeJson = (entries: readonly ScopeEntry[]): Prisma.InputJsonValue =>
   );
 
 /// Replaces where `targetUserId` approves results with exactly `entries`. The person must be an active member who holds CAN_APPROVE_RESULTS (the permission says WHETHER,
-/// the scope says WHERE). Every section and class group named must be this school's and live; a person tied to a campus can only be given sections and class groups of that
-/// campus (or of none): the campus rule applies on top of any scope, so one in another campus would look like it grants something and grant nothing. An empty set is allowed
+/// the scope says WHERE), in any of their roles. Every section and class group named must be this school's and live; a person can only be given sections and class groups of the campuses where they
+/// hold the permission (or of none): the campus rule applies on top of any scope, so one in another campus would look like it grants something and grant nothing. An empty set is allowed
 /// and means "approves nothing". A set that is the person's present set changes nothing and writes no audit row.
 export async function setApproverScopes(
   tenant: TenantCtx,
@@ -344,12 +348,13 @@ export async function setApproverScopes(
   return tenant.run(async (tx) => {
     const member = await tx.tenantMembership.findFirst({
       where: { tenantId, userId: targetUserId, deactivatedAt: null },
-      select: { campusId: true, permissions: true },
+      select: PLACES,
     });
     if (!member) return refuse("NOT_FOUND", "person");
-    if (!member.permissions.includes(Permission.CAN_APPROVE_RESULTS)) return refuse("NOT_AN_APPROVER");
+    const approvesAt = approvingPlaces(member).map((place) => place.campusId);
+    if (approvesAt.length === 0) return refuse("NOT_AN_APPROVER");
 
-    const fits = (campusId: string | null) => member.campusId === null || campusId === null || campusId === member.campusId;
+    const fits = (campusId: string | null) => fitsCampus(approvesAt, campusId);
     const sectionIds = wanted.flatMap((entry) => (entry.kind === "SECTION" ? [entry.sectionId] : []));
     const classGroupIds = wanted.flatMap((entry) => (entry.kind === "CLASS" ? [entry.classGroupId] : []));
     if (sectionIds.length > 0) {

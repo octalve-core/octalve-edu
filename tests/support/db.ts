@@ -141,6 +141,17 @@ export async function addMembership(
   await addPost(userId, tenantId, role, campusId, permissions);
   return main;
 }
+/// A membership that stays a membership in `api-by-post` too: somebody who works at that campus and nowhere else. For the people a rule is applied TO, where the rule is about how many campuses
+/// they work at; whoever asks is still given their role as a post.
+export async function addOnlyMembership(userId: string, tenantId: string, role: Role, campusId: string | null = null) {
+  return db.tenantMembership.create({ data: { userId, tenantId, role, campusId } });
+}
+
+/// Writes `permissions` straight to the role `userId` acts in at their campus: the post if they hold one, otherwise the membership.
+export async function givePermissions(userId: string, tenantId: string, permissions: Permission[]) {
+  const posted = await db.staffPost.updateMany({ where: { userId, tenantId }, data: { permissions } });
+  if (posted.count === 0) await db.tenantMembership.updateMany({ where: { userId, tenantId }, data: { permissions } });
+}
 const POST_ROLES: readonly Role[] = [Role.CAMPUS_ADMIN, Role.TEACHING_STAFF, Role.NON_TEACHING_STAFF];
 
 /// A role `userId` holds at a further campus of `tenantId` (ADR 0019). Their membership must already exist and hold a staff role.

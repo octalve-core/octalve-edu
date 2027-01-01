@@ -30,7 +30,8 @@ export const PATCH = withAuth(
     }
     const result = await setPosts(auth.tenant, auth.userId, userId, asked.posts, asked.stepUp !== undefined);
     if (!result.ok) return postFailure(result.reason, result.index);
-    return ok({ posts: result.posts, changed: result.changed, approvesNothingAt: result.approvesNothingAt });
+    const { posts, changed, approvesNothingAt, lessonsLeft } = result;
+    return ok({ posts, changed, approvesNothingAt, lessonsLeft });
   }),
   { tenant: true, roles: ["ADMIN"] },
 );

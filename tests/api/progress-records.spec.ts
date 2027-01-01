@@ -386,7 +386,7 @@ test.describe("what the family sees", () => {
     await db.guardianLink.create({
       data: { tenantId: a.id, studentId: mine.record.id, guardianId: guardian.id, relationship: "MOTHER", isPrimary: true },
     });
-    await made("teacher", mine.id, day(-1));
+    await made("teacher", mine.id, day(0)); // today: yesterday is not in this month on the 1st, and the month's count is asserted below
     const pupil = (await portal("pupilUser")).json.data;
     expect(pupil.actor).toBe("PUPIL");
     expect(pupil.children[0].programs[0].entries).toHaveLength(1);

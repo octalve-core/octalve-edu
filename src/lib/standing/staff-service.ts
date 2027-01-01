@@ -86,9 +86,18 @@ function nextFor(unit: Unit, action: StaffAction): StandingState | null {
   return standingAfter(action, "STAFF", current) as StandingState | null;
 }
 
-/// A campus administrator reaches the staff of their own campus only (a person with no campus is the school's: not theirs, and not even known to them).
-const outOfReach = (tenant: TenantCtx, unit: Unit): boolean =>
-  tenant.role !== "ADMIN" && (unit.campusId === null || unit.campusId !== tenant.campusId);
+/// A campus administrator reaches the staff of their own campus only (a person with no campus is the school's: not theirs, and not even known to them). Somebody who is at their campus by a further role
+/// only (ADR 0019) they see in their lists, so the answer is not "no such person": standing is the whole person's, and the school administrator's.
+async function outOfReach(tx: Tx, tenant: TenantCtx, unit: Unit): Promise<"NOT_FOUND" | "WORKS_ELSEWHERE" | null> {
+  if (tenant.role === "ADMIN" || (unit.campusId !== null && unit.campusId === tenant.campusId)) return null;
+  const userId = unit.membership?.userId ?? unit.record?.userId ?? null;
+  const here = userId !== null && (await postsOf(tx, tenant.tenantId, userId)).some((post) => post.campusId === tenant.campusId);
+  return here ? "WORKS_ELSEWHERE" : "NOT_FOUND";
+}
+const refuseReach = (reach: "NOT_FOUND" | "WORKS_ELSEWHERE") =>
+  reach === "NOT_FOUND"
+    ? refuse(404, "NOT_FOUND", "That member of staff was not found.")
+    : refuse(403, "WORKS_ELSEWHERE", "They also work elsewhere in the school, so only a school administrator can do that.");
 
 export async function changeStaffStanding(
   tenant: TenantCtx,
@@ -108,7 +117,9 @@ export async function changeStaffStanding(
 
   return tenant.run(async (tx): Promise<Result<{ standing: string }>> => {
     const first = await unitOf(tx, tenantId, target);
-    if (!first || outOfReach(tenant, first)) return refuse(404, "NOT_FOUND", "That member of staff was not found.");
+    if (!first) return refuseReach("NOT_FOUND");
+    const reach = await outOfReach(tx, tenant, first);
+    if (reach) return refuseReach(reach);
     const userId = first.membership?.userId ?? first.record?.userId ?? null;
 
     // One change to a person's standing at a time: their membership (or their record, for one with no sign-in) is locked for the rest of the transaction. An administrator is locked WITH the
@@ -194,7 +205,9 @@ export async function staffStandingHistory(
   const { tenantId } = tenant;
   return tenant.run(async (tx) => {
     const unit = await unitOf(tx, tenantId, target);
-    if (!unit || outOfReach(tenant, unit)) return refuse(404, "NOT_FOUND", "That member of staff was not found.");
+    if (!unit) return refuseReach("NOT_FOUND");
+    const reach = await outOfReach(tx, tenant, unit);
+    if (reach) return refuseReach(reach);
     const ids = [
       unit.membership ? { memberUserId: unit.membership.userId } : null,
       unit.record ? { staffRecordId: unit.record.id } : null,

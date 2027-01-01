@@ -34,8 +34,8 @@ export default async function StaffPage({ params }: { params: Promise<{ code: st
           campuses={campuses}
           canEdit={isAdministrator(tenant.role) && !tenant.support}
           standing={
-            (tenant.role === "ADMIN" || tenant.role === "CAMPUS_ADMIN") && !tenant.support
-              ? { canSuspend: true, canDecide: tenant.role === "ADMIN" }
+            (tenant.role === "ADMIN" || tenant.role === "CAMPUS_ADMIN") && !tenant.support && found.staff.can.change
+              ? { canSuspend: found.staff.can.manage, canDecide: tenant.role === "ADMIN" }
               : null
           }
           fallbackName={fullName(found.staff)}

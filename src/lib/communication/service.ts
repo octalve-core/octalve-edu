@@ -3,6 +3,7 @@ import { forTenant } from "../tenant/for-tenant";
 import { trustedTenantId } from "../tenant/verified-tenant";
 import { currentPlaces, openSessions } from "../academics/current-session";
 import { enqueueBulkNotificationDispatches, type EnqueueDispatchParams } from "../queue/dispatch-service";
+import { PLACES, campusesOfStaff, staffRecordAt } from "../members/places";
 import { readSchoolTimeZone } from "../school-settings/read";
 import { ensureSystemTemplates, interpolateSubject, interpolateTokens, isSentAutomatically, placeholdersOf } from "./templates";
 import { joinNames, messageDate } from "./tags";
@@ -374,8 +375,9 @@ export async function createBroadcast(
         where: {
           tenantId,
           archivedAt: null,
-          ...(input.campusId ? { campusId: input.campusId } : {}),
+          ...(input.campusId ? staffRecordAt(input.campusId, { active: true }) : {}),
         },
+        include: { membership: { select: PLACES } },
       });
 
       for (const s of staffRecords) {
@@ -391,7 +393,8 @@ export async function createBroadcast(
             address: address.trim(),
             userId: s.userId,
             name: `${s.firstName} ${s.lastName}`.trim(),
-            campusIds: s.campusId ? [s.campusId] : [],
+            // whose administrators read this message in their log: the campus it is sent to, or every campus the person works at
+            campusIds: input.campusId ? [input.campusId] : campusesOfStaff(s),
           });
         } else {
           missing.add(`staff:${s.id}`);

@@ -41,7 +41,9 @@ export const POST = withAuth(
       switch (result.reason) {
         case "ALREADY_MEMBER":
           return fail(
-            "That address already belongs to a member of this school. Link their account to this record instead.",
+            tenant.role === "ADMIN"
+              ? "That address already belongs to a member of this school. Link their account to this record instead."
+              : "That address already belongs to a member of this school. A school administrator can link their account to this record, or give them a role at your campus.",
             409,
             "ALREADY_MEMBER",
           );

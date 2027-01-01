@@ -12,7 +12,7 @@ import { FOCUS_RING } from "@/components/shell/nav";
 import { ListState, LiveNotice, Pager, StatusPill, useDialog, type Notice } from "@/components/academics/parts";
 import { useAfterChange, useApi } from "@/components/academics/useApi";
 import { StaffFormDialog } from "./StaffDialogs";
-import { CATEGORY_LABEL, fullName, type CampusOption, type PageMeta, type StaffView } from "./model";
+import { CATEGORY_LABEL, fullName, type CampusOption, type PageMeta, type StaffView, campusLabel } from "./model";
 
 const PAGE_SIZE = 20;
 const ROW = "md:grid md:grid-cols-[minmax(0,2fr)_8rem_minmax(0,1.2fr)_minmax(0,1.6fr)] md:items-center md:gap-4";
@@ -149,7 +149,7 @@ export function StaffPanel({ schoolCode, campuses, canEdit }: { schoolCode: stri
                   {person.email && <span className="block text-xs font-normal text-fg-muted">{person.email}</span>}
                 </p>
                 <p className="text-sm text-fg-2">{CATEGORY_LABEL[person.category]}</p>
-                <p className="text-sm text-fg-2">{person.campusName ?? "Whole school"}</p>
+                <p className="text-sm text-fg-2">{campusLabel(person)}</p>
                 <p>
                   <AccountPill account={person.account} />
                 </p>

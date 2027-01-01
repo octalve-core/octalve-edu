@@ -197,6 +197,8 @@ in the app.
 ## A role at each of several campuses (added 2026-12-31; tasks 0101 to 0104)
 - **The project `api-by-post`** runs the files listed in `support/by-post.ts` a second time, with every staff role that is bound to a campus held as a further role: `addMembership` gives it as a post and `api` sends the request to that campus's address. A rule that looks at the main role fails there. A file that asks nothing at a post fails too.
 
+- **The lists of people** (`api/campus-lists.spec.ts`, `unit/member-places.spec.ts`): somebody with a role at a further campus is found there, and the other campus's administrator is told only that there is one.
+
 ## The database's rights, and work for a whole school at once (added 2026-12-31; tasks 0105 and 0106)
 - **What the application's role may do** (`integration/runtime-privileges.spec.ts`): the tables that are only added to refuse a change and a removal, after the migrations and after `pnpm db:roles` alike. It names a table that is missing from the list in `app_grant_runtime_privileges()`.
 - **How many statements a piece of work takes** (`integration/whole-school-steps.spec.ts`, with `countSteps` of `support/steps.ts`): the same number for many people as for a few. A new action for a whole school gets a test there.

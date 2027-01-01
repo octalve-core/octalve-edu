@@ -13,10 +13,14 @@ export interface SlotEditModalProps {
   initialSlot?: TimetableSlotDto | null;
   initialDay?: number;
   existingSlots: TimetableSlotDto[];
-  classArms: { id: string; name: string }[];
+  classArms: TimetableArm[];
   subjects: { id: string; name: string; code?: string | null }[];
-  teachers: { id: string; name: string }[];
+  teachers: TimetableTeacher[];
 }
+
+export type TimetableArm = { id: string; name: string; campusId: string | null };
+/// `anywhere`: a record of the whole school; otherwise the campuses where the person works.
+export type TimetableTeacher = { id: string; name: string; anywhere: boolean; campusIds: string[] };
 
 export function SlotEditModal({
   schoolCode,
@@ -50,7 +54,16 @@ export function SlotEditModal({
   // yet) must not stay blank once they arrive: the select shows its first option, and that is what is sent.
   const armId = classArmId || (classArms[0]?.id ?? "");
   const subjectValue = subjectId || (subjects[0]?.id ?? "");
-  const teacherId = staffRecordId || (teachers[0]?.id ?? "");
+  // Only who works at the campus of the class is offered (and the lesson's own teacher, while the class is the lesson's own).
+  const armCampus = classArms.find((arm) => arm.id === armId)?.campusId ?? null;
+  const offeredTeachers = teachers.filter(
+    (teacher) =>
+      teacher.anywhere ||
+      armCampus === null ||
+      teacher.campusIds.includes(armCampus) ||
+      (teacher.id === initialSlot?.staffRecordId && armId === initialSlot?.classArmId),
+  );
+  const teacherId = offeredTeachers.some((teacher) => teacher.id === staffRecordId) ? staffRecordId : (offeredTeachers[0]?.id ?? "");
 
   // Real-time live clash preview
   const candidate = {
@@ -238,7 +251,7 @@ export function SlotEditModal({
               className="mt-1 w-full rounded-xl border border-line bg-field px-3 py-2 text-sm text-fg"
               required
             >
-              {teachers.map((t) => (
+              {offeredTeachers.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
                 </option>

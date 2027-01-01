@@ -5,10 +5,10 @@ import { sameCampus, type ScopeEntry } from "./section-rules";
 // offered, and the plain words for a set of scopes. Pure, so each is a table in a unit test; the server stays the judge (the same rules refuse the same things), and the screen
 // simply never offers what the server would refuse.
 
-/// Whether something on `itemCampusId` fits a person tied to `personCampusId` (null: tied to none). The server's own test when it saves a person's scopes: a person with no campus
-/// fits everything, and an item with no campus fits everybody.
-export const fitsCampus = (personCampusId: string | null, itemCampusId: string | null): boolean =>
-  personCampusId === null || itemCampusId === null || itemCampusId === personCampusId;
+/// Whether something on `itemCampusId` fits a person who approves at `personCampusIds`: the campus of every role in which they may approve (ADR 0019), null for a role of no campus. The server's own
+/// test when it saves a person's scopes: a role of no campus fits everything, and an item with no campus fits everybody.
+export const fitsCampus = (personCampusIds: readonly (string | null)[], itemCampusId: string | null): boolean =>
+  itemCampusId === null || personCampusIds.some((campusId) => campusId === null || campusId === itemCampusId);
 
 /// The live sections a class group can be put in: the ones on its own campus (a section with no campus takes only class groups with no campus), and not the one it is in.
 export const placementTargets = (group: ClassGroupView, sections: readonly SectionView[]): SectionView[] =>

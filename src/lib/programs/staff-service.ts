@@ -1,12 +1,13 @@
 import { ProgramStaffRole, ProgramStaffStatus } from "@prisma/client";
 import type { TenantAuthContext } from "@/lib/auth/with-auth";
 import type { Tx } from "@/lib/tenant/for-tenant";
-import { STAFF_ROLES, placeFits, viewerOf } from "./access";
+import { PLACES } from "@/lib/members/places";
+import { STAFF_ROLES, fittingPlace, viewerOf } from "./access";
 import { NOT_FOUND, change, done, refuse, writeAudit, type Result } from "./common";
 
 // Programs: the people who run a program (slice P1 names program admins only; slice P3 adds supervisors, teachers and recorders). Only the school's administrator names or ends a program
-// admin, so nobody can promote themselves; the person must hold an active staff membership whose campus is empty or one the program runs in, and the authority is read from that membership at
-// every request (access.ts).
+// admin, so nobody can promote themselves; the person must be active staff of the school with a role whose campus is empty or one the program runs in (their main role or one at a further campus,
+// ADR 0019), and the authority is read again at every request, in the role the request acts in (access.ts).
 
 export const GROUP_ROLES: readonly ProgramStaffRole[] = [ProgramStaffRole.TEACHER, ProgramStaffRole.RECORDER];
 const ROLE_TEXT: Record<ProgramStaffRole, string> = {
@@ -18,7 +19,7 @@ const ROLE_TEXT: Record<ProgramStaffRole, string> = {
 
 /// Names a person to a role in the program (slice P3 widened P1's "name a program admin"). Only the school's administrator names a program ADMIN, so nobody can promote themselves; the
 /// school's administrator and a program admin name a SUPERVISOR (reads and corrects everything), a TEACHER or a RECORDER (take attendance for the groups they are assigned to). The person must
-/// hold an active staff membership whose campus is empty or one the program runs in, and the authority is read from that membership at every request (access.ts).
+/// be active staff with a role whose campus is empty or one the program runs in, and the authority is read again at every request (access.ts).
 export async function nameProgramStaff(
   auth: TenantAuthContext,
   programId: string,
@@ -32,9 +33,9 @@ export async function nameProgramStaff(
     );
     const membership = await tx.tenantMembership.findFirst({
       where: { tenantId, userId, deactivatedAt: null, role: { in: [...STAFF_ROLES] } },
-      select: { campusId: true, user: { select: { name: true, email: true } } },
+      select: { ...PLACES, user: { select: { name: true, email: true } } },
     });
-    if (!membership || !placeFits(linked, membership.campusId))
+    if (!membership || !fittingPlace(linked, membership))
       return refuse(400, "VALIDATION", "That person is not a member of staff who can work in this program.", [
         { path: "body.userId", message: "That person is not a member of staff who can work in this program." },
       ]);
@@ -96,7 +97,7 @@ export async function endProgramStaff(auth: TenantAuthContext, programId: string
 
 export type AdminCandidate = { userId: string; name: string; email: string | null; role: string; campusName: string | null };
 
-/// The staff the school's administrator may name a program admin: active members with a staff role whose campus fits the program, not already running it. Names and e-mail addresses are
+/// The staff the school's administrator may name a program admin: active staff with a role that fits the program, shown with that role, not already running it. Names and e-mail addresses are
 /// the school's own staff list: the school's administrator only (the route says 403 to anyone else, 404 to a program they cannot see).
 export async function adminCandidates(auth: TenantAuthContext, programId: string): Promise<Result<{ candidates: AdminCandidate[] }>> {
   const { tenantId } = auth.tenant;
@@ -114,13 +115,7 @@ async function listCandidates(tx: Tx, tenantId: string, programId: string, role:
   const [rows, running] = await Promise.all([
     tx.tenantMembership.findMany({
       where: { tenantId, deactivatedAt: null, role: { in: [...STAFF_ROLES] } },
-      select: {
-        userId: true,
-        role: true,
-        campusId: true,
-        campus: { select: { name: true } },
-        user: { select: { name: true, email: true } },
-      },
+      select: { userId: true, ...PLACES, user: { select: { name: true, email: true } } },
       orderBy: { createdAt: "asc" },
       take: 500,
     }),
@@ -131,14 +126,20 @@ async function listCandidates(tx: Tx, tenantId: string, programId: string, role:
   ]);
   const already = new Set(running.map((row) => row.userId));
   return rows
-    .filter((row) => !already.has(row.userId) && placeFits(linked, row.campusId))
-    .map((row) => ({
-      userId: row.userId,
-      name: row.user.name ?? row.user.email ?? "Unnamed",
-      email: row.user.email,
-      role: row.role,
-      campusName: row.campus?.name ?? null,
-    }))
+    .flatMap((row) => {
+      const place = already.has(row.userId) ? null : fittingPlace(linked, row);
+      return place === null
+        ? []
+        : [
+            {
+              userId: row.userId,
+              name: row.user.name ?? row.user.email ?? "Unnamed",
+              email: row.user.email,
+              role: place.role,
+              campusName: place.campusName,
+            },
+          ];
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

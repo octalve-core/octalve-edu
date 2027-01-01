@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ok } from "@/lib/api/envelope";
 import { validate } from "@/lib/api/validate";
-import { staffScope } from "@/lib/auth/campus-scope";
+import { staffClassScope } from "@/lib/auth/campus-scope";
 import { withAuth, type TenantAuthContext } from "@/lib/auth/with-auth";
 import { CAMPUS_WRITE_ROLES, idField, isPlausibleId, notFound, peopleFailure, peopleWriteLimited } from "@/lib/people/http";
 import { addAssignment } from "@/lib/people/staff";
@@ -17,7 +17,7 @@ export const POST = withAuth(
     if (!isPlausibleId(id)) return notFound("staff member");
     const limited = await peopleWriteLimited(auth);
     if (limited) return limited;
-    const scoped = await staffScope(auth, id);
+    const scoped = await staffClassScope(auth, id);
     if (scoped) return scoped;
     const result = await addAssignment(auth.tenant, auth.userId, id, input);
     return result.ok ? ok({ assignment: result.assignment }, {}, 201) : peopleFailure(result.reason, result.detail, "staff member");

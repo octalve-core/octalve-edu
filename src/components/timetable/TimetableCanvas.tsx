@@ -3,14 +3,14 @@
 import { useState } from "react";
 import { getDayName, getShortDayName, findSlotClashes, type TimetableSlotInput } from "@/lib/timetable/rules";
 import type { TimetableSlotDto } from "@/lib/timetable/service";
-import { SlotEditModal } from "./SlotEditModal";
+import { SlotEditModal, type TimetableArm, type TimetableTeacher } from "./SlotEditModal";
 
 export interface TimetableCanvasProps {
   schoolCode: string;
   slots: TimetableSlotDto[];
-  classArms: { id: string; name: string }[];
+  classArms: TimetableArm[];
   subjects: { id: string; name: string; code?: string | null }[];
-  teachers: { id: string; name: string }[];
+  teachers: TimetableTeacher[];
   readOnly?: boolean;
   onRefresh: () => void;
 }

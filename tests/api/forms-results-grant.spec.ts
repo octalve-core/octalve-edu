@@ -1,7 +1,8 @@
 import "../support/env";
 import { test, expect } from "@playwright/test";
 import { SAAS_URL } from "../support/env";
-import { Role, createTenant, db, removeCreatedTenants, seedInstance, type TestTenant } from "../support/db";
+import { byPost } from "../support/by-post";
+import { Role, createTenant, db, givePermissions, removeCreatedTenants, seedInstance, type TestTenant } from "../support/db";
 import { api as rawApi, type ApiResponse } from "../support/http";
 import { classArm, member, pupil, type Person, type Pupil } from "../support/qbank-world";
 
@@ -72,8 +73,7 @@ test.beforeAll(async () => {
   clerk = await member(t, Role.NON_TEACHING_STAFF, north, "Clerk");
   southClerk = await member(t, Role.NON_TEACHING_STAFF, south, "South Clerk");
   wideClerk = await member(t, Role.NON_TEACHING_STAFF, null, "Wide Clerk");
-  for (const who of [southClerk, wideClerk])
-    await db.tenantMembership.updateMany({ where: { tenantId: t.id, userId: who.user.id }, data: { permissions: [GRANT] as never } });
+  for (const who of [southClerk, wideClerk]) await givePermissions(who.user.id, t.id, [GRANT]);
   kid = await pupil(t, north, "JSS 1", "Kid");
   await classArm(t, north, "JSS 1");
   seeded.north = await seedAll(north, creator.user.id);
@@ -85,8 +85,12 @@ test.afterAll(async () => {
 });
 
 const base = () => `/api/v1/schools/${t.code}`;
-const grant = (who: Person, by: Person, permissions: string[]) =>
-  api(`${base()}/members/${who.user.id}`, { method: "PATCH", cookie: by.cookie, body: { permissions } });
+/// On the role the holder acts in: a role held as a post carries its own permissions, changed with the posts (ADR 0019).
+const grant = async (who: Person, by: Person, permissions: string[]) => {
+  const post = await db.staffPost.findFirst({ where: { tenantId: t.id, userId: who.user.id }, select: { campusId: true, role: true } });
+  const path = `${base()}/members/${who.user.id}${post ? "/posts" : ""}`;
+  return api(path, { method: "PATCH", cookie: by.cookie, body: post ? { posts: [{ ...post, permissions }] } : { permissions } });
+};
 
 /// The READ routes of the form `ids`, each as a call.
 const reads = (ids: (typeof seeded)["north"]) => ({
@@ -134,7 +138,7 @@ test.describe.serial("the grant", () => {
   test("the administrator gives it: the READ routes of the holder's campus open, the MANAGE routes stay shut", async () => {
     const res = await grant(clerk, admin, [GRANT]);
     expect(res.status, res.text).toBe(200);
-    expect(res.json.data.member.permissions).toEqual([GRANT]);
+    expect((byPost() ? res.json.data.posts[0] : res.json.data.member).permissions).toEqual([GRANT]);
     for (const [name, status] of Object.entries(await statuses(reads(seeded.north), clerk))) expect(status, name).toBe(200);
     for (const [name, status] of Object.entries(await statuses(manages(seeded.north), clerk))) expect(status, name).toBe(403);
     // the marking queue of the school lists the holder's campus's answers
@@ -146,7 +150,7 @@ test.describe.serial("the grant", () => {
 
   test("the grant is audited by the members service", async () => {
     const audit = await db.auditLog.findFirstOrThrow({
-      where: { tenantId: t.id, targetId: clerk.user.id, action: "MEMBER_PERMISSIONS_CHANGED" },
+      where: { tenantId: t.id, targetId: clerk.user.id, action: byPost() ? "MEMBER_POST_CHANGED" : "MEMBER_PERMISSIONS_CHANGED" },
     });
     expect(audit).toMatchObject({ actorUserId: admin.user.id, beforeValue: { permissions: [] }, afterValue: { permissions: [GRANT] } });
   });

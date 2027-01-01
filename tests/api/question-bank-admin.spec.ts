@@ -5,6 +5,7 @@ import {
   DEFAULT_PASSWORD,
   Role,
   addMembership,
+  addOnlyMembership,
   createTenant,
   createUser,
   db,
@@ -71,7 +72,7 @@ test.beforeAll(async () => {
   await addMembership(people.campusNorth.id, a.id, Role.CAMPUS_ADMIN, north.id);
   await addMembership(people.campusSouth.id, a.id, Role.CAMPUS_ADMIN, south.id);
   await addMembership(people.teacherNorth.id, a.id, Role.TEACHING_STAFF, north.id);
-  await addMembership(people.teacherSouth.id, a.id, Role.TEACHING_STAFF, south.id);
+  await addOnlyMembership(people.teacherSouth.id, a.id, Role.TEACHING_STAFF, south.id);
   await addMembership(people.teacherWide.id, a.id, Role.TEACHING_STAFF);
   await addMembership(people.pupil.id, a.id, Role.STUDENT, north.id);
   await addMembership(people.parent.id, a.id, Role.PARENT);
