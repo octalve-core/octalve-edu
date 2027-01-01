@@ -47,6 +47,7 @@ A pull request says by itself whether the types, the lint, the build and the qui
 - **D4. A failed check does not stop a merge.** That takes a branch protection rule, which is a setting of the repository.
 - **D5. The part "API by post"** (`--project=api-by-post`, task 0101) was added when this was brought onto `dev`: each project is named in the matrix, so a new project must be added there.
 - **D6. The first run on GitHub** (pull request 175) passed with 2215 tests and 4 skipped: the PDF tests, which need poppler and Ghostscript. Both workflows now install them.
+- **D7. The runners are pinned to `ubuntu-24.04`,** the system the tests are written on. On `ubuntu-latest` (26.04, `pdftotext` 26.01) one test of `tests/unit/pdf-unicode.spec.ts` failed: the space after "ọ̀" in a Yoruba name was not in the text read back from the PDF; with `pdftotext` 24.02 it is. Whether that is the newer reader or how the PDF places the mark has not been looked into. Look at it before moving the runners up.
 
 ## 6. Output & Deliverables
 
