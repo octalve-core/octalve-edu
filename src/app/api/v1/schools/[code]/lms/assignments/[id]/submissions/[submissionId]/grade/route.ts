@@ -16,6 +16,7 @@ export const PATCH = withAuth(
   ),
   {
     tenant: true,
+    records: true,
     roles: [Role.ADMIN, Role.CAMPUS_ADMIN, Role.TEACHING_STAFF],
   },
 );

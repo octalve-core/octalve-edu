@@ -9,7 +9,7 @@ import { EyeIcon, EyeOffIcon } from "./icons";
 /// what will happen — not just an icon. Show/hide is a usability AND
 /// accessibility win: typos in hidden passwords are the top cause of failed
 /// sign-ins, and 128-char passphrases are impossible to verify blind.
-export function PasswordField({ id, ...props }: Omit<TextFieldProps, "type" | "trailing">) {
+export function PasswordField({ id, what = "password", ...props }: Omit<TextFieldProps, "type" | "trailing"> & { what?: string }) {
   const autoId = useId();
   const inputId = id ?? autoId;
   const [visible, setVisible] = useState(false);
@@ -25,7 +25,7 @@ export function PasswordField({ id, ...props }: Omit<TextFieldProps, "type" | "t
         <button
           type="button"
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? "Hide password" : "Show password"}
+          aria-label={visible ? `Hide ${what}` : `Show ${what}`}
           aria-pressed={visible}
           aria-controls={inputId}
           className="flex h-11 w-11 items-center justify-center rounded-lg text-fg-muted transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-ring"

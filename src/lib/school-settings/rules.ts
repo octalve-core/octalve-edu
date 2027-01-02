@@ -18,6 +18,7 @@ export const ALLOWED_SETTING_FIELDS = [
   "feeCostBearer",
   "multiCampusEnabled",
   "mfaRequiredForTeaching",
+  "mfaRequiredForAdmins",
   "unsectionedClassApproval",
   "accessCodesForGuardians",
   "accessCodesForStudents",
@@ -36,6 +37,7 @@ export interface UpdatableSettings {
   feeCostBearer?: FeeCostBearer;
   multiCampusEnabled?: boolean;
   mfaRequiredForTeaching?: boolean;
+  mfaRequiredForAdmins?: boolean;
   unsectionedClassApproval?: UnsectionedClassApproval;
   accessCodesForGuardians?: boolean;
   accessCodesForStudents?: boolean;
@@ -54,7 +56,7 @@ export function isControlWeakened(field: UpdatableSettingField, fromValue: unkno
   if (field === "resultApprovalRequired" && fromValue === true && toValue === false) {
     return true;
   }
-  if (field === "mfaRequiredForTeaching" && fromValue === true && toValue === false) {
+  if ((field === "mfaRequiredForTeaching" || field === "mfaRequiredForAdmins") && fromValue === true && toValue === false) {
     return true;
   }
   if (field === "discountWorkflowMode" && fromValue === "APPROVAL_REQUIRED" && toValue === "MANUAL_OVERRIDE") {
@@ -142,6 +144,7 @@ export function validateSettingsPayload(payload: unknown):
       case "feeReminderEnabled":
       case "multiCampusEnabled":
       case "mfaRequiredForTeaching":
+      case "mfaRequiredForAdmins":
       case "accessCodesForGuardians":
       case "accessCodesForStudents":
         if (typeof val !== "boolean") {

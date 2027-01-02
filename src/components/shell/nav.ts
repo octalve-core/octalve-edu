@@ -80,6 +80,7 @@ export function navFor(school: ShellSchool | null, platform = false): NavItem[] 
       { label: "Forms", href: `${base}/forms`, icon: BookOpenIcon, section: "learning" },
       { label: "Programs", href: `${base}/programs`, icon: LayersIcon, section: "learning" },
       { label: "Settings", href: `${base}/settings`, icon: SlidersIcon, section: "administration" },
+      { label: "Activity log", href: `${base}/activity`, icon: FileTextIcon, section: "administration" },
     );
   } else if (school.role === "CAMPUS_ADMIN") {
     // A campus administrator runs their own campus: no school Settings (the school's name, type and campuses are the school administrator's).

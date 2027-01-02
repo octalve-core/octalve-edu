@@ -33,5 +33,5 @@ export const POST = withAuth(
       return res.ok ? ok({ report: res.data.report }) : resultFailure(res.failure, res.message);
     },
   ),
-  { tenant: true, roles: WRITE_ROLES },
+  { tenant: true, records: true, roles: WRITE_ROLES },
 );

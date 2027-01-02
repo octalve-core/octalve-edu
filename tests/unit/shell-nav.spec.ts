@@ -46,7 +46,7 @@ test.describe("navFor", () => {
     expect(navFor(null)).toMatchObject([{ label: "Your schools", href: "/dashboard" }]);
   });
 
-  test("an ADMIN of a school: Overview, Academics, People, Finance, Results, Communication, Users, Question bank, Forms, Programs and Settings", () => {
+  test("an ADMIN of a school: Overview, Academics, People, Finance, Results, Communication, Users, Question bank, Forms, Programs, Settings and Activity log", () => {
     const items = navFor(admin);
     expect(items.map((i) => i.label)).toEqual([
       "Overview",
@@ -60,6 +60,7 @@ test.describe("navFor", () => {
       "Forms",
       "Programs",
       "Settings",
+      "Activity log",
     ]);
     expect(items[0].href).toBe("/schools/riverside");
     expect(items[1].href).toBe("/schools/riverside/academics");
@@ -72,6 +73,7 @@ test.describe("navFor", () => {
     expect(items[8].href).toBe("/schools/riverside/forms");
     expect(items[9].href).toBe("/schools/riverside/programs");
     expect(items[10].href).toBe("/schools/riverside/settings");
+    expect(items[11].href).toBe("/schools/riverside/activity");
     expect(items.filter((i) => i.href === null)).toEqual([]);
   });
 
@@ -89,6 +91,7 @@ test.describe("navFor", () => {
       "Forms",
       "Programs",
       "Settings",
+      "Activity log",
       "Platform",
     ]);
     expect(navFor(admin, true).at(-1)).toMatchObject({ href: "/platform" });
@@ -366,7 +369,16 @@ test.describe("groupNav: sections for each kind of person", () => {
     const groups = groupNav(navFor(admin));
     expect(headings(groups)).toEqual([null, "Administration", "Learning"]);
     expect(labels(groups[0].items)).toEqual(["Overview"]);
-    expect(labels(groups[1].items)).toEqual(["Academics", "People", "Finance", "Results", "Communication", "Users", "Settings"]);
+    expect(labels(groups[1].items)).toEqual([
+      "Academics",
+      "People",
+      "Finance",
+      "Results",
+      "Communication",
+      "Users",
+      "Settings",
+      "Activity log",
+    ]);
     expect(labels(groups[2].items)).toEqual(["Question bank", "Forms", "Programs"]);
 
     const withPlatform = groupNav(navFor(admin, true));
@@ -410,7 +422,8 @@ test.describe("groupNav: sections for each kind of person", () => {
         item.label !== "Finance" &&
         item.label !== "Results" &&
         item.label !== "Communication" &&
-        item.label !== "Users",
+        item.label !== "Users" &&
+        item.label !== "Activity log",
     );
     const groups = groupNav(one); // only Settings is left in Administration
     expect(headings(groups)).toEqual([null, null, "Learning"]);
@@ -434,7 +447,7 @@ test.describe("groupNav: sections for each kind of person", () => {
     const overflow = navFor(admin, true).slice(4);
     const groups = groupNav(overflow);
     expect(headings(groups)).toEqual(["Administration", "Learning", null]);
-    expect(labels(groups[0].items)).toEqual(["Results", "Communication", "Users", "Settings"]);
+    expect(labels(groups[0].items)).toEqual(["Results", "Communication", "Users", "Settings", "Activity log"]);
     expect(labels(groups[2].items)).toEqual(["Platform"]);
   });
 });

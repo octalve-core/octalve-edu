@@ -13,6 +13,7 @@ const FIELD_LABELS: Record<string, string> = {
   feeCostBearer: "Transaction Cost Bearer",
   multiCampusEnabled: "Multi-Campus Architecture",
   mfaRequiredForTeaching: "MFA Mandatory for Teaching Staff",
+  mfaRequiredForAdmins: "Two-step verification for administrators",
   accessCodesForGuardians: "Access codes for guardians",
   accessCodesForStudents: "Access codes for pupils",
   unsectionedClassApproval: "Results of a Class with No Section",

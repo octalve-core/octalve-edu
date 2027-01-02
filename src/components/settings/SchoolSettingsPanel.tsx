@@ -383,6 +383,25 @@ export function SchoolSettingsPanel({ schoolCode }: SchoolSettingsPanelProps) {
 
               <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-field/30 p-4">
                 <div className="space-y-0.5">
+                  <label htmlFor="mfa-admins-toggle" className="text-xs font-bold text-fg cursor-pointer">
+                    Administrators must use two-step verification
+                  </label>
+                  <p id="mfa-admins-hint" className="text-xs text-fg-muted">
+                    Until they set it up, administrators and campus administrators cannot open this school&apos;s pages. Tell them first.
+                    {!hasMfa && " To turn this on, set it up on your own account first."}
+                  </p>
+                </div>
+                <Switch
+                  id="mfa-admins-toggle"
+                  aria-describedby="mfa-admins-hint"
+                  checked={effectiveSettings.mfaRequiredForAdmins}
+                  disabled={!hasMfa && !effectiveSettings.mfaRequiredForAdmins}
+                  onChange={() => handleToggle("mfaRequiredForAdmins")}
+                />
+              </div>
+
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-field/30 p-4">
+                <div className="space-y-0.5">
                   <label htmlFor="guardian-codes-toggle" className="text-xs font-bold text-fg cursor-pointer">
                     Access codes for guardians
                   </label>

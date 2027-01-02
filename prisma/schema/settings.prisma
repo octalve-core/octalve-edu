@@ -41,6 +41,8 @@ model SchoolSettings {
   feeCostBearer          FeeCostBearer        @default(SCHOOL_ABSORBS)
   multiCampusEnabled     Boolean              @default(false)
   mfaRequiredForTeaching Boolean              @default(true)
+  /// Task 0109: whether administrators and campus administrators must use two-step verification. Off until the school turns it on.
+  mfaRequiredForAdmins Boolean @default(false)
   /// ADR 0018: who may approve the results of a class group that has no section.
   unsectionedClassApproval UnsectionedClassApproval @default(GENERAL_OR_CLASS_ONLY)
   /// Task 0108 (ADR 0020): whether families without an account may be given access codes. Off until the school turns it on.

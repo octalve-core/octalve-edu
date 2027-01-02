@@ -29,5 +29,5 @@ export const PUT = withAuth(
       return fail("Too many saves. Please try again in a few minutes.", 429, "RATE_LIMITED");
     return respond(await markRoll(auth, id, body));
   }),
-  { tenant: true, roles: PROGRAM_ROLES },
+  { tenant: true, records: true, roles: PROGRAM_ROLES },
 );

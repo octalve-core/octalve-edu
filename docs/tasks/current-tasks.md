@@ -1123,3 +1123,9 @@
 - [x] Codes, class slips, the family sign-in, what a code session may do
 - [x] Tests: the whole suite on top of task 0107, in three lanes: 5469 passed, 0 failed, 60 skipped. Type check clean, lint without errors, production build succeeds. The new tests use routes and screens that did not exist before. Not exercised: a class of 100 slips, printing on paper, and a server with the secret unset.
 
+## TASK-0109: Two-step verification where the school asks for it, an activity log and two sign-in safeguards
+
+[Task file](0109-two-step-activity-log-and-sign-in-safety.md). Built on `claude/octalve-security-items`. One migration.
+
+- [x] Teaching staff and administrators; the activity log; Permissions-Policy; the hidden family code
+- [x] Tests: the whole suite, in three lanes: 5500 passed, 2 failed, 60 skipped. The 2 were lists that did not yet name the new screen; with the lists updated those two spec files pass (the whole suite was not run again).

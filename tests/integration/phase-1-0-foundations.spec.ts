@@ -37,7 +37,7 @@ test.describe("Tenant.schoolType (decision 1)", () => {
 
 test.describe("SchoolSettings: one row per school, made by the database (decisions 2 and 3)", () => {
   test("the secure defaults are SPELLED OUT here (not read back from the schema): approval required, MFA for teaching staff, nothing automatic", async () => {
-    const school = await createTenant({ name: "Defaults" });
+    const school = await createTenant({ name: "Defaults", newSchoolDefaults: true });
     const row = await db.schoolSettings.findUniqueOrThrow({ where: { tenantId: school.id } });
     expect(row).toMatchObject({
       resultApprovalRequired: true,

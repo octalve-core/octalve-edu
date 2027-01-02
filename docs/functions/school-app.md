@@ -5,6 +5,17 @@ under `src/app/api/v1/schools/[code]/` that expose them. Every handler declares 
 column says what the guard allows, and `tests/unit/route-role-guard.spec.ts` fails for a handler that declares nothing and is not on its allowlist with a reason. Every school GET route
 also declares the support `area` it belongs to, or is on the out-of-reach list of `tests/unit/route-area-guard.spec.ts` (ADR 0017).
 
+## The activity log (`src/lib/activity/`, task 0109)
+
+| File | What it does |
+| --- | --- |
+| `rules.ts` | Pure: secret-looking values hidden, an action read as words, the school's own days as instants. |
+| `service.ts` | `listActivity`: one school's audit log with the names of who did it; nothing is written, no e-mail addresses. |
+
+| Methods | Address | File | Who | What |
+| --- | --- | --- | --- | --- |
+| GET | `/api/v1/schools/[code]/activity` | `schools/[code]/activity/route.ts` | Roles ADMIN. Not reachable from a support view. | `?action=&actor=&from=&to=&limit=&after=`; newest first, cursor paged; `actions` comes with the first page. |
+
 ## API routes: School root (`/api/v1/schools/[code]/`)
 
 | Method | Route | File | Who | Description |

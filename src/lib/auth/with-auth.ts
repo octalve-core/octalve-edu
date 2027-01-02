@@ -4,6 +4,7 @@ import { fail, noStore } from "@/lib/api/envelope";
 import { holdsNul, NUL_MESSAGE } from "@/lib/api/no-nul";
 import { isAuthorized } from "@/lib/auth/authorize";
 import { validateCSRF } from "@/lib/auth/csrf";
+import { TWO_STEP_MESSAGES, TWO_STEP_REQUIRED, twoStepOwed } from "@/lib/auth/two-step-requirement";
 import { getSessionFromRequest, type ResolvedSession } from "@/lib/auth/session";
 import { recordSupport } from "@/lib/support/session";
 import type { SupportArea } from "@/lib/support/areas";
@@ -46,7 +47,14 @@ export type TenantRouteContext = { params: Promise<{ code: string }> };
 export type PlainOptions = { tenant?: false; roles?: never; permissions?: never; family?: boolean };
 /// `area` is the part of the school this route belongs to (ADR 0017). It matters ONLY inside a platform administrator's support view, which is read-only
 /// and limited to the areas the school granted: a route that declares none is not reachable from a support view at all.
-export type TenantOptions = { tenant: true; roles?: readonly Role[]; permissions?: readonly Permission[]; area?: SupportArea };
+/// `records` (task 0109): this route writes scores or attendance, which a school may ask teaching staff to have two-step verification for.
+export type TenantOptions = {
+  tenant: true;
+  roles?: readonly Role[];
+  permissions?: readonly Permission[];
+  area?: SupportArea;
+  records?: boolean;
+};
 export type WithAuthOptions = PlainOptions | TenantOptions;
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -131,6 +139,16 @@ export function withAuth(
       // whichever way it refuses, so the response never says whether a role or a permission was the problem.
       if (!isAuthorized(tenant, { roles: tenantOptions.roles, permissions: tenantOptions.permissions })) {
         return noStore(fail(NO_ACCESS, 403, "FORBIDDEN"));
+      }
+      // After the authorization, so that somebody who may not be here is answered the same as ever. Not for a support view: the platform asks its own.
+      if (!tenant.support) {
+        const owed = await twoStepOwed({
+          userId: session.userId,
+          tenantId: tenant.tenantId,
+          role: tenant.role,
+          records: tenantOptions.records,
+        });
+        if (owed) return noStore(fail(TWO_STEP_MESSAGES[owed], 403, TWO_STEP_REQUIRED));
       }
       // A support view (ADR 0017): read-only, only the granted areas, and every request leaves a row in the school's log and the platform's. The same
       // one 403 body as any refusal - and a request the database cannot tie to a LIVE grant (just revoked, just expired) is refused too.

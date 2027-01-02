@@ -5,6 +5,7 @@ import { ProfileDetails } from "@/components/auth/ProfileDetails";
 import { SessionsPanel } from "@/components/auth/SessionsPanel";
 import { TwoStepPanel } from "@/components/auth/TwoStepPanel";
 import { PageHeader } from "@/components/shell/PageHeader";
+import { Alert } from "@/components/ui/Alert";
 import { Card } from "@/components/ui/Card";
 import { requirePageSession } from "@/lib/auth/page-session";
 import { mfaConfigured } from "@/lib/auth/mfa/secret-box";
@@ -15,14 +16,26 @@ export const dynamic = "force-dynamic";
 
 // The account page, inside the app shell. Not school-specific: it is about the PERSON (profile, sign-in address,
 // password, two-step, devices), whichever school they came from.
-export default async function AccountPage() {
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ setup?: string | string[] }> }) {
   const { session } = await requirePageSession();
   const { name, email } = session.user;
   const mfa = await getMfaStatus(session.userId);
+  // Sent here by a school that asks for two-step verification first (task 0109).
+  const heldForTwoStep = (await searchParams).setup === "two-step" && !mfa.enabled;
 
   return (
     <div className="space-y-8">
       <PageHeader title="Account" description="Your profile, how you sign in, and where you are signed in." />
+
+      {heldForTwoStep && (
+        <Alert variant="info">
+          Your school asks for two-step verification before its pages open. Set it up under
+          <a href="#two-step" className="font-semibold underline underline-offset-2">
+            Two-step verification
+          </a>
+          .
+        </Alert>
+      )}
 
       <Card>
         <h2 className="text-lg font-semibold text-fg">Profile</h2>
@@ -42,7 +55,9 @@ export default async function AccountPage() {
       </Card>
 
       <Card>
-        <h2 className="text-lg font-semibold text-fg">Two-step verification</h2>
+        <h2 id="two-step" className="scroll-mt-20 text-lg font-semibold text-fg">
+          Two-step verification
+        </h2>
         <p className="mt-1 text-sm text-fg-muted">Protect your account with a code from an authenticator app, as well as your password.</p>
         <TwoStepPanel available={mfaConfigured()} enabled={mfa.enabled} recoveryCodesRemaining={mfa.recoveryCodesRemaining} />
       </Card>
