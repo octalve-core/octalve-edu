@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ClassSlipsButton } from "@/components/family/ClassSlipsButton";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +22,18 @@ const NOT_ENROLLED = "none";
 
 /// "Students": the register. Everyone with access can look; an administrator adds, imports and exports. Every list, change and file goes through the people API,
 /// which decides who may do what and which campus's students each person sees; this shows the answer.
-export function StudentsPanel({ schoolCode, campuses, canEdit }: { schoolCode: string; campuses: CampusOption[]; canEdit: boolean }) {
+export function StudentsPanel({
+  schoolCode,
+  campuses,
+  canEdit,
+  accessCodes = { guardians: false, students: false },
+}: {
+  schoolCode: string;
+  campuses: CampusOption[];
+  canEdit: boolean;
+  /// Which access codes the school gives (ADR 0020).
+  accessCodes?: { guardians: boolean; students: boolean };
+}) {
   const choices = useEnrolmentChoices(schoolCode);
   const [status, setStatus] = useState("live");
   const [place, setPlace] = useState(ALL); // "" = every student, "none" = not enrolled this session, otherwise a class (arm) id
@@ -60,6 +72,8 @@ export function StudentsPanel({ schoolCode, campuses, canEdit }: { schoolCode: s
   }, [searchText, q]);
 
   const filtered = status !== "live" || q !== "" || place !== ALL;
+  // The slips are of one class, so they are offered once one is chosen.
+  const chosenArm = canEdit && placed ? choices.arms.find((arm) => arm.value === place) : undefined;
   const exportParams = new URLSearchParams({ status });
   if (q) exportParams.set("q", q);
   whichClasses(exportParams);
@@ -111,6 +125,15 @@ export function StudentsPanel({ schoolCode, campuses, canEdit }: { schoolCode: s
             >
               Export
             </a>
+            {chosenArm && (
+              <ClassSlipsButton
+                schoolCode={schoolCode}
+                armId={chosenArm.value}
+                className={chosenArm.label}
+                guardians={accessCodes.guardians}
+                students={accessCodes.students}
+              />
+            )}
           </div>
         )}
       </div>

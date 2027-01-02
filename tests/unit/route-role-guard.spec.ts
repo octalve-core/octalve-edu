@@ -27,6 +27,7 @@ allow(
   "POST v1/auth/login/route.ts",
   "POST v1/auth/login/mfa/route.ts",
   "POST v1/auth/logout/route.ts",
+  "POST v1/auth/family/route.ts",
   "POST v1/auth/forgot-password/route.ts",
   "POST v1/auth/reset-password/route.ts",
   "POST v1/auth/email-change/confirm/route.ts",
@@ -108,6 +109,20 @@ const elsewhere = (reason: string, ...keys: string[]) => keys.forEach((key) => (
 elsewhere(
   "lib/results/service.ts transitionResultStatuses: `campusOf` (a result of another campus is not found, a school-wide pupil's is visible) and the approver scope of ADR 0018 (`approverScope` / `inScopeResultIds`); a campus administrator is never an `isAdmin` there, so approving, publishing and locking need CAN_APPROVE_RESULTS (task 0046)",
   "POST v1/schools/[code]/academics/results/transition/route.ts",
+);
+
+elsewhere(
+  "lib/family/codes.ts outOfReach: a campus administrator gives and stops a code only where every pupil it opens is at their campus",
+  "GET v1/schools/[code]/people/students/[id]/access-code/route.ts",
+  "POST v1/schools/[code]/people/students/[id]/access-code/route.ts",
+  "DELETE v1/schools/[code]/people/students/[id]/access-code/route.ts",
+  "GET v1/schools/[code]/people/guardians/[id]/access-code/route.ts",
+  "POST v1/schools/[code]/people/guardians/[id]/access-code/route.ts",
+  "DELETE v1/schools/[code]/people/guardians/[id]/access-code/route.ts",
+);
+elsewhere(
+  "lib/family/codes.ts classSlips: a class of another campus is 404, and each code is held to the same rule as one made alone",
+  "POST v1/schools/[code]/academics/arms/[id]/access-slips/route.ts",
 );
 
 const MEMBERS =

@@ -232,6 +232,14 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.61 Families without an account sign in with an access code (task 0108, ADR 0020) - on `claude/octalve-family-codes`, tested, not merged
+
+On top of 6.60. **One migration, `20270102120000_access_codes`**, and **one new secret, `ACCESS_CODE_SECRET`**. Off until a school turns it on (Settings, two switches). The door is `/family/<school code>`.
+
+A session opened with a code is **not signed in** for any caller of `getSession` that does not ask for it; `withAuth` refuses it on every route without a school unless the route says `family: true`; `resolveTenant` holds it to its school as pupil or parent. `lib/family/session-check.ts` is the one place a code stops working. A code account (`User.accessCodeOnly`) has no e-mail or password, is not listed on the Users page, and is replaced when a real account is linked.
+
+**Test state:** the whole suite on top of task 0107, in three lanes: 5469 passed, 0 failed, 60 skipped. Type check clean, lint without errors, production build succeeds. The new tests use routes and screens that did not exist before. Not exercised: a class of 100 slips, printing on paper, and a server with the secret unset.
+
 ### 6.60 A discount waits for an administrator when the school asks for that (task 0107) - on `claude/octalve-discount-approval`, tested, not merged
 
 **One migration, `20270102090000_discount_approval`**: `status` and the decision on `InvoiceDiscount` and `ProgramInvoiceDiscount`; every existing row is `APPLIED`. The maintainer runs it before the code. `lib/finance/discount-rules.ts` is the one rule: anywhere a discount is summed or listed counts `APPLIED` only. Not covered: a program fee item's percentage, which is part of the price list.

@@ -150,6 +150,7 @@ model StudentRecord {
   formResponses       FormResponse[]         @relation("StudentFormResponses")
   formTurnIns         FormTurnIn[]           @relation("StudentTurnIns")
   receivedPrintLogs   QuestionBankPrintLog[] @relation("PrintLogRecipient")
+  accessCodes         AccessCode[]
 
   @@unique([tenantId, id])
   @@index([tenantId])
@@ -187,6 +188,7 @@ model GuardianRecord {
   links      GuardianLink[]
   guardianLinkTokens GuardianLinkToken[]
   programPlaces      ProgramParticipant[]
+  accessCodes        AccessCode[]
 
   @@unique([tenantId, id])
   @@index([tenantId])

@@ -381,6 +381,38 @@ export function SchoolSettingsPanel({ schoolCode }: SchoolSettingsPanelProps) {
                 />
               </div>
 
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-field/30 p-4">
+                <div className="space-y-0.5">
+                  <label htmlFor="guardian-codes-toggle" className="text-xs font-bold text-fg cursor-pointer">
+                    Access codes for guardians
+                  </label>
+                  <p className="text-xs text-fg-muted">
+                    Guardians without an e-mail address can be given a code on paper that opens the portal for their children for the term.
+                  </p>
+                </div>
+                <Switch
+                  id="guardian-codes-toggle"
+                  checked={effectiveSettings.accessCodesForGuardians}
+                  onChange={() => handleToggle("accessCodesForGuardians")}
+                />
+              </div>
+
+              <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-field/30 p-4">
+                <div className="space-y-0.5">
+                  <label htmlFor="student-codes-toggle" className="text-xs font-bold text-fg cursor-pointer">
+                    Access codes for pupils
+                  </label>
+                  <p className="text-xs text-fg-muted">
+                    Pupils without an e-mail address can be given a code on paper that opens their own portal for the term.
+                  </p>
+                </div>
+                <Switch
+                  id="student-codes-toggle"
+                  checked={effectiveSettings.accessCodesForStudents}
+                  onChange={() => handleToggle("accessCodesForStudents")}
+                />
+              </div>
+
               {/* Multi-Campus */}
               <div className="flex items-start justify-between gap-4 rounded-xl border border-line bg-field/30 p-4">
                 <div className="space-y-0.5">

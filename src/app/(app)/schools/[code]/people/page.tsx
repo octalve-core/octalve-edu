@@ -34,6 +34,9 @@ export default async function PeoplePage({
     tx.campus.findMany({ where: { tenantId: tenant.tenantId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
   );
 
+  const settings = await tenant.run((tx) => tx.schoolSettings.findUniqueOrThrow({ where: { tenantId: tenant.tenantId } }));
+  const accessCodes = { guardians: settings.accessCodesForGuardians, students: settings.accessCodesForStudents };
+
   return (
     <div>
       <PageHeader
@@ -42,7 +45,9 @@ export default async function PeoplePage({
       />
       <SectionNav schoolCode={tenant.address} current={section} />
       <div className="mt-8">
-        {section === "students" && <StudentsPanel schoolCode={tenant.address} campuses={campuses} canEdit={canEdit} />}
+        {section === "students" && (
+          <StudentsPanel schoolCode={tenant.address} campuses={campuses} canEdit={canEdit} accessCodes={accessCodes} />
+        )}
         {section === "staff" && <StaffPanel schoolCode={tenant.address} campuses={campuses} canEdit={canEdit} />}
       </div>
     </div>

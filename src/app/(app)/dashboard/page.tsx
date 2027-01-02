@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // The shortcuts of the installed app (src/app/manifest.ts) come here too, with what they ask for in the query; it goes on into the school.
 // A platform administrator who belongs to no school goes to the platform pages: that is where their work is (task 0096).
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<ShortcutQuery> }) {
-  const { session } = await requirePageSession();
+  const { session } = await requirePageSession({ family: true });
   const places = await placesOf(session.userId);
   if (places.length === 0 && (await isPlatformAdmin(session.userId))) redirect("/platform");
   const asked = await searchParams;

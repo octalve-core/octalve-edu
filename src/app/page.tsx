@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: { absolute: brand.landing.title }, description: brand.landing.description };
 
 export default async function Home() {
-  if (await getSession()) redirect("/dashboard");
+  if (await getSession({ family: true })) redirect("/dashboard");
   if (await needsSetup()) redirect("/setup");
   return <LandingPage />;
 }

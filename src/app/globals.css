@@ -210,3 +210,20 @@ html:has(#app-sidebar) {
     scroll-behavior: auto !important;
   }
 }
+
+/* Access slips (task 0108): on screen only the copy in the window is seen; on paper only the copy made for printing. */
+#slip-print {
+  display: none;
+}
+@media print {
+  body:has(#slip-print) > *:not(#slip-print) {
+    display: none !important;
+  }
+  body:has(#slip-print) #slip-print {
+    display: grid;
+    gap: 8px;
+    padding: 0;
+    color: #000;
+    background: #fff;
+  }
+}
