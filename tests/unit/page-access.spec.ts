@@ -26,6 +26,7 @@ const OPENS: Record<SchoolPage, Role[]> = {
   users: ADMINISTRATORS,
   finance: ADMINISTRATORS,
   settings: [Role.ADMIN],
+  activity: [Role.ADMIN],
   support: [Role.ADMIN],
   children: [Role.PARENT],
   learn: [Role.STUDENT],

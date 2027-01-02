@@ -21,6 +21,7 @@ test.describe("SchoolSettings Pure Rules", () => {
     feeCostBearer: FeeCostBearer.SCHOOL_ABSORBS,
     multiCampusEnabled: false,
     mfaRequiredForTeaching: true,
+    mfaRequiredForAdmins: false,
     unsectionedClassApproval: UnsectionedClassApproval.GENERAL_OR_CLASS_ONLY,
     accessCodesForGuardians: false,
     accessCodesForStudents: false,

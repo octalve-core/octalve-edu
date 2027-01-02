@@ -72,5 +72,5 @@ export const POST = withAuth(
 
     return ok(result.data);
   }),
-  { tenant: true, roles: WRITE_ROLES },
+  { tenant: true, records: true, roles: WRITE_ROLES },
 );

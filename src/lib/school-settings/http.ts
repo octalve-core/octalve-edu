@@ -19,6 +19,7 @@ export const updateSettingsSchema = z.object({
       feeCostBearer: z.nativeEnum(FeeCostBearer).optional(),
       multiCampusEnabled: z.boolean().optional(),
       mfaRequiredForTeaching: z.boolean().optional(),
+      mfaRequiredForAdmins: z.boolean().optional(),
       unsectionedClassApproval: z.nativeEnum(UnsectionedClassApproval).optional(),
       accessCodesForGuardians: z.boolean().optional(),
       accessCodesForStudents: z.boolean().optional(),

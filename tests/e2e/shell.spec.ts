@@ -242,7 +242,16 @@ test.describe("on a desktop: the sidebar in sections", () => {
     const nav = mainNav(page);
     for (const name of ["Administration", "Learning"]) await expect(sectionButton(page, name)).toHaveAttribute("aria-expanded", "true");
     const pagesOf = (name: string) => nav.locator(`#${"sidebar-section-" + name.toLowerCase()}`).getByRole("link");
-    await expect(pagesOf("Administration")).toHaveText(["Academics", "People", "Finance", "Results", "Communication", "Users", "Settings"]);
+    await expect(pagesOf("Administration")).toHaveText([
+      "Academics",
+      "People",
+      "Finance",
+      "Results",
+      "Communication",
+      "Users",
+      "Settings",
+      "Activity log",
+    ]);
     await expect(pagesOf("Learning")).toHaveText(["Question bank", "Forms", "Programs"]);
     await expect(nav.locator("ul ul").getByRole("link", { name: "Overview" })).toHaveCount(0); // Overview is not inside a section
   });

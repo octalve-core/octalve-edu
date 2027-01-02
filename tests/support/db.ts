@@ -70,7 +70,14 @@ export async function seedInstance(schoolName = "Bright Future Academy") {
   const existing = await db.tenant.findFirst({ where: { name: schoolName } });
   if (existing) return existing;
   const code = `t-${crypto.randomBytes(4).toString("hex")}`;
-  return db.tenant.create({ data: { code, name: schoolName } });
+  const tenant = await db.tenant.create({ data: { code, name: schoolName } });
+  await teachersNeedNoSecondStep(tenant.id);
+  return tenant;
+}
+
+/// A school asks teaching staff for two-step verification unless it says otherwise (task 0109). The test people have none, so the test schools say otherwise; the specs of that rule turn it on.
+export async function teachersNeedNoSecondStep(tenantId: string) {
+  await db.schoolSettings.update({ where: { tenantId }, data: { mfaRequiredForTeaching: false } });
 }
 
 export type TestUser = { id: string; email: string; name: string; password: string; tenantId: string | null };
@@ -102,11 +109,12 @@ const createdTenantIds: string[] = [];
 
 /// A NEW school (with campuses) beside the default one. Tests that use it run against the SaaS-mode server — the
 /// Solo servers fail closed when a second school exists — and must call `removeCreatedTenants()` when done.
-export async function createTenant(opts: { name?: string; campuses?: string[] } = {}): Promise<TestTenant> {
+export async function createTenant(opts: { name?: string; campuses?: string[]; newSchoolDefaults?: boolean } = {}): Promise<TestTenant> {
   const suffix = crypto.randomBytes(4).toString("hex");
   const name = opts.name ?? `School ${suffix}`;
   const tenant = await db.tenant.create({ data: { code: `s-${suffix}`, name } });
   createdTenantIds.push(tenant.id);
+  if (!opts.newSchoolDefaults) await teachersNeedNoSecondStep(tenant.id);
   const campuses = [];
   for (const campusName of opts.campuses ?? ["Main campus"]) {
     campuses.push(await db.campus.create({ data: { tenantId: tenant.id, name: campusName }, select: { id: true, name: true } }));

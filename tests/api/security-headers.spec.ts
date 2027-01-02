@@ -23,6 +23,7 @@ test.describe("baseline security headers", () => {
       }
       expect(res.headers.get("x-content-type-options")).toBe("nosniff");
       expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+      expect(res.headers.get("permissions-policy")).toBe("camera=(), microphone=(), geolocation=()");
       expect(res.headers.get("x-powered-by")).toBeNull(); // don't advertise the framework
     });
   }

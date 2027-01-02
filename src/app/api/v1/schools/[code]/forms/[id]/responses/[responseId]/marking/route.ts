@@ -92,5 +92,5 @@ export const PATCH = withAuth(
       throw err;
     }
   },
-  { tenant: true, roles: FORM_STAFF_ROLES },
+  { tenant: true, records: true, roles: FORM_STAFF_ROLES },
 );

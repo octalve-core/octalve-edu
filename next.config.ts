@@ -19,6 +19,8 @@ const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   // Tenant codes and record IDs appear in paths; other origins get the origin only.
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  // No screen uses any of the three, so no script on a page may ask for them (task 0109).
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
 // NEXT_DIST_DIR gives a production build its own folder (src/lib/build/dist-dir.ts); unset, nothing changes.

@@ -59,7 +59,7 @@ async function cookieForMfaUser(user: TestUser, secret: Buffer) {
 
 test.beforeAll(async () => {
   await seedInstance();
-  schoolA = await createTenant({ name: "Alpha Horizon Academy" });
+  schoolA = await createTenant({ name: "Alpha Horizon Academy", newSchoolDefaults: true });
   schoolB = await createTenant({ name: "Beta Crescent School" });
 
   // Standard Admin (password step-up)

@@ -21,5 +21,5 @@ export const PUT = withAuth(
     const { id, aid } = await params;
     return respond(await saveScores(auth, id, aid, body));
   }),
-  { tenant: true, roles: PROGRAM_ROLES },
+  { tenant: true, records: true, roles: PROGRAM_ROLES },
 );

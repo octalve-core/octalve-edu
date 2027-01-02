@@ -90,6 +90,11 @@ test("an administrator makes a guardian's code, and the guardian signs in with i
   await waitForHydration(page);
   await accessible(page, "the family sign-in");
   await page.getByLabel("Admission number").fill("GF/001");
+  // The code opens the account for the whole term, so it is hidden as it is typed unless the person asks (task 0109).
+  await expect(page.getByLabel("Access code")).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Show code" }).click();
+  await expect(page.getByLabel("Access code")).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide code" }).click();
   await page.getByLabel("Access code").fill("AAAA-2222");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("main").getByRole("alert")).toContainText("don't match");

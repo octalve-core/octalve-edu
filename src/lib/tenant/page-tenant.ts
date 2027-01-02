@@ -1,6 +1,7 @@
-import { forbidden } from "next/navigation";
+import { forbidden, redirect } from "next/navigation";
 import { requirePageSession } from "@/lib/auth/page-session";
 import type { ResolvedSession } from "@/lib/auth/session";
+import { twoStepOwed } from "@/lib/auth/two-step-requirement";
 import { recordSupport } from "@/lib/support/session";
 import type { SupportArea } from "@/lib/support/areas";
 import { forTenant, type Tx } from "@/lib/tenant/for-tenant";
@@ -29,6 +30,10 @@ export async function requireTenantPage(
     forbidden();
   }
   const { tenant } = resolved;
+  // Task 0109: the school's pages wait until two-step verification is set up, where the school asks it of administrators. The Account page is outside every school.
+  if (!tenant.support && (await twoStepOwed({ userId: session.userId, tenantId: tenant.tenantId, role: tenant.role }))) {
+    redirect("/account?setup=two-step");
+  }
   if (tenant.support) {
     if (!area || !tenant.support.areas.includes(area)) forbidden();
     if (

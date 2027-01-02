@@ -41,6 +41,8 @@ const OUT_OF_REACH: Record<string, string> = {
     "not a grantable area: the question bank is the school's own teaching material and its review, which a support view must not read",
   "question-bank/reviewers/route.ts":
     "not a grantable area: the question bank is the school's own teaching material and its review, which a support view must not read",
+  "activity/route.ts":
+    "not a grantable area: the school's audit log names what was done to people and money across every area, so a support view must not read it",
   "question-bank/settings/route.ts":
     "not a grantable area: the question bank is the school's own teaching material and its review, which a support view must not read",
   "people/students/[id]/standing/route.ts":

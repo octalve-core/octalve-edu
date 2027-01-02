@@ -232,6 +232,17 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.62 Two-step verification where the school asks for it, an activity log and two sign-in safeguards (task 0109) - on `claude/octalve-security-items`, not merged
+
+**One migration, `20270102150000_admin_two_step`** (before the code). No new variable.
+
+- **Teaching staff.** The school setting "Mandatory MFA for Teaching Staff" (on by default) is now applied by the server: a person acting as teaching staff without two-step verification gets `403 TWO_STEP_REQUIRED` on the routes that write scores or attendance. **After a deployment, teachers who have not set it up cannot enter scores or attendance until they do, unless the school turns the setting off.** Tell schools first.
+- **A new route that writes scores or attendance** says `records: true` in its `withAuth` options; `tests/unit/route-records-guard.spec.ts` holds the list and asks about any route whose address sounds like one.
+- **Administrators.** New switch `mfaRequiredForAdmins`, off by default: the school's routes and pages wait until it is set up; Account and sign-in stay open.
+- **Activity log** at `/schools/<code>/activity`: the school's audit log, for its administrators (not campus administrators, not a support view).
+- Every response carries `Permissions-Policy` (camera, microphone, location off); the family sign-in hides the code unless asked to show it.
+- Tests: a school made by the test helpers asks nothing of teachers (`teachersNeedNoSecondStep`), because the test people have no second step; `createTenant({ newSchoolDefaults: true })` keeps a new school's defaults.
+
 ### 6.61 Families without an account sign in with an access code (task 0108, ADR 0020) - on `claude/octalve-family-codes`, tested, not merged
 
 On top of 6.60. **One migration, `20270102120000_access_codes`**, and **one new secret, `ACCESS_CODE_SECRET`**. Off until a school turns it on (Settings, two switches). The door is `/family/<school code>`.

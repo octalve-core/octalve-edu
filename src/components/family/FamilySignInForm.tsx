@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { reasonOf, sendJson } from "@/components/auth/postJson";
 import { Alert } from "@/components/ui/Alert";
 import { Button } from "@/components/ui/Button";
+import { PasswordField } from "@/components/ui/PasswordField";
 import { TextField } from "@/components/ui/TextField";
 
 export function FamilySignInForm({ school }: { school: string }) {
@@ -45,13 +46,12 @@ export function FamilySignInForm({ school }: { school: string }) {
           autoCapitalize="characters"
           onChange={(e) => setAdmissionNo(e.target.value)}
         />
-        <TextField
+        <PasswordField
+          what="code"
           label="Access code"
           value={code}
           maxLength={20}
           autoComplete="off"
-          autoCapitalize="characters"
-          spellCheck={false}
           hint="Eight letters and numbers, as printed"
           onChange={(e) => setCode(e.target.value)}
         />
