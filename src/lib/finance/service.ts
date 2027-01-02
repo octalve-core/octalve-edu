@@ -16,6 +16,7 @@ import { getPaystackClient, MockPaystackGateway } from "./paystack";
 import { triggerInvoiceIssuedAlerts } from "@/lib/communication/event-triggers";
 import { checkPart } from "./part-payment";
 import { loadEffectivePolicy } from "./part-payment-service";
+import { ALREADY_WAITING, discountWaits, NOT_YOUR_OWN, type DiscountDecision } from "./discount-rules";
 
 export interface FeeStructureInput {
   name: string;
@@ -326,8 +327,19 @@ const forPayer = <T extends { payments: PaymentRow[]; discounts: DiscountRow[] }
     receiptNo: p.receiptNo,
     createdAt: p.createdAt,
   })),
-  discounts: invoice.discounts.map((d) => ({ id: d.id, amount: d.amount, reason: d.reason, createdAt: d.createdAt })),
+  // Only what has come off: a discount that is waiting or was refused is the school's business, not the family's.
+  discounts: invoice.discounts
+    .filter((d) => d.status === "APPLIED")
+    .map((d) => ({ id: d.id, amount: d.amount, reason: d.reason, createdAt: d.createdAt })),
 });
+
+/// For the school's own people: each discount with where it stands, and the name of who asked for one that is waiting.
+async function forStaff<T extends { discounts: DiscountRow[] }>(tx: Tx, invoice: T) {
+  const askers = invoice.discounts.filter((d) => d.status === "PENDING").map((d) => d.appliedByUserId);
+  const users = askers.length ? await tx.user.findMany({ where: { id: { in: askers } }, select: { id: true, name: true } }) : [];
+  const names = new Map(users.map((u) => [u.id, u.name]));
+  return { ...invoice, discounts: invoice.discounts.map((d) => ({ ...d, askedBy: names.get(d.appliedByUserId) ?? null })) };
+}
 
 /**
  * Retrieves a single student invoice with strict IDOR verification.
@@ -357,7 +369,7 @@ export async function getStudentInvoice(tenantId: VerifiedTenantId, invoiceId: s
       // A campus administrator: their campus's students only (never a student with no campus), whatever else they hold
       if (requester.roles.includes("CAMPUS_ADMIN")) {
         if (!requester.campusId || invoice.student.campusId !== requester.campusId) throw new FinanceNotFound("Invoice not found.");
-        return invoice;
+        return forStaff(tx, invoice);
       }
       const isStaffWithFinanceAccess = requester.roles.includes("ADMIN") || requester.permissions.includes("CAN_MANAGE_FINANCE");
 
@@ -381,7 +393,7 @@ export async function getStudentInvoice(tenantId: VerifiedTenantId, invoiceId: s
       }
     }
 
-    return invoice;
+    return forStaff(tx, invoice);
   });
 }
 
@@ -632,6 +644,14 @@ export class FinanceConflict extends FinanceRefusal {
 }
 
 /// "No such invoice / record" - also what a caller who may not see it gets (same answer, so existence is not revealed): 404.
+/// The caller may see it and may not do it.
+export class FinanceForbidden extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FinanceForbidden";
+  }
+}
+
 export class FinanceNotFound extends Error {
   constructor(message = "Not found.") {
     super(message);
@@ -892,23 +912,41 @@ export async function processPaystackWebhook(
   return { status: "ignored", eventId };
 }
 
+/// Takes `amount` off an invoice whose row is locked, after looking at it as it is now: it must be open and the amount must fit the balance.
+async function takeOff(tx: Tx, tenantId: string, invoiceId: string, amount: Prisma.Decimal) {
+  const invoice = await tx.invoice.findFirstOrThrow({ where: { tenantId, id: invoiceId } });
+
+  if (invoice.status === InvoiceStatus.PAID) {
+    throw new FinanceRefusal("Cannot apply discount to an already fully paid invoice");
+  }
+  if (amount.gt(invoice.totalAmount.sub(invoice.amountPaid))) {
+    throw new FinanceRefusal("Discount cannot exceed the outstanding invoice balance");
+  }
+
+  // Net invoice total reduces by discount amount
+  const newTotal = invoice.totalAmount.sub(amount);
+  // A discount of the whole fee on an invoice nobody paid on leaves nothing to pay: it is waived, not unpaid. After a payment, a discount of the rest makes it paid.
+  const newStatus = resolveInvoiceStatus(newTotal, invoice.amountPaid, { isWaived: newTotal.lte(0) && invoice.amountPaid.lte(0) });
+
+  await tx.invoice.update({ where: { tenantId, id: invoiceId }, data: { totalAmount: newTotal, status: newStatus } });
+  return { newTotal: newTotal.toString(), newStatus };
+}
+
 /**
- * Applies a discount / waiver to an invoice.
+ * Gives a discount on an invoice, or asks for one: where it must wait for an administrator (task 0107) nothing comes off until they approve it.
  */
 export async function applyInvoiceDiscount(
   tenantId: VerifiedTenantId,
   invoiceId: string,
   data: { amount: DecimalLike; reason: string; mode?: DiscountWorkflowMode },
   actorUserId: string,
+  actorRole: string,
 ) {
   return forTenant(tenantId).transaction(async (tx) => {
     // Locked from here to the end of the transaction (see lockInvoice): the status and balance checked below, and the new total, come from the invoice as it is now; a payment or
     // another discount waits its turn.
     await lockInvoice(tx, tenantId, invoiceId);
-    const invoice = await tx.invoice.findFirstOrThrow({
-      where: { tenantId, id: invoiceId },
-      include: { discounts: true },
-    });
+    const invoice = await tx.invoice.findFirstOrThrow({ where: { tenantId, id: invoiceId } });
 
     if (invoice.status === InvoiceStatus.PAID) {
       throw new FinanceRefusal("Cannot apply discount to an already fully paid invoice");
@@ -920,9 +958,14 @@ export async function applyInvoiceDiscount(
     }
 
     // Verify discount does not exceed balance
-    const currentBalance = invoice.totalAmount.sub(invoice.amountPaid);
-    if (discountAmount.gt(currentBalance)) {
+    if (discountAmount.gt(invoice.totalAmount.sub(invoice.amountPaid))) {
       throw new FinanceRefusal("Discount cannot exceed the outstanding invoice balance");
+    }
+
+    const { discountWorkflowMode } = await tx.schoolSettings.findUniqueOrThrow({ where: { tenantId } });
+    const waits = discountWaits(discountWorkflowMode, data.mode, actorRole);
+    if (waits && (await tx.invoiceDiscount.count({ where: { tenantId, invoiceId, status: "PENDING" } }))) {
+      throw new FinanceConflict(ALREADY_WAITING);
     }
 
     const discount = await tx.invoiceDiscount.create({
@@ -931,35 +974,67 @@ export async function applyInvoiceDiscount(
         invoiceId,
         amount: discountAmount,
         reason: data.reason.trim(),
-        mode: data.mode ?? DiscountWorkflowMode.MANUAL_OVERRIDE,
+        mode: waits ? DiscountWorkflowMode.APPROVAL_REQUIRED : DiscountWorkflowMode.MANUAL_OVERRIDE,
+        status: waits ? "PENDING" : "APPLIED",
         appliedByUserId: actorUserId,
       },
     });
 
-    // Net invoice total reduces by discount amount
-    const newTotal = invoice.totalAmount.sub(discountAmount);
-    // A discount of the whole fee on an invoice nobody paid on leaves nothing to pay: it is waived, not unpaid. After a payment, a discount of the rest makes it paid.
-    const newStatus = resolveInvoiceStatus(newTotal, invoice.amountPaid, { isWaived: newTotal.lte(0) && invoice.amountPaid.lte(0) });
-
-    await tx.invoice.update({
-      where: { tenantId, id: invoiceId },
-      data: {
-        totalAmount: newTotal,
-        status: newStatus,
-      },
-    });
+    const result = waits
+      ? { newTotal: invoice.totalAmount.toString(), newStatus: invoice.status }
+      : await takeOff(tx, tenantId, invoiceId, discountAmount);
 
     await tx.auditLog.create({
       data: {
         tenantId,
         actorUserId,
-        action: "invoice.discount.apply",
+        action: waits ? "invoice.discount.request" : "invoice.discount.apply",
         targetType: "InvoiceDiscount",
         targetId: discount.id,
-        afterValue: { invoiceId, amount: discountAmount.toString(), reason: data.reason, newStatus },
+        afterValue: { invoiceId, amount: discountAmount.toString(), reason: data.reason, newStatus: result.newStatus },
       },
     });
 
-    return { discount, newTotal: newTotal.toString(), newStatus };
+    return { discount, ...result };
+  });
+}
+
+/// A school administrator approves or refuses a waiting discount. Never their own.
+export async function decideInvoiceDiscount(
+  tenantId: VerifiedTenantId,
+  invoiceId: string,
+  discountId: string,
+  input: DiscountDecision,
+  actorUserId: string,
+) {
+  return forTenant(tenantId).transaction(async (tx) => {
+    await lockInvoice(tx, tenantId, invoiceId);
+    const discount = await tx.invoiceDiscount.findFirst({ where: { tenantId, invoiceId, id: discountId, status: "PENDING" } });
+    if (!discount) throw new FinanceNotFound("No discount is waiting there.");
+    if (discount.appliedByUserId === actorUserId) throw new FinanceForbidden(NOT_YOUR_OWN);
+
+    const approve = input.decision === "approve";
+    const result = approve ? await takeOff(tx, tenantId, invoiceId, discount.amount) : null;
+    await tx.invoiceDiscount.update({
+      where: { tenantId_id: { tenantId, id: discountId } },
+      data: {
+        status: approve ? "APPLIED" : "REJECTED",
+        approvedByUserId: approve ? actorUserId : null,
+        decidedByUserId: actorUserId,
+        decidedAt: new Date(),
+        decisionNote: input.decision === "refuse" ? input.reason : null,
+      },
+    });
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        actorUserId,
+        action: approve ? "invoice.discount.approve" : "invoice.discount.refuse",
+        targetType: "InvoiceDiscount",
+        targetId: discountId,
+        afterValue: { invoiceId, amount: discount.amount.toString(), ...(input.decision === "refuse" ? { reason: input.reason } : result) },
+      },
+    });
+    return { status: approve ? ("APPLIED" as const) : ("REJECTED" as const), ...result };
   });
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { forbidden, notFound } from "next/navigation";
 import { InvoiceDetailView, type InvoiceDetailData } from "@/components/finance/InvoiceDetailView";
+import { discountWaits } from "@/lib/finance/discount-rules";
 import { canPayOnline, canRecordPayment } from "@/lib/finance/payment-access";
 import { getStudentInvoice } from "@/lib/finance/service";
 import { partPaymentFor } from "@/lib/finance/part-payment-service";
@@ -32,6 +33,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ code: 
     notFound();
   }
   const partPayment = await tenant.run((tx) => partPaymentFor(tx, tenant.tenantId, invoice));
+  const settings = await tenant.run((tx) => tx.schoolSettings.findUniqueOrThrow({ where: { tenantId: tenant.tenantId } }));
   const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
   return (
@@ -42,6 +44,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ code: 
       canPayOnline={canPayOnline(tenant) && !tenant.support}
       canRecordPayment={canRecordPayment(tenant) && !tenant.support}
       canChangeRules={tenant.role === "ADMIN" && !tenant.support}
+      canDecideDiscounts={tenant.role === "ADMIN" && !tenant.support}
+      discountsWait={discountWaits(settings.discountWorkflowMode, undefined, tenant.role)}
+      viewerId={session.userId}
       partPayment={plain(partPayment)}
       tenantName={tenant.tenantName}
     />

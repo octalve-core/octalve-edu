@@ -232,6 +232,14 @@ On top of `claude/octalve-faults-third` (6.51), so it cannot merge before it. It
 
 **Test state:** the whole suite on the branch in four lanes: 4829 passed, 3 failed, 57 skipped. The three are tests of twenty requests at once in the sign-in and account code, each refused a database connection; their files pass when run on their own (55 of 55). Use three lanes on a machine like this one: with four, such tests can find the local database out of connections. The new tests fail on the build without the change.
 
+### 6.60 A discount waits for an administrator when the school asks for that (task 0107) - on `claude/octalve-discount-approval`, tested, not merged
+
+**One migration, `20270102090000_discount_approval`**: `status` and the decision on `InvoiceDiscount` and `ProgramInvoiceDiscount`; every existing row is `APPLIED`. The maintainer runs it before the code. `lib/finance/discount-rules.ts` is the one rule: anywhere a discount is summed or listed counts `APPLIED` only. Not covered: a program fee item's percentage, which is part of the price list.
+
+**Behaviour that changes:** a school already set to "approval required" now has a finance officer's discounts wait; before, the setting did nothing.
+
+**Test state:** the whole suite, in three lanes: 5451 passed, 0 failed, 60 skipped. The 9 request tests failed on the code before. Type check clean, lint without errors, production build succeeds.
+
 ### 6.59 Checks on GitHub (task 0100) - on `claude/octalve-github-checks`, rehearsed, not merged
 
 `.github/workflows/ci.yml` runs types, lint, formatting of the changed files, the production build and the unit and integration tests on every pull request into `dev`, `master` and `prod`. `full-suite.yml` runs every project, and is started by hand; a new Playwright project must be named in its matrix. Neither reads a secret. A failed check does not stop a merge until a branch protection rule says so.
