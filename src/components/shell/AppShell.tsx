@@ -18,7 +18,8 @@ import { TopBarPlace } from "./TopBarPlace";
 import { QuickToolsTrigger } from "@/components/tools/QuickToolsTrigger";
 import type { SectionId, ShellSchool } from "./nav";
 
-export type ShellUser = { id: string; name: string | null; email: string | null };
+/// `family`: signed in with an access code (ADR 0020), so there are no account pages to link to.
+export type ShellUser = { id: string; name: string | null; email: string | null; family?: boolean };
 
 /// The signed-in app's frame, from the design artifact ("same shell, one brand tweak" — ported from AlEemaan's):
 ///  - `lg` and up: a 248 px sidebar (brand, school, navigation in foldable sections, the signed-in person pinned at its
@@ -79,7 +80,7 @@ export function AppShell({
 
             <div className="flex shrink-0 items-center gap-2">
               <ThemeToggle />
-              <ProfileMenu name={user.name} email={user.email} />
+              <ProfileMenu name={user.name} email={user.email} family={user.family} />
             </div>
           </header>
 
@@ -90,7 +91,7 @@ export function AppShell({
           </main>
         </div>
 
-        <MobileNav name={user.name} email={user.email} />
+        <MobileNav name={user.name} email={user.email} family={user.family} />
         <QuickToolsTrigger />
       </SidebarProvider>
     </ShellProvider>

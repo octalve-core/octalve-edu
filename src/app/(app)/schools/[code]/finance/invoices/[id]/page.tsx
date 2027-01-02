@@ -41,7 +41,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ code: 
       schoolCode={tenant.address}
       invoice={plain(invoice) as unknown as InvoiceDetailData}
       canManageFinance={canManageFinance && !tenant.support}
-      canPayOnline={canPayOnline(tenant) && !tenant.support}
+      canPayOnline={canPayOnline(tenant) && !tenant.support && !session.family}
       canRecordPayment={canRecordPayment(tenant) && !tenant.support}
       canChangeRules={tenant.role === "ADMIN" && !tenant.support}
       canDecideDiscounts={tenant.role === "ADMIN" && !tenant.support}

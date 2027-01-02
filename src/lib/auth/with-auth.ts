@@ -42,7 +42,8 @@ export type TenantAuthContext = AuthContext & {
 /// The Next.js route context of a `/…/[code]/…` route.
 export type TenantRouteContext = { params: Promise<{ code: string }> };
 
-export type PlainOptions = { tenant?: false; roles?: never; permissions?: never };
+/// `family` (ADR 0020): a plain route a session of an access code may use too. A school's routes take such a session by themselves, held to its own school as pupil or parent.
+export type PlainOptions = { tenant?: false; roles?: never; permissions?: never; family?: boolean };
 /// `area` is the part of the school this route belongs to (ADR 0017). It matters ONLY inside a platform administrator's support view, which is read-only
 /// and limited to the areas the school granted: a route that declares none is not reachable from a support view at all.
 export type TenantOptions = { tenant: true; roles?: readonly Role[]; permissions?: readonly Permission[]; area?: SupportArea };
@@ -99,16 +100,25 @@ export function withAuth(
       return noStore(fail("Cross-origin request blocked", 403, "CSRF"));
     }
 
-    const session = await getSessionFromRequest(req);
+    const session = await getSessionFromRequest(req, { family: true });
     if (!session) {
       return noStore(fail("Authentication required", 401, "UNAUTHENTICATED"));
+    }
+    // Refused unless the route says otherwise: a new route is closed to an access code until somebody opens it (ADR 0020).
+    if (session.family && !tenantOptions && !("family" in options && options.family)) {
+      return noStore(fail("Sign in with an e-mail address and password to do this.", 403, "FAMILY_SESSION"));
     }
 
     let auth: AuthContext | TenantAuthContext = session;
     if (tenantOptions) {
       // The URL's `[code]` is a lookup key and nothing more; the membership decides.
       const params = await (routeContext as TenantRouteContext | undefined)?.params;
-      const resolved = await resolveTenant({ userId: session.userId, code: params?.code ?? "", support: session.support });
+      const resolved = await resolveTenant({
+        userId: session.userId,
+        code: params?.code ?? "",
+        support: session.support,
+        family: session.family,
+      });
       if (!resolved.ok) {
         return noStore(
           resolved.status === 500

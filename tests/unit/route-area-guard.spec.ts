@@ -17,6 +17,8 @@ const PROGRAM_PEOPLE =
 
 const OUT_OF_REACH: Record<string, string> = {
   "finance/discounts/pending/route.ts": "finance is not a grantable area (ADR 0017)",
+  "people/students/[id]/access-code/route.ts": "access codes are sign-in secrets, which a support view must not read (ADR 0020)",
+  "people/guardians/[id]/access-code/route.ts": "access codes are sign-in secrets, which a support view must not read (ADR 0020)",
   "finance/fee-structures/route.ts": "finance is not a grantable area (ADR 0017)",
   "finance/invoices/route.ts": "finance is not a grantable area (ADR 0017)",
   "finance/invoices/[id]/route.ts": "finance is not a grantable area (ADR 0017)",

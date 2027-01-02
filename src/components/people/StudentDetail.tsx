@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AccessCodeCard } from "@/components/family/AccessCodeCard";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/Button";
@@ -237,10 +238,12 @@ export function StudentDetail({
                         Signs in as <strong className="text-fg">{student.account.name ?? "an unnamed account"}</strong>
                         {student.account.email ? ` (${student.account.email})` : ""} · {ROLE_LABELS[student.account.role]}
                       </p>
+                    ) : student.account.state === "code" ? (
+                      <p>Signs in with an access code. Linking an account replaces the code.</p>
                     ) : (
                       <p>
                         No sign-in yet, so there is nothing for {name} in the pupil&apos;s portal. Invite them on the Users page as a
-                        student, then link the account here.
+                        student, then link the account here, or make an access code.
                       </p>
                     )}
                   </div>
@@ -266,6 +269,17 @@ export function StudentDetail({
                     </div>
                   )}
                 </div>
+                {canEdit && live && student.account.state !== "linked" && (
+                  <div className="mt-4 border-t border-line pt-3">
+                    <AccessCodeCard
+                      schoolCode={schoolCode}
+                      kind="students"
+                      id={student.id}
+                      name={name}
+                      onChanged={() => void record.reload()}
+                    />
+                  </div>
+                )}
                 {student.account.state === "linked" && student.account.deactivated && (
                   <Alert variant="info" announce={false} className="mt-4">
                     This person&apos;s access was switched off on the Users page, so they can&apos;t sign in.
@@ -318,8 +332,21 @@ export function StudentDetail({
                         <p className="mt-0.5 text-xs text-fg-muted">
                           {link.guardian.account.state === "linked"
                             ? `Signs in as ${link.guardian.account.name ?? "an unnamed account"}${link.guardian.account.email ? ` (${link.guardian.account.email})` : ""}${link.guardian.account.deactivated ? ", access switched off" : ""}`
-                            : "No sign-in yet"}
+                            : link.guardian.account.state === "code"
+                              ? "Signs in with an access code"
+                              : "No sign-in yet"}
                         </p>
+                        {canEdit && live && link.guardian.account.state !== "linked" && (
+                          <div className="mt-2">
+                            <AccessCodeCard
+                              schoolCode={schoolCode}
+                              kind="guardians"
+                              id={link.guardian.id}
+                              name={`${link.guardian.firstName} ${link.guardian.lastName}`}
+                              onChanged={() => void guardians.reload()}
+                            />
+                          </div>
+                        )}
                       </div>
                       {canEdit && live && (
                         <div className="flex flex-wrap gap-2">

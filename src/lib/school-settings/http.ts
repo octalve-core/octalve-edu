@@ -20,6 +20,8 @@ export const updateSettingsSchema = z.object({
       multiCampusEnabled: z.boolean().optional(),
       mfaRequiredForTeaching: z.boolean().optional(),
       unsectionedClassApproval: z.nativeEnum(UnsectionedClassApproval).optional(),
+      accessCodesForGuardians: z.boolean().optional(),
+      accessCodesForStudents: z.boolean().optional(),
       timeZone: z
         .string()
         .refine(isSchoolTimeZone, { message: 'Must be the name of a time zone, such as "Africa/Lagos" or "UTC".' })

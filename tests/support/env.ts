@@ -132,6 +132,10 @@ process.env.FORCE_MOCK_PAYSTACK = "true";
 process.env.ALLOW_MOCK_PAYMENTS_IN_PRODUCTION = "true";
 process.env.PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY || "mock_sk_test_octalve_secret";
 
+/// The key of the access codes (task 0108); both servers and the in-process tests agree on it.
+export const TEST_ACCESS_CODE_SECRET = "test-access-code-secret-0123456789abcdef";
+process.env.ACCESS_CODE_SECRET = TEST_ACCESS_CODE_SECRET;
+
 /// The secret the servers under test hold as CRON_SECRET (task 0057): a scheduler's call to the dispatch route carries it as a bearer token. At least 16 characters, as the route demands.
 export const TEST_CRON_SECRET = "test-cron-secret-0123456789abcdef";
 

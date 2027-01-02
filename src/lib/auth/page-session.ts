@@ -5,7 +5,7 @@ import { RETURN_TO_HEADER, loginPathFor } from "./return-to";
 import { getSession } from "./session";
 
 /// Who is signed in, or null. Shared within one request, so the layout, the page and the page's title ask the database once.
-export const currentSession = cache(getSession);
+export const currentSession = cache(() => getSession({ family: true }));
 
 /// The session guard for PAGES (the API's is `withAuth`). Not signed in → /login, with the page that was asked for in
 /// the address, so signing in comes back to it (`return-to.ts`; that page then decides again who may see it).
@@ -14,8 +14,10 @@ export const currentSession = cache(getSession);
 ///
 /// It reads the session and nothing else, because it runs on every move between pages. What the shell shows (the person's schools and campuses, the "Platform" link) is read by the layout and the
 /// front door, which are drawn once for a full load: `places.ts`.
-export async function requirePageSession() {
+export async function requirePageSession(wanted: { family?: boolean } = {}) {
   const session = await currentSession();
   if (!session) redirect(loginPathFor((await headers()).get(RETURN_TO_HEADER)));
+  // A page that did not ask for access-code sessions is not for one (ADR 0020): the family goes to its own front door.
+  if (session.family && !wanted.family) redirect("/dashboard");
   return { session };
 }

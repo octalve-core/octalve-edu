@@ -8,7 +8,10 @@ import { getUserMemberships } from "@/lib/auth/memberships";
  * session-introspection call for any client (web, later mobile), and the
  * first route to use withAuth.
  */
-export const GET = withAuth(async (_req, auth) => {
-  const memberships = await getUserMemberships(auth.userId);
-  return ok({ user: auth.user, memberships });
-});
+export const GET = withAuth(
+  async (_req, auth) => {
+    const memberships = await getUserMemberships(auth.userId);
+    return ok({ user: auth.user, memberships });
+  },
+  { family: true },
+);

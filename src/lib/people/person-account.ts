@@ -7,12 +7,14 @@ import type { Prisma, Role } from "@prisma/client";
 export const ACCOUNT_SELECT = {
   role: true,
   deactivatedAt: true,
-  user: { select: { name: true, email: true } },
+  user: { select: { name: true, email: true, accessCodeOnly: true } },
 } satisfies Prisma.TenantMembershipSelect;
 type MembershipRow = Prisma.TenantMembershipGetPayload<{ select: typeof ACCOUNT_SELECT }>;
 
 export type PersonAccount =
   | { state: "none" }
+  /// An account made for an access code (ADR 0020): linking a real account replaces it.
+  | { state: "code" }
   | {
       state: "linked";
       userId: string;
@@ -31,6 +33,7 @@ export type AccountKind = keyof typeof ACCOUNT_ROLE;
 
 export function toPersonAccount(kind: AccountKind, userId: string | null, membership: MembershipRow | null): PersonAccount {
   if (!userId || !membership) return { state: "none" };
+  if (membership.user.accessCodeOnly) return { state: "code" };
   return {
     state: "linked",
     userId,

@@ -1351,6 +1351,7 @@ test.describe("catalog guard", () => {
     expect(rows.map((r) => r.relname).sort()).toEqual([
       "AcademicPeriod",
       "AcademicSession",
+      "AccessCode",
       "AdmissionCounter",
       "Announcement",
       "AssessmentComponent",

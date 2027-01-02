@@ -50,6 +50,7 @@ export type ResolveResult =
   /// the log; the caller only learns that the installation is misconfigured.
   | { ok: false; status: 403 | 500; code: "FORBIDDEN" | "TENANT_MISCONFIGURED" };
 
+const FAMILY_ROLES: readonly Role[] = ["PARENT", "STUDENT"];
 const FORBIDDEN: ResolveResult = { ok: false, status: 403, code: "FORBIDDEN" };
 
 /// `DEPLOYMENT_MODE=solo` only changes WHERE the tenant comes from (the install's one row), never whether the
@@ -73,6 +74,8 @@ export async function resolveTenant(input: {
   code: string;
   /// The support view this sign-in has open (session.support). Only consulted when the person has NO membership in the school: a real member is a member.
   support?: { tenantId: string; openedAt: Date };
+  /// Set for a session opened with an access code (ADR 0020): that one school, as pupil or parent, and nothing else.
+  family?: { tenantId: string };
 }): Promise<ResolveResult> {
   const address = parseSchoolAddress(input.code);
   if (!address) return FORBIDDEN;
@@ -111,6 +114,9 @@ export async function resolveTenant(input: {
     // The post the address names. The same person's, in the same school: the membership above is what makes it count.
     return { membership, acting: await postAt(tx, { tenantId: membership.tenant.id, userId: input.userId, campusId }) };
   });
+  if (input.family && (campusId !== null || membership?.tenant.id !== input.family.tenantId || !FAMILY_ROLES.includes(membership.role))) {
+    return FORBIDDEN;
+  }
   if (!membership) {
     // A support view is of the school, never of a post in it.
     if (!input.support || campusId !== null) return FORBIDDEN;

@@ -73,6 +73,7 @@ model AcademicPeriod {
   invoices      Invoice[]
   courseRegistrations CourseRegistration[]
   certificates        Certificate[]
+  accessCodes         AccessCode[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sessionId])

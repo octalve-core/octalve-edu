@@ -14,5 +14,5 @@ export const POST = withAuth(
       ok({ batch: await auth.tenant.run((tx) => executePromotion(tx, auth.tenant.tenantId, callerOf(auth), body)) }, {}, 201),
     ),
   ),
-  { tenant: true, roles: PROMOTION_ROLES } // no `area`: a platform support view is read-only, so it cannot roll a class,
+  { tenant: true, roles: PROMOTION_ROLES }, // no `area`: a platform support view is read-only, so it cannot roll a class,
 );

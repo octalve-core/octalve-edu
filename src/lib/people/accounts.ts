@@ -32,6 +32,25 @@ async function lockLinks(tx: Tx, tenantId: string, kind: AccountKind) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`account-link:${kind}:${tenantId}`}::text))`;
 }
 
+const isCodeAccount = async (tx: Tx, userId: string) =>
+  Boolean((await tx.user.findUnique({ where: { id: userId }, select: { accessCodeOnly: true } }))?.accessCodeOnly);
+
+/// The end of an account made for an access code: its codes stop (and their sessions with them) and its membership is switched off. The account stays, for what it did.
+async function retireCodeAccount(tx: Tx, tenantId: string, actorUserId: string, kind: AccountKind, recordId: string, userId: string) {
+  const owner = kind === "student" ? { studentId: recordId } : { guardianId: recordId };
+  await tx.accessCode.updateMany({ where: { tenantId, revokedAt: null, ...owner }, data: { revokedAt: new Date() } });
+  await tx.tenantMembership.updateMany({ where: { tenantId, userId }, data: { deactivatedAt: new Date() } });
+  await tx.auditLog.create({
+    data: {
+      tenantId,
+      actorUserId,
+      action: "ACCESS_CODE_ACCOUNT_REPLACED",
+      targetType: kind === "student" ? "StudentRecord" : "GuardianRecord",
+      targetId: recordId,
+    },
+  });
+}
+
 /// A campus administrator chooses among their own campus's members; a school administrator among everyone's.
 const campusRule = (tenant: TenantCtx): Prisma.TenantMembershipWhereInput =>
   tenant.role === "CAMPUS_ADMIN" ? { campusId: tenant.campusId } : {};
@@ -50,6 +69,7 @@ export async function linkableAccounts(
         tenantId: tenant.tenantId,
         deactivatedAt: null,
         role: ACCOUNT_ROLE[kind],
+        user: { accessCodeOnly: false },
         ...(kind === "student" ? { studentRecords: { none: {} } } : { guardianRecords: { none: {} } }),
         ...campusRule(tenant),
       },
@@ -76,7 +96,9 @@ export async function linkAccount(
       const record = await findRecord(tx, tenant, kind, recordId);
       if (!record) return refuse("NOT_FOUND");
       if (record.archivedAt) return refuse("ARCHIVED");
-      if (record.userId) return refuse("ALREADY_LINKED_ACCOUNT", { kind });
+      // An account made for an access code gives way to a real one (ADR 0020); any other has to be unlinked first.
+      const codeUserId = record.userId && (await isCodeAccount(tx, record.userId)) ? record.userId : null;
+      if (record.userId && !codeUserId) return refuse("ALREADY_LINKED_ACCOUNT", { kind });
       await lockLinks(tx, tenantId, kind);
       const member = await tx.tenantMembership.findFirst({
         where: { tenantId, userId: input.userId, deactivatedAt: null, ...campusRule(tenant) },
@@ -88,8 +110,11 @@ export async function linkAccount(
           ? await tx.studentRecord.findFirst({ where: { tenantId, userId: input.userId }, select: { id: true } })
           : await tx.guardianRecord.findFirst({ where: { tenantId, userId: input.userId }, select: { id: true } });
       if (taken) return refuse("ACCOUNT_TAKEN", { kind });
+      if (await isCodeAccount(tx, input.userId)) return refuse("ACCOUNT_MISMATCH", { kind });
+      // Nothing is written before this point (ADR 0002).
+      if (codeUserId) await retireCodeAccount(tx, tenantId, actorUserId, kind, recordId, codeUserId);
       try {
-        const where = { id: recordId, tenantId, userId: null, archivedAt: null };
+        const where = { id: recordId, tenantId, userId: codeUserId ? codeUserId : null, archivedAt: null };
         const done =
           kind === "student"
             ? await tx.studentRecord.updateMany({ where, data: { userId: input.userId } })
@@ -130,6 +155,7 @@ export async function unlinkAccount(
           ? await tx.studentRecord.updateMany({ where, data: { userId: null } })
           : await tx.guardianRecord.updateMany({ where, data: { userId: null } });
       if (done.count !== 1) return refuseAndRollBack("NOT_LINKED", { kind });
+      if (await isCodeAccount(tx, was)) await retireCodeAccount(tx, tenantId, actorUserId, kind, recordId, was);
       await auditPeople(tx, tenantId, actorUserId, spec.target, spec.unlinked, recordId, { userId: was });
       return { ok: true as const, account: { state: "none" } as PersonAccount };
     }),

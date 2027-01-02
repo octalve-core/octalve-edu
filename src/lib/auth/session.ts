@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { cookies as nextCookies } from "next/headers";
 import type { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { liveFamilySession, type FamilySession } from "@/lib/family/session-check";
 
 // Hand-rolled database sessions, ported from AlEemaan's verified
 // implementation and built to the fully hardened design in
@@ -51,7 +52,12 @@ const COOKIE_OPTIONS = {
 export type SessionUser = { id: string; name: string | null; email: string | null };
 /// The support view this sign-in has open, if any (ADR 0017): which school and since when. Only the RECORD - whether it is still allowed is decided per request.
 export type SessionSupport = { tenantId: string; openedAt: Date };
-export type ResolvedSession = { sessionId: string; userId: string; user: SessionUser; support?: SessionSupport };
+/// `family` is set for a session opened with an access code (ADR 0020). Such a session is returned only to a caller that asks for it: everywhere else it is not signed in.
+export type ResolvedSession = { sessionId: string; userId: string; user: SessionUser; support?: SessionSupport; family?: FamilySession };
+export type SessionWanted = { family?: boolean };
+
+/// A session opened with a code is bounded on its own, whatever else is chosen: it cannot be remembered.
+export const FAMILY_SESSION_MAX_AGE_SECONDS = SESSION_ONLY_MAX_AGE_SECONDS;
 
 function hashToken(token: string): string {
   return crypto.createHash("sha256").update(token).digest("hex");
@@ -72,11 +78,11 @@ function hashToken(token: string): string {
 export async function createSession(
   userId: string,
   userAgent?: string | null,
-  opts: { admin?: boolean; remember?: boolean } = {},
+  opts: { admin?: boolean; remember?: boolean; family?: { tenantId: string; accessCodeId: string } } = {},
 ): Promise<{ token: string; expires: Date; persistent: boolean }> {
   const token = crypto.randomBytes(32).toString("hex"); // 256-bit, server-generated, never client-supplied
   const tokenHash = hashToken(token);
-  const persistent = opts.remember === true;
+  const persistent = opts.remember === true && !opts.family;
 
   const now = Date.now();
   const modeSeconds = persistent ? SESSION_ABSOLUTE_MAX_AGE_SECONDS : SESSION_ONLY_MAX_AGE_SECONDS;
@@ -101,6 +107,7 @@ export async function createSession(
         expires,
         absoluteExpires,
         userAgent: userAgent ? userAgent.slice(0, MAX_USER_AGENT_LENGTH) : null,
+        ...(opts.family ? { familyTenantId: opts.family.tenantId, familyAccessCodeId: opts.family.accessCodeId } : {}),
       },
     });
 
@@ -155,19 +162,21 @@ export async function purgeExpiredSessions(now: Date = new Date()): Promise<numb
 }
 
 /// Reads the session cookie from an incoming request, hashes it, and looks up
-/// the (session, user) pair — null if no cookie, no matching row, or expired.
-export async function getSessionFromRequest(req: NextRequest): Promise<ResolvedSession | null> {
+/// the (session, user) pair — null if no cookie, no matching row, or expired. A session opened with an access code is null too, unless `family` says it is wanted.
+export async function getSessionFromRequest(req: NextRequest, wanted: SessionWanted = {}): Promise<ResolvedSession | null> {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
-  return token ? resolveToken(token) : null;
+  return token ? only(await resolveToken(token), wanted) : null;
 }
 
 /// Same as getSessionFromRequest, for Server Components that only have the
 /// cookies() API, not a NextRequest.
-export async function getSession(): Promise<ResolvedSession | null> {
+export async function getSession(wanted: SessionWanted = {}): Promise<ResolvedSession | null> {
   const store = await nextCookies();
   const token = store.get(SESSION_COOKIE_NAME)?.value;
-  return token ? resolveToken(token) : null;
+  return token ? only(await resolveToken(token), wanted) : null;
 }
+
+const only = (session: ResolvedSession | null, wanted: SessionWanted) => (session?.family && !wanted.family ? null : session);
 
 async function resolveToken(token: string): Promise<ResolvedSession | null> {
   const session = await prisma.session.findUnique({
@@ -187,11 +196,28 @@ async function resolveToken(token: string): Promise<ResolvedSession | null> {
     await prisma.session.update({ where: { id: session.id }, data: { lastUsedAt: now, expires: idleExpiry } }).catch(() => undefined);
   }
 
+  // A session of a code is only ever that: where the code no longer holds there is no session, never an ordinary one.
+  let family: FamilySession | undefined;
+  if (session.familyTenantId || session.familyAccessCodeId) {
+    const live =
+      session.familyTenantId && session.familyAccessCodeId
+        ? await liveFamilySession(session.familyTenantId, session.familyAccessCodeId, session.userId)
+        : null;
+    if (!live) return null;
+    family = live;
+  }
+
   const support =
     session.supportTenantId && session.supportOpenedAt
       ? { tenantId: session.supportTenantId, openedAt: session.supportOpenedAt }
       : undefined;
-  return { sessionId: session.id, userId: session.userId, user: session.user, ...(support ? { support } : {}) };
+  return {
+    sessionId: session.id,
+    userId: session.userId,
+    user: session.user,
+    ...(support ? { support } : {}),
+    ...(family ? { family } : {}),
+  };
 }
 
 /// `expires` null → a browser-session cookie (no Expires / Max-Age attribute): the

@@ -21,7 +21,7 @@ const SHEET_ROW =
 /// the desktop sidebar; a section of one has no heading), pages that aren't built yet, Profile, and Sign out. The sheet is a
 /// native modal `<dialog>`, so the focus trap, Escape, an inert page behind it and focus returning to "More" come from
 /// the platform rather than hand-rolled code.
-export function MobileNav({ name, email }: { name: string | null; email: string | null }) {
+export function MobileNav({ name, email, family = false }: { name: string | null; email: string | null; family?: boolean }) {
   const pathname = usePathname();
   const { userId, schools, school, home, platform } = useShell();
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -175,12 +175,14 @@ export function MobileNav({ name, email }: { name: string | null; email: string 
                 </span>
               </li>
             ))}
-            <li>
-              <Link href="/account" className={`${SHEET_ROW} ${FOCUS_RING}`}>
-                <UserIcon className="h-5 w-5" />
-                Profile
-              </Link>
-            </li>
+            {!family && (
+              <li>
+                <Link href="/account" className={`${SHEET_ROW} ${FOCUS_RING}`}>
+                  <UserIcon className="h-5 w-5" />
+                  Profile
+                </Link>
+              </li>
+            )}
           </ul>
 
           <div className="mt-2 border-t border-line pt-3">

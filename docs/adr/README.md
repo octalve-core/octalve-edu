@@ -51,3 +51,4 @@ Plans and phase records link to the ADR instead of re-arguing the reason.
 | [0017](0017-support-access-is-granted-by-the-school-read-only-and-audited.md) | A platform administrator sees a school's data only when the school grants it: read-only, time-limited, scoped and audited | accepted |
 | [0018](0018-results-are-approved-by-assignment-generally-per-section-or-per-class.md) | Results are approved by assignment: generally, per section or per class | accepted |
 | [0019](0019-a-person-holds-a-role-at-each-campus-and-acts-at-one-at-a-time.md) | A person can hold a role at each of several campuses, and acts at one of them at a time | accepted |
+| [0020](0020-families-without-an-account-sign-in-with-an-access-code.md) | A family without an account signs in with an access code that opens that family's portal only | accepted |

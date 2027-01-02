@@ -123,6 +123,8 @@ export async function listMembers(
   const place = { ...(filters.role ? { role: filters.role } : {}), ...(campusId ? { campusId } : {}) };
   const where: Prisma.TenantMembershipWhereInput = {
     tenantId: tenant.tenantId,
+    // An account made for an access code is looked after on the pupil's or guardian's record, not here (ADR 0020).
+    NOT: { user: { accessCodeOnly: true } },
     ...(filters.role || campusId ? { OR: [place, { posts: { some: place } }] } : {}),
     ...(filters.status === "active" ? { deactivatedAt: null } : filters.status === "deactivated" ? { deactivatedAt: { not: null } } : {}),
     ...(filters.q
@@ -180,8 +182,8 @@ export type MemberResult = { ok: true; member: PublicMember; changed: boolean } 
 const isPostRole = (role: Role) => (POST_ROLES as readonly Role[]).includes(role);
 
 const find = (tx: Tx, tenantId: string, userId: string) =>
-  tx.tenantMembership.findUnique({
-    where: { userId_tenantId: { userId, tenantId } },
+  tx.tenantMembership.findFirst({
+    where: { userId, tenantId, user: { accessCodeOnly: false } },
     select: { id: true, standing: true, standingUntil: true, ...MEMBER_SELECT },
   });
 

@@ -22,6 +22,8 @@ test.describe("SchoolSettings Pure Rules", () => {
     multiCampusEnabled: false,
     mfaRequiredForTeaching: true,
     unsectionedClassApproval: UnsectionedClassApproval.GENERAL_OR_CLASS_ONLY,
+    accessCodesForGuardians: false,
+    accessCodesForStudents: false,
     timeZone: "UTC",
     updatedAt: new Date("2026-10-10T12:00:00Z"),
   };

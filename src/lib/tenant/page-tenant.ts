@@ -21,9 +21,9 @@ export async function requireTenantPage(
   session: ResolvedSession;
   tenant: TenantContext & { run<T>(fn: (tx: Tx) => Promise<T>): Promise<T> };
 }> {
-  const { session } = await requirePageSession();
+  const { session } = await requirePageSession({ family: true });
 
-  const resolved = await resolveTenant({ userId: session.userId, code, support: session.support });
+  const resolved = await resolveTenant({ userId: session.userId, code, support: session.support, family: session.family });
   if (!resolved.ok) {
     if (resolved.status === 500) throw new Error("Tenant misconfigured — the cause is in the server log (TENANT_MISCONFIGURED)");
     forbidden();

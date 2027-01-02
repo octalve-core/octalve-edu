@@ -101,6 +101,7 @@ model Tenant {
   formMarkingAudits     FormMarkingAudit[]
   formTurnIns           FormTurnIn[]
   formTurnInAudits      FormTurnInAudit[]
+  accessCodes AccessCode[]
 }
 
 /// A branch/campus under one tenant (PRD §7) — distinct from multi-tenancy:

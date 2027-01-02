@@ -14,7 +14,7 @@ const ITEM =
 
 /// The top-bar account menu: avatar (+ name from `sm` up) opening Profile, Settings (soon, for an administrator of the
 /// school in view) and Sign out. A disclosure (see `useDisclosure`), not an ARIA `menu`.
-export function ProfileMenu({ name, email }: { name: string | null; email: string | null }) {
+export function ProfileMenu({ name, email, family = false }: { name: string | null; email: string | null; family?: boolean }) {
   const { open, toggle, panelId, buttonRef, rootProps } = useDisclosure();
   const { userId, home } = useShell();
   const { signOut, pending, error, question } = useSignOut(userId);
@@ -56,10 +56,12 @@ export function ProfileMenu({ name, email }: { name: string | null; email: strin
           </div>
           <div className="my-1 h-px bg-line" />
 
-          <Link href="/account" className={`${ITEM} ${FOCUS_RING}`}>
-            <UserIcon className="h-4 w-4" />
-            Profile
-          </Link>
+          {!family && (
+            <Link href="/account" className={`${ITEM} ${FOCUS_RING}`}>
+              <UserIcon className="h-4 w-4" />
+              Profile
+            </Link>
+          )}
           <Link href="/video-guide" className={`${ITEM} ${FOCUS_RING}`}>
             <MonitorIcon className="h-4 w-4" />
             Video guide

@@ -28,6 +28,8 @@ model User {
   /// school's data (no RLS bypass). Set by `pnpm platform-admin:make`, and for the first person of an empty installation by `platform_first_admin` (the set-up
   /// page, task 0096). The trigger `user_platform_admin_guard` refuses a change by the app's own database account.
   isPlatformAdmin Boolean   @default(false)
+  /// Task 0108 (ADR 0020): an account made for an access code. It has no e-mail address and no password, belongs to one school, and is only ever a pupil or a parent.
+  accessCodeOnly  Boolean   @default(false)
 
   sessions              Session[]
   supportGrantsReceived SupportGrant[]       @relation("SupportGrantee")
@@ -52,6 +54,7 @@ model User {
   markingAudits          FormMarkingAudit[]     @relation("MarkingAuditActor")
   turnInsMarked          FormTurnIn[]           @relation("TurnInsMarked")
   turnInAudits           FormTurnInAudit[]      @relation("TurnInAuditActor")
+  accessCodes            AccessCode[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -82,6 +85,11 @@ model Session {
   /// A platform administrator's open support view (ADR 0017): which school and since when. Whether it is still allowed is decided from the grant on every request.
   supportTenantId String?
   supportOpenedAt DateTime?
+
+  /// Task 0108: set together for a session opened with an access code, and never otherwise (a database CHECK). Such a session is this school's family session, no more.
+  familyTenantId     String?
+  familyAccessCodeId String?
+  accessCode         AccessCode? @relation(fields: [familyTenantId, familyAccessCodeId], references: [tenantId, id], onDelete: Cascade)
 
   supportTenant Tenant? @relation(fields: [supportTenantId], references: [id], onDelete: SetNull)
   user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -177,4 +185,31 @@ model EmailChangeToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// Task 0108 (ADR 0020): an access code of one pupil or one guardian. Only a slow hash of it is kept. It works while it is not revoked and its term is the current one.
+model AccessCode {
+  id              String    @id @default(cuid())
+  tenantId        String
+  /// The account the code signs in to (`User.accessCodeOnly`).
+  userId          String
+  /// Exactly one of the two (a database CHECK).
+  studentId       String?
+  guardianId      String?
+  periodId        String
+  codeHash        String
+  createdByUserId String
+  createdAt       DateTime  @default(now())
+  revokedAt       DateTime?
+
+  tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user     User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  student  StudentRecord?  @relation(fields: [tenantId, studentId], references: [tenantId, id], onDelete: Cascade)
+  guardian GuardianRecord? @relation(fields: [tenantId, guardianId], references: [tenantId, id], onDelete: Cascade)
+  period   AcademicPeriod  @relation(fields: [tenantId, periodId], references: [tenantId, id], onDelete: Cascade)
+  sessions Session[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, studentId])
+  @@index([tenantId, guardianId])
 }

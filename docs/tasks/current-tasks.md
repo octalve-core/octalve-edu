@@ -1115,3 +1115,11 @@
 
 - [x] School and program invoices; approve and refuse; the screens
 - [x] Tests: the whole suite, in three lanes: 5451 passed, 0 failed, 60 skipped. The 9 request tests failed on the code before. Type check clean, lint without errors, production build succeeds.
+
+## TASK-0108: Families without an account sign in with an access code
+
+[Task file](0108-family-access-codes.md). On top of task 0107. ADR 0020. One migration.
+
+- [x] Codes, class slips, the family sign-in, what a code session may do
+- [x] Tests: the whole suite on top of task 0107, in three lanes: 5469 passed, 0 failed, 60 skipped. Type check clean, lint without errors, production build succeeds. The new tests use routes and screens that did not exist before. Not exercised: a class of 100 slips, printing on paper, and a server with the secret unset.
+

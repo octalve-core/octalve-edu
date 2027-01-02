@@ -13,7 +13,7 @@ import { supportBanner } from "@/lib/support/session";
 /// extra. What the shell shows is never what decides access. The sidebar's two remembered choices are cookies read here, like
 /// the theme, so the first paint already has the right width and the right folded sections.
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  const { session } = await requirePageSession();
+  const { session } = await requirePageSession({ family: true });
   const [places, platform, support, jar] = await Promise.all([
     placesOf(session.userId),
     isPlatformAdmin(session.userId),
@@ -28,7 +28,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
 
   return (
     <AppShell
-      user={{ id: session.userId, name: session.user.name, email: session.user.email }}
+      user={{ id: session.userId, name: session.user.name, email: session.user.email, family: Boolean(session.family) }}
       schools={schools}
       platform={platform}
       support={support}

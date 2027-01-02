@@ -19,6 +19,8 @@ export const ALLOWED_SETTING_FIELDS = [
   "multiCampusEnabled",
   "mfaRequiredForTeaching",
   "unsectionedClassApproval",
+  "accessCodesForGuardians",
+  "accessCodesForStudents",
   "timeZone",
 ] as const;
 
@@ -35,6 +37,8 @@ export interface UpdatableSettings {
   multiCampusEnabled?: boolean;
   mfaRequiredForTeaching?: boolean;
   unsectionedClassApproval?: UnsectionedClassApproval;
+  accessCodesForGuardians?: boolean;
+  accessCodesForStudents?: boolean;
   timeZone?: string;
 }
 
@@ -54,6 +58,10 @@ export function isControlWeakened(field: UpdatableSettingField, fromValue: unkno
     return true;
   }
   if (field === "discountWorkflowMode" && fromValue === "APPROVAL_REQUIRED" && toValue === "MANUAL_OVERRIDE") {
+    return true;
+  }
+  // opening a second way to sign in (ADR 0020)
+  if ((field === "accessCodesForGuardians" || field === "accessCodesForStudents") && fromValue === false && toValue === true) {
     return true;
   }
   // widening who may approve results (ADR 0018, amendment of 2026-10-23)
@@ -134,6 +142,8 @@ export function validateSettingsPayload(payload: unknown):
       case "feeReminderEnabled":
       case "multiCampusEnabled":
       case "mfaRequiredForTeaching":
+      case "accessCodesForGuardians":
+      case "accessCodesForStudents":
         if (typeof val !== "boolean") {
           errors.push(`Field "${key}" must be a boolean.`);
         } else {
