@@ -588,6 +588,11 @@ model ProgramInvoiceDiscount {
   reason          String
   appliedByUserId String
   createdAt       DateTime @default(now())
+  /// Task 0107, as on `InvoiceDiscount`.
+  status          DiscountStatus @default(APPLIED)
+  decidedByUserId String?
+  decidedAt       DateTime?
+  decisionNote    String?
 
   invoice ProgramInvoice @relation(fields: [tenantId, programId, invoiceId], references: [tenantId, programId, id], onDelete: Restrict)
 

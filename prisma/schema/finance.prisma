@@ -102,6 +102,13 @@ model Payment {
   @@index([tenantId, providerRef])
 }
 
+/// Task 0107: where a discount stands. Only an APPLIED one has come off the invoice; a PENDING one waits for an administrator; a REJECTED one was refused. Used by program invoices too.
+enum DiscountStatus {
+  APPLIED
+  PENDING
+  REJECTED
+}
+
 /// Audited fee discounts, waivers or scholarships applied to an invoice.
 model InvoiceDiscount {
   id               String               @id @default(cuid())
@@ -113,6 +120,11 @@ model InvoiceDiscount {
   appliedByUserId  String
   approvedByUserId String?
   createdAt        DateTime             @default(now())
+  status           DiscountStatus       @default(APPLIED)
+  /// Who approved or refused a waiting one, when, and why it was refused.
+  decidedByUserId  String?
+  decidedAt        DateTime?
+  decisionNote     String?
 
   tenant  Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   invoice Invoice @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: Cascade)

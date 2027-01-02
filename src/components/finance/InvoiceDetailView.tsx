@@ -13,6 +13,7 @@ import { reasonOf, sendJson, type Reply } from "@/components/auth/postJson";
 import { formatNaira } from "@/lib/finance/format";
 import { balanceOf } from "@/lib/finance/open-invoice";
 import { PaystackMockModal } from "./PaystackMockModal";
+import { DiscountDecision } from "./DiscountDecision";
 
 export interface InvoiceDetailData {
   id: string;
@@ -58,6 +59,10 @@ export interface InvoiceDetailData {
     mode: "MANUAL_OVERRIDE" | "APPROVAL_REQUIRED";
     appliedByUserId: string;
     createdAt: string;
+    /// Task 0107. The family is sent applied ones only, without these.
+    status?: "APPLIED" | "PENDING" | "REJECTED";
+    askedBy?: string | null;
+    decisionNote?: string | null;
   }>;
 }
 
@@ -77,6 +82,12 @@ interface InvoiceDetailViewProps {
   canRecordPayment: boolean;
   /// May mark the invoice "pay in full" (the school's administrator only; the API checks again).
   canChangeRules?: boolean;
+  /// Task 0107: may approve or refuse a waiting discount (the school's administrator).
+  canDecideDiscounts?: boolean;
+  /// Task 0107: a discount this person gives waits for an administrator.
+  discountsWait?: boolean;
+  /// The signed-in person, who never decides a discount they asked for.
+  viewerId?: string;
   partPayment?: PartPaymentInfo;
   onRefresh?: () => void;
   tenantName?: string;
@@ -89,6 +100,9 @@ export function InvoiceDetailView({
   canPayOnline,
   canRecordPayment,
   canChangeRules = false,
+  canDecideDiscounts = false,
+  discountsWait = false,
+  viewerId,
   partPayment: initialPartPayment,
   onRefresh,
   tenantName = "School of Record",
@@ -120,7 +134,6 @@ export function InvoiceDetailView({
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
   const [discountAmount, setDiscountAmount] = useState<string>("");
   const [discountReason, setDiscountReason] = useState<string>("");
-  const [discountMode, setDiscountMode] = useState<string>("MANUAL_OVERRIDE");
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [isSubmittingDiscount, setIsSubmittingDiscount] = useState(false);
 
@@ -131,8 +144,10 @@ export function InvoiceDetailView({
   const isFullySettled = invoice.status === "PAID" || remainingBalance === 0;
   const isWaived = invoice.status === "WAIVED";
 
-  // Total discounts applied
-  const totalDiscountsNum = invoice.discounts.reduce((sum, d) => sum + Number(d.amount), 0);
+  // Total discounts applied: a waiting or refused one has taken nothing off.
+  const totalDiscountsNum = invoice.discounts
+    .filter((d) => (d.status ?? "APPLIED") === "APPLIED")
+    .reduce((sum, d) => sum + Number(d.amount), 0);
 
   // Refresh invoice data from API
   const refreshInvoice = async () => {
@@ -293,7 +308,6 @@ export function InvoiceDetailView({
   const handleOpenDiscountModal = () => {
     setDiscountAmount("");
     setDiscountReason("");
-    setDiscountMode("MANUAL_OVERRIDE");
     setDiscountError(null);
     setIsDiscountModalOpen(true);
   };
@@ -313,7 +327,6 @@ export function InvoiceDetailView({
     const res = await sendJson(`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/discount`, "POST", {
       amount: amountNum,
       reason: discountReason,
-      mode: discountMode,
     });
     if (!res.ok) {
       setDiscountError(refusalText(res, "The discount could not be applied."));
@@ -321,7 +334,9 @@ export function InvoiceDetailView({
     } else {
       setNotification({
         type: "success",
-        message: `Discount of ${formatNaira(amountNum)} applied successfully.`,
+        message: discountsWait
+          ? `The discount of ${formatNaira(amountNum)} was sent to an administrator. Nothing comes off until they approve it.`
+          : `Discount of ${formatNaira(amountNum)} applied successfully.`,
       });
       setIsDiscountModalOpen(false);
       await refreshInvoice();
@@ -503,28 +518,39 @@ export function InvoiceDetailView({
         {invoice.discounts.length > 0 && (
           <div className="py-6 border-b border-line">
             <h3 className="text-sm font-semibold tracking-wide text-fg-2 uppercase mb-3">Applied Discounts & Waivers</h3>
-            <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-field/70 border-b border-line text-xs font-semibold text-fg-muted uppercase">
-                  <tr>
-                    <th className="py-3 px-4">Reason / Notes</th>
-                    <th className="py-3 px-4">Workflow Mode</th>
-                    <th className="py-3 px-4">Applied Date</th>
-                    <th className="py-3 px-4 text-right">Discount Amount</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {invoice.discounts.map((discount) => (
-                    <tr key={discount.id} className="hover:bg-field/30">
-                      <td className="py-3 px-4 font-medium text-fg">{discount.reason}</td>
-                      <td className="py-3 px-4 text-xs font-mono text-fg-muted">{discount.mode}</td>
-                      <td className="py-3 px-4 text-xs text-fg-muted">{new Date(discount.createdAt).toLocaleDateString()}</td>
-                      <td className="py-3 px-4 text-right font-mono text-ok-fg">-{formatNaira(discount.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+              {invoice.discounts.map((discount) => {
+                const status = discount.status ?? "APPLIED";
+                return (
+                  <li key={discount.id} className="space-y-2 px-4 py-3 text-sm">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                      <span className="min-w-0 break-words font-medium text-fg">{discount.reason}</span>
+                      <span className={`font-mono ${status === "APPLIED" ? "text-ok-fg" : "text-fg-muted"}`}>
+                        {status === "APPLIED" ? "-" : ""}
+                        {formatNaira(discount.amount)}
+                      </span>
+                    </div>
+                    <p className={status === "PENDING" ? "text-xs font-semibold text-warn-fg" : "text-xs text-fg-muted"}>
+                      {status === "APPLIED" && "Taken off"}
+                      {status === "REJECTED" && `Refused${discount.decisionNote ? `: ${discount.decisionNote}` : ""}`}
+                      {status === "PENDING" && `Waiting for an administrator${discount.askedBy ? ` (asked by ${discount.askedBy})` : ""}`}
+                      {" · "}
+                      <span className="font-normal text-fg-muted">{new Date(discount.createdAt).toLocaleDateString()}</span>
+                    </p>
+                    {status === "PENDING" && canDecideDiscounts && discount.appliedByUserId !== viewerId && (
+                      <DiscountDecision
+                        url={`/api/v1/schools/${schoolCode}/finance/invoices/${invoice.id}/discounts/${discount.id}/decision`}
+                        label={`the ${formatNaira(discount.amount)} discount`}
+                        onDone={async (result) => {
+                          setNotification({ type: result.ok ? "success" : "error", message: result.message });
+                          await refreshInvoice();
+                        }}
+                      />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
           </div>
         )}
 
@@ -736,15 +762,11 @@ export function InvoiceDetailView({
             required
           />
 
-          <SelectField
-            label="Workflow Mode"
-            value={discountMode}
-            onChange={(e) => setDiscountMode(e.target.value)}
-            options={[
-              { value: "MANUAL_OVERRIDE", label: "Manual Direct Override" },
-              { value: "APPROVAL_REQUIRED", label: "Require Principal Approval" },
-            ]}
-          />
+          {discountsWait && (
+            <p className="text-sm text-fg-muted">
+              This waits for an administrator of the school. Nothing comes off the invoice until they approve it.
+            </p>
+          )}
 
           {discountError && <Alert variant="error">{discountError}</Alert>}
 
@@ -753,7 +775,7 @@ export function InvoiceDetailView({
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={isSubmittingDiscount}>
-              {isSubmittingDiscount ? "Applying..." : "Apply Discount"}
+              {isSubmittingDiscount ? "Sending..." : discountsWait ? "Send for approval" : "Apply Discount"}
             </Button>
           </div>
         </form>

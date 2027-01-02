@@ -22,6 +22,7 @@ export const POST = withAuth(
             mode: body.mode,
           },
           auth.userId,
+          auth.tenant.role,
         );
         return ok(res, {}, 201);
       } catch (err: unknown) {

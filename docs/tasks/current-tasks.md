@@ -1108,3 +1108,10 @@
 - [x] Types, lint, build and quick tests on every pull request; the whole suite started by hand
 - [x] Rehearsed on a computer in a fresh clone with no `.env`: 2219 unit and integration tests passed
 - [ ] First run on GitHub
+
+## TASK-0107: A discount waits for an administrator when the school asks for that
+
+[Task file](0107-discounts-wait-for-an-administrator.md). Built on `claude/octalve-discount-approval`. One migration.
+
+- [x] School and program invoices; approve and refuse; the screens
+- [x] Tests: the whole suite, in three lanes: 5451 passed, 0 failed, 60 skipped. The 9 request tests failed on the code before. Type check clean, lint without errors, production build succeeds.

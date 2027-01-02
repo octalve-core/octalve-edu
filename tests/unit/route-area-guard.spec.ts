@@ -16,6 +16,7 @@ const PROGRAM_PEOPLE =
   "not a grantable area: the people of a program (names, birth dates, phone numbers, standing) are the school's own records, which a support view must not read";
 
 const OUT_OF_REACH: Record<string, string> = {
+  "finance/discounts/pending/route.ts": "finance is not a grantable area (ADR 0017)",
   "finance/fee-structures/route.ts": "finance is not a grantable area (ADR 0017)",
   "finance/invoices/route.ts": "finance is not a grantable area (ADR 0017)",
   "finance/invoices/[id]/route.ts": "finance is not a grantable area (ADR 0017)",

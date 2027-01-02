@@ -109,7 +109,7 @@ async function taken(invoiceId: string, naira: number) {
 }
 const fulfil = (reference: string) => () => fulfillPayment(reference, { tenantIdOverride: school.id });
 const discount = (invoiceId: string, amount: number) => () =>
-  applyInvoiceDiscount(trustedTenantId(school.id), invoiceId, { amount, reason: "Sibling" }, admin.id);
+  applyInvoiceDiscount(trustedTenantId(school.id), invoiceId, { amount, reason: "Sibling" }, admin.id, "ADMIN");
 const record = (tenant: TestTenant, invoiceId: string, amount: number, reference?: string) =>
   recordManualPayment(
     trustedTenantId(tenant.id),

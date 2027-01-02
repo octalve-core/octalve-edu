@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { fail } from "@/lib/api/envelope";
-import { FinanceConflict, FinanceNotFound, FinanceRefusal, FulfilmentRefusal } from "./service";
+import { FinanceConflict, FinanceNotFound, FinanceRefusal, FulfilmentRefusal, FinanceForbidden } from "./service";
 import { DiscountWorkflowMode } from "@prisma/client";
 
 export const createFeeStructureSchema = z.object({
@@ -43,6 +43,11 @@ export const recordManualPaymentSchema = z.object({
   note: z.string().trim().max(255).optional(),
 });
 
+export const discountDecisionSchema = z.discriminatedUnion("decision", [
+  z.strictObject({ decision: z.literal("approve") }),
+  z.strictObject({ decision: z.literal("refuse"), reason: z.string().trim().min(3, "Say why.").max(255) }),
+]);
+
 export const applyDiscountSchema = z.object({
   amount: z.coerce.number().positive("Discount amount must be positive"),
   reason: z.string().trim().min(2, "Reason is required").max(255),
@@ -53,6 +58,7 @@ export const applyDiscountSchema = z.object({
 /// shown is a 400 with its message, a missing record - or one the caller may not see - is the same 404, and anything else is logged and
 /// answered with a generic 500. Raw error text (database messages, stack hints) never reaches the client.
 export function financeFailure(err: unknown, context: string): Response {
+  if (err instanceof FinanceForbidden) return fail(err.message, 403, "FORBIDDEN");
   if (err instanceof FinanceConflict) return fail(err.message, 409, "CONFLICT");
   if (err instanceof FinanceRefusal) return fail(err.message, 400, "REFUSED");
   // a payment the gateway does not confirm (unknown reference, still pending, not successful, amount differs): the message is written for the webhook's log, so it is not shown

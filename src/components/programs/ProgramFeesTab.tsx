@@ -13,6 +13,7 @@ import { failureText } from "@/components/academics/useApi";
 import type { Reply } from "@/components/auth/postJson";
 import { SectionTabs } from "@/components/forms/SectionTabs";
 import { formatNaira } from "@/lib/finance/format";
+import { DiscountDecision } from "@/components/finance/DiscountDecision";
 import type { FeeItem, InvoiceDetail, InvoiceRow, PlanView } from "@/lib/programs/fees-service";
 import { when, type ProgramDetail } from "@/components/programs/model";
 import { KIND_TEXT } from "@/components/programs/people-model";
@@ -320,11 +321,32 @@ function InvoiceBody({
           </li>
         ))}
         {inv.discounts.map((d) => (
-          <li key={d.id} className="flex justify-between gap-3 text-fg-muted">
-            <span className="break-words">
-              Discount: {d.reason} ({d.by})
-            </span>
-            <span className="shrink-0">−{formatNaira(d.amount)}</span>
+          <li key={d.id} className="space-y-2 text-fg-muted">
+            <div className="flex justify-between gap-3">
+              <span className="break-words">
+                {d.status === "PENDING"
+                  ? "Discount waiting for an administrator"
+                  : d.status === "REJECTED"
+                    ? "Discount refused"
+                    : "Discount"}
+                : {d.reason} ({d.by}){d.status === "REJECTED" && d.note ? `. ${d.note}` : ""}
+              </span>
+              <span className="shrink-0">
+                {d.status === "APPLIED" ? "−" : ""}
+                {formatNaira(d.amount)}
+              </span>
+            </div>
+            {d.status === "PENDING" && inv.can.decide && !d.mine && (
+              <DiscountDecision
+                url={`${base}/discounts/${encodeURIComponent(d.id)}/decision`}
+                label={`the ${formatNaira(d.amount)} discount`}
+                onDone={(result) => {
+                  setNotice({ variant: result.ok ? "success" : "error", text: result.message });
+                  setReload((n) => n + 1);
+                  onChanged();
+                }}
+              />
+            )}
           </li>
         ))}
       </ul>
@@ -409,7 +431,7 @@ function InvoiceBody({
             void act(
               "discount",
               () => sendJson(`${base}/discounts`, "POST", { amount: parseAmount(discount), reason: reason.trim() }),
-              "The discount was applied.",
+              inv.discountsWait ? "Sent to an administrator. Nothing comes off until they approve it." : "The discount was applied.",
             ).then((r) => {
               if (r?.ok) {
                 setDiscount("");
@@ -418,7 +440,12 @@ function InvoiceBody({
             });
           }}
         >
-          <p className="text-sm font-semibold text-fg">Give a discount</p>
+          <p className="text-sm font-semibold text-fg">{inv.discountsWait ? "Ask for a discount" : "Give a discount"}</p>
+          {inv.discountsWait && (
+            <p className="text-xs text-fg-muted">
+              It waits for an administrator of the school, and nothing comes off until they approve it.
+            </p>
+          )}
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField
               label="Discount amount"
@@ -441,7 +468,7 @@ function InvoiceBody({
             loading={busy === "discount"}
             disabled={discount === "" || Boolean(discountProblem) || reason.trim().length < 3}
           >
-            Apply discount
+            {inv.discountsWait ? "Send for approval" : "Apply discount"}
           </Button>
         </form>
       )}

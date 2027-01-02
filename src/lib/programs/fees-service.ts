@@ -1,3 +1,4 @@
+import { ALREADY_WAITING, discountWaits, NOT_YOUR_OWN, type DiscountDecision } from "@/lib/finance/discount-rules";
 import {
   Prisma,
   ProgramPlaceStatus,
@@ -536,7 +537,10 @@ export async function addFeeToOpenInvoices(
         : null;
     const invoices = await tx.programInvoice.findMany({
       where: { tenantId, programId, periodKey },
-      include: { participant: { select: { id: true, kind: true, campusId: true, groupId: true } }, discounts: { select: { id: true } } },
+      include: {
+        participant: { select: { id: true, kind: true, campusId: true, groupId: true } },
+        discounts: { where: { status: "APPLIED" }, select: { id: true } },
+      },
     });
     const people = new Map(
       (await billingPeople(tx, { tenantId, programId, id: { in: invoices.map((i) => i.participantId) } }, today())).map((p) => [p.id, p]),
@@ -720,10 +724,22 @@ export type InvoiceDetail = InvoiceRow & {
     reference: string;
     recordedBy: string | null;
   }[];
-  discounts: { id: string; amount: number; reason: string; by: string; at: string }[];
+  /// `status` (task 0107): only an APPLIED one has come off; a PENDING one waits for a school administrator.
+  discounts: {
+    id: string;
+    amount: number;
+    reason: string;
+    by: string;
+    at: string;
+    status: "APPLIED" | "PENDING" | "REJECTED";
+    note: string | null;
+    mine: boolean;
+  }[];
+  /// Task 0107: a discount this person gives waits for a school administrator.
+  discountsWait: boolean;
   /// The part-payment rule that applies, in words (the school's money, one rule), and whether the person looking can record a payment.
   rule: string;
-  can: { pay: boolean; discount: boolean; payInFull: boolean };
+  can: { pay: boolean; discount: boolean; payInFull: boolean; decide: boolean };
   programStatus: string;
 };
 
@@ -749,6 +765,7 @@ export async function getInvoice(auth: TenantAuthContext, programId: string, inv
       ]),
     ]);
     const base = toRow(row, groups, new Map(links.map((l) => [l.campus.id, l.campus.name])));
+    const { discountWorkflowMode } = await tx.schoolSettings.findUniqueOrThrow({ where: { tenantId } });
     const open = row.status === "UNPAID" || row.status === "PARTIALLY_PAID";
     return done({
       ...base,
@@ -778,9 +795,13 @@ export async function getInvoice(auth: TenantAuthContext, programId: string, inv
         reason: d.reason,
         by: names.get(d.appliedByUserId) ?? "A person who has left",
         at: d.createdAt.toISOString(),
+        status: d.status,
+        note: d.decisionNote,
+        mine: d.appliedByUserId === actorUserId,
       })),
       rule: describePolicy(policy, row.totalAmount, row.payInFull),
-      can: { pay: open, discount: open, payInFull: open },
+      can: { pay: open, discount: open, payInFull: open, decide: auth.tenant.role === "ADMIN" },
+      discountsWait: discountWaits(discountWorkflowMode, undefined, auth.tenant.role),
       programStatus: program.status,
     });
   });
@@ -830,7 +851,7 @@ export async function applyProgramDiscount(
   programId: string,
   invoiceId: string,
   input: { amount: number; reason: string },
-): Promise<Result<{ total: number; status: InvoiceStatus }>> {
+): Promise<Result<{ total: number; status: InvoiceStatus; pending: boolean }>> {
   const { tenantId } = auth.tenant;
   const actorUserId = auth.userId;
   return change(
@@ -841,7 +862,7 @@ export async function applyProgramDiscount(
       await tx.$queryRaw`SELECT "id" FROM "ProgramInvoice" WHERE "tenantId" = ${tenantId} AND "id" = ${invoiceId} AND "programId" = ${programId} FOR UPDATE`;
       const invoice = await tx.programInvoice.findFirst({
         where: { tenantId, id: invoiceId, programId },
-        include: { discounts: { select: { amount: true } } },
+        include: { discounts: { where: { status: "APPLIED" }, select: { amount: true } } },
       });
       if (!invoice || !mayTouchInvoice(viewer, invoice.campusId)) return refuse(404, "NOT_FOUND", INVOICE_NOT_FOUND);
       if (invoice.status !== "UNPAID" && invoice.status !== "PARTIALLY_PAID") return refuse(409, "NOT_OPEN", "That invoice is not open.");
@@ -849,19 +870,91 @@ export async function applyProgramDiscount(
       const total = totalAfterDiscounts(linesOf(invoice.lineItems), given + toCents(input.amount));
       const paid = toCents(Number(invoice.amountPaid));
       if (total < paid) return refuse(409, "DISCOUNT_TOO_LARGE", "That discount would take the invoice below what has already been paid.");
-      const status = statusOf(total, paid) as InvoiceStatus;
+      const { discountWorkflowMode } = await tx.schoolSettings.findUniqueOrThrow({ where: { tenantId } });
+      const waits = discountWaits(discountWorkflowMode, undefined, auth.tenant.role);
+      if (waits && (await tx.programInvoiceDiscount.count({ where: { tenantId, invoiceId, status: "PENDING" } })))
+        return refuse(409, "ALREADY_WAITING", ALREADY_WAITING);
       await tx.programInvoiceDiscount.create({
-        data: { tenantId, programId, invoiceId, amount: input.amount, reason: input.reason, appliedByUserId: actorUserId },
+        data: {
+          tenantId,
+          programId,
+          invoiceId,
+          amount: input.amount,
+          reason: input.reason,
+          appliedByUserId: actorUserId,
+          status: waits ? "PENDING" : "APPLIED",
+        },
       });
-      await tx.programInvoice.update({ where: { tenantId, id: invoiceId }, data: { totalAmount: fromCents(total), status } });
+      const status = waits ? invoice.status : (statusOf(total, paid) as InvoiceStatus);
+      if (!waits) await tx.programInvoice.update({ where: { tenantId, id: invoiceId }, data: { totalAmount: fromCents(total), status } });
+      const now = waits ? Number(invoice.totalAmount) : fromCents(total);
       await writeAudit(tx, tenantId, {
         programId,
         actorUserId,
-        action: "DISCOUNT_APPLIED",
+        action: waits ? "DISCOUNT_REQUESTED" : "DISCOUNT_APPLIED",
         targetType: "Invoice",
         targetId: invoiceId,
-        after: { amount: input.amount, total: fromCents(total) },
+        after: { amount: input.amount, total: now },
         reason: input.reason,
+      });
+      return done({ total: now, status, pending: waits });
+    },
+    { allowArchived: true },
+  );
+}
+
+/// A school administrator approves or refuses a waiting discount on a program invoice (task 0107). Never their own. Approving looks at the invoice as it is now.
+export async function decideProgramDiscount(
+  auth: TenantAuthContext,
+  programId: string,
+  invoiceId: string,
+  discountId: string,
+  input: DiscountDecision,
+): Promise<Result<{ total: number; status: InvoiceStatus }>> {
+  const { tenantId } = auth.tenant;
+  const actorUserId = auth.userId;
+  return change(
+    auth,
+    programId,
+    "people",
+    async ({ tx }) => {
+      await tx.$queryRaw`SELECT "id" FROM "ProgramInvoice" WHERE "tenantId" = ${tenantId} AND "id" = ${invoiceId} AND "programId" = ${programId} FOR UPDATE`;
+      const invoice = await tx.programInvoice.findFirst({
+        where: { tenantId, id: invoiceId, programId },
+        include: { discounts: { where: { OR: [{ status: "APPLIED" }, { id: discountId }] } } },
+      });
+      const discount = invoice?.discounts.find((d) => d.id === discountId && d.status === "PENDING");
+      if (!invoice || !discount) return refuse(404, "NOT_FOUND", "No discount is waiting there.");
+      if (discount.appliedByUserId === actorUserId) return refuse(403, "OWN_REQUEST", NOT_YOUR_OWN);
+      let total = toCents(Number(invoice.totalAmount));
+      let status = invoice.status;
+      if (input.decision === "approve") {
+        if (invoice.status !== "UNPAID" && invoice.status !== "PARTIALLY_PAID") return refuse(409, "NOT_OPEN", "That invoice is not open.");
+        const given = invoice.discounts.filter((d) => d.status === "APPLIED").reduce((sum, d) => sum + toCents(Number(d.amount)), 0);
+        total = totalAfterDiscounts(linesOf(invoice.lineItems), given + toCents(Number(discount.amount)));
+        const paid = toCents(Number(invoice.amountPaid));
+        if (total < paid)
+          return refuse(409, "DISCOUNT_TOO_LARGE", "That discount would take the invoice below what has already been paid.");
+        status = statusOf(total, paid) as InvoiceStatus;
+        await tx.programInvoice.update({ where: { tenantId, id: invoiceId }, data: { totalAmount: fromCents(total), status } });
+      }
+      await tx.programInvoiceDiscount.update({
+        where: { id: discountId },
+        data: {
+          status: input.decision === "approve" ? "APPLIED" : "REJECTED",
+          decidedByUserId: actorUserId,
+          decidedAt: new Date(),
+          decisionNote: input.decision === "refuse" ? input.reason : null,
+        },
+      });
+      await writeAudit(tx, tenantId, {
+        programId,
+        actorUserId,
+        action: input.decision === "approve" ? "DISCOUNT_APPROVED" : "DISCOUNT_REFUSED",
+        targetType: "Invoice",
+        targetId: invoiceId,
+        after: { amount: Number(discount.amount), total: fromCents(total) },
+        ...(input.decision === "refuse" ? { reason: input.reason } : {}),
       });
       return done({ total: fromCents(total), status });
     },

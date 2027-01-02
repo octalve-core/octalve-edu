@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import { forbidden } from "next/navigation";
 import type { FeeItem } from "@/components/finance/FeeStructuresPanel";
 import { FinanceSections } from "@/components/finance/FinanceSections";
+import { WaitingDiscounts } from "@/components/finance/WaitingDiscounts";
 import type { InvoicePage } from "@/components/finance/InvoicesDashboard";
 import { PageHeader } from "@/components/shell/PageHeader";
 import { hasActiveMfa } from "@/lib/auth/mfa/service";
 import { queryFeeStructures, queryInvoices, summariseInvoices } from "@/lib/finance/service";
+import { waitingDiscounts } from "@/lib/finance/waiting-discounts";
 import { mayOpenPage } from "@/lib/tenant/page-access";
 import { requireTenantPage } from "@/lib/tenant/page-tenant";
 
@@ -43,6 +45,7 @@ export default async function FinancePage({ params }: { params: Promise<{ code: 
     })),
   ]);
   const hasMfa = tenant.role === "ADMIN" ? await hasActiveMfa(session.userId) : false;
+  const waiting = tenant.role === "ADMIN" && !tenant.support ? await waitingDiscounts(tenant.tenantId) : [];
 
   // Decimals and dates cross to the browser as text.
   const plain = <T,>(value: unknown): T => JSON.parse(JSON.stringify(value)) as T;
@@ -53,6 +56,7 @@ export default async function FinancePage({ params }: { params: Promise<{ code: 
         title="Finance"
         description={`The invoices, fee structures and payment rules of ${tenant.tenantName}. The totals cover all invoices; the search and filters narrow the list.`}
       />
+      <WaitingDiscounts schoolCode={tenant.address} items={waiting} />
       <FinanceSections
         schoolCode={tenant.address}
         firstPage={plain<InvoicePage>(list)}
